@@ -1,7 +1,7 @@
 # SpaceTraders Command Center: Design
 
 Date: 2026-12-18
-Status: draft, awaiting approval
+Status: draft, awaiting approval (builder check done)
 
 ## 1. Intent
 
@@ -28,8 +28,9 @@ config.
 3. **Encrypted at rest.** Tokens are stored encrypted on disk, so restarts resume with no
    human action.
 4. **Change or wipe tokens** from the UI.
-5. **Automation**, in this priority order: contracts → mining and selling → buying ships →
-   trading → exploration.
+5. **Automation** for the core loop: contracts → mining and selling → buying ships. Trading,
+   exploration and the system map follow after the v1 tag (section 2a). All v1 automation
+   stays inside the **starting system**. Jump and warp remain available as manual actions.
 6. **Roles per ship**, set manually or by an auto-assign button.
 7. **Manual control** of any ship. Taking manual control locks that ship away from
    automation until JP hands it back. A **global pause** halts all automation.
@@ -39,6 +40,15 @@ config.
 11. Tests first (TDD), CI on GitHub Actions, Nix flake packaging, tagged releases starting
     at **v1**.
 
+## 2a. Release cut
+
+- **v1 tag:** token setup, encrypted token store, Authelia header check, dashboard overview,
+  ship detail with all manual controls, contracts page, event log, settings, history page,
+  reset handling, and automation for contracts, mining and selling, and buying ships.
+- **After v1** (v1.1, v1.2, and so on, in this order): trading, exploration and market
+  probes, system map, markets page polish.
+- Automation leaving the starting system is a later release, not v1.
+
 ## 3. Non-goals (v1)
 
 - NixOS module, Traefik and Authelia configuration, backups. JP handles these outside the
@@ -47,7 +57,8 @@ config.
 - Notification delivery. v1 has a notifier interface with a log-only implementation.
   ntfy or XMPP (Snikket) comes later.
 - Prometheus metrics.
-- Galaxy map. The system map is in scope but last in the order and may slip.
+- Galaxy map, and automation that travels between systems.
+- Trader and Explorer roles and the system map (they come right after v1, see 2a).
 - Per-ship or per-route profit breakdowns. Fleet-wide profit only.
 - Mobile layout. Desktop first, built so responsive layout can be added later (plain
   CSS grid/flex, no fixed pixel layouts that would block it).
@@ -66,6 +77,7 @@ config.
   maintainable.
 - **Nix:** `flake.nix` provides the dev shell (exists) and must provide
   `packages.x86_64-linux.default` via `buildGoModule`, plus `checks` for tests and lint.
+- **Served at the root of its own subdomain** behind Traefik. No path prefix support needed.
 - **Auth:** Authelia sits in front. The app trusts a configurable header (default
   `Remote-User`) and rejects any request without it. It listens on `127.0.0.1` by default.
 - **API etiquette:** stay under SpaceTraders rate limits at all times (section 8).
@@ -130,7 +142,10 @@ The game wipes all agents every few weeks. The root endpoint `GET /` returns `re
 and `serverResets.next`.
 
 v1 behavior (JP wants to revisit details later, so keep this isolated in one component):
-- Detect a reset when the agent token starts returning 401, or `resetDate` changes.
+- A reset is confirmed only when `resetDate` from `GET /` differs from the one stored when
+  the agent was registered. A 401 on its own triggers a check of `GET /`. If `resetDate` has
+  not changed, the app does nothing destructive: it pauses automation, logs the error, and
+  shows a banner asking JP to re-enter the agent token. *(Builder's call.)*
 - Save the reset summary (section 10), clear per-reset tables (ships, contracts, markets,
   event log, API call count).
 - Re-register automatically with the stored account token and default callsign/faction,
@@ -165,7 +180,7 @@ v1 behavior (JP wants to revisit details later, so keep this isolated in one com
   responses (most mutating endpoints return updated nav/cargo/fuel/agent). The UI reads
   from this cache, never from the API directly.
 
-### Roles (v1, in priority order)
+### Roles (core roles ship in v1; Trader and Explorer come after v1)
 1. **Contractor:** negotiate, accept, source goods (buy or mine), deliver, fulfill.
 2. **Miner:** survey (if it has a surveyor), extract, jettison junk, go sell when full.
 3. **Hauler / seller:** move goods to the best known market and sell.
@@ -182,6 +197,11 @@ Credit reserve, sell thresholds, which goods count as junk, which roles auto-ass
 max ships to buy, refuel thresholds. Defaults set by the builder.
 
 ### Manual control
+- Using any ship control on a ship that is on Auto switches that ship to **Manual** first,
+  with a visible badge, so a manual action never fights a running state machine. Actions not
+  tied to one ship (purchase ship, global settings) don't lock anything. A "Resume Auto"
+  button hands it back; the runner refreshes the ship from the API and replans from its
+  current state. *(Builder's call.)*
 - Any ship can be switched to **Manual**. Its runner parks at the next safe point (never
   mid-request) and does nothing until switched back to **Auto**.
 - Manual actions available in the UI: navigate, dock, orbit, refuel, set flight mode, buy
@@ -226,7 +246,8 @@ queries is suggested).
      fuel, travel progress (ETA countdown), cooldown.
    - Open contracts with delivery progress bars and deadline.
    - Server status strip: game status, time until next reset, leaderboard snippet with
-     JP's rank, **API calls this reset**. Global pause button.
+     JP's rank (shown as "unranked" when outside the top lists, which are all the API
+     returns), **API calls this reset**. Global pause button.
 2. **Fleet / Ship detail:** everything about one ship plus all manual controls and the
    role/mode switch.
 3. **Contracts.**
