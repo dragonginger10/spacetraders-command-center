@@ -1,0 +1,18 @@
+# Go
+/.go/
+/bin/
+*.test
+*.out
+
+# Nix
+result
+result-*
+.direnv/
+
+# Local state (never commit tokens or the database)
+*.db
+*.db-*
+*.sqlite
+.env
+.env.*
+data/
