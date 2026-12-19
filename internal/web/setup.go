@@ -49,7 +49,7 @@ func (s *server) setupGet(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
-	s.render(w, r, "setup", "Bind Your Sigil", s.setupPage(r, "", ""))
+	s.render(w, r, "setup", "Bind Your Sigil", "", s.setupPage(r, "", ""))
 }
 
 func (s *server) setupPost(w http.ResponseWriter, r *http.Request) {
@@ -59,7 +59,7 @@ func (s *server) setupPost(w http.ResponseWriter, r *http.Request) {
 	}
 	data := s.setupPage(r, r.PostFormValue("callsign"), r.PostFormValue("faction"))
 	if data.Locked {
-		s.render(w, r, "setup", "Bind Your Sigil", data)
+		s.render(w, r, "setup", "Bind Your Sigil", "", data)
 		return
 	}
 	ctx, cancel := detached(r)
@@ -79,11 +79,11 @@ func (s *server) setupPost(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 	case errors.As(err, &fe):
 		data.Errors[fe.Field] = fe.Message
-		s.render(w, r, "setup", "Bind Your Sigil", data)
+		s.render(w, r, "setup", "Bind Your Sigil", "", data)
 	default:
 		s.Logger.Error("setup failed", "err", err)
 		data.General = genericError
-		s.render(w, r, "setup", "Bind Your Sigil", data)
+		s.render(w, r, "setup", "Bind Your Sigil", "", data)
 	}
 }
 

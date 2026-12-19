@@ -38,7 +38,7 @@ func (s *server) renderSettings(w http.ResponseWriter, r *http.Request, d settin
 	if d.DefaultFaction == "" {
 		d.DefaultFaction = game.Factions[0]
 	}
-	s.render(w, r, "settings", "Settings", d)
+	s.render(w, r, "settings", "Settings", "settings", d)
 }
 
 func (s *server) settingsGet(w http.ResponseWriter, r *http.Request) {

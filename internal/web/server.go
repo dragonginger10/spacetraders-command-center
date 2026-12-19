@@ -7,6 +7,7 @@ import (
 	"html/template"
 	"io/fs"
 	"log/slog"
+	"mime"
 	"net/http"
 	"time"
 
@@ -54,7 +55,20 @@ type server struct {
 type view struct {
 	Title string
 	User  string
-	Data  any
+	// Nav names the current nav item: "sanctum", "pacts", "chronicle",
+	// "settings", or "" for none.
+	Nav  string
+	Data any
+}
+
+// navLink is one header nav item.
+type navLink struct {
+	Href, Name string
+	Current    bool
+}
+
+func navItem(current, key, href, name string) navLink {
+	return navLink{Href: href, Name: name, Current: current == key}
 }
 
 // New builds the HTTP handler. It panics if the embedded templates do not parse.
@@ -63,13 +77,17 @@ func New(d Deps) http.Handler {
 		d.Engine = engine.Noop{}
 	}
 	s := &server{Deps: d, pages: map[string]*template.Template{}}
-	funcs := template.FuncMap{"commas": commas}
+	funcs := template.FuncMap{"commas": commas, "navItem": navItem}
 	for _, p := range []string{"setup", "overview", "settings"} {
 		t, err := template.New(p).Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/"+p+".html")
 		if err != nil {
 			panic(fmt.Sprintf("web: parse template %s: %v", p, err))
 		}
 		s.pages[p] = t
+	}
+	// Go's built-in MIME table lacks woff2; the host's may too.
+	if err := mime.AddExtensionType(".woff2", "font/woff2"); err != nil {
+		panic(fmt.Sprintf("web: register woff2 type: %v", err))
 	}
 	static, err := fs.Sub(staticFS, "static")
 	if err != nil {
@@ -100,9 +118,9 @@ func noFraming(next http.Handler) http.Handler {
 }
 
 // render writes a page. Template errors are logged without request data.
-func (s *server) render(w http.ResponseWriter, r *http.Request, page, title string, data any) {
+func (s *server) render(w http.ResponseWriter, r *http.Request, page, title, nav string, data any) {
 	buf := new(bufferedWriter)
-	v := view{Title: title, User: s.user(r), Data: data}
+	v := view{Title: title, User: s.user(r), Nav: nav, Data: data}
 	if err := s.pages[page].ExecuteTemplate(buf, "layout", v); err != nil {
 		s.Logger.Error("render failed", "page", page, "err", err)
 		http.Error(w, "Something went wrong.", http.StatusInternalServerError)

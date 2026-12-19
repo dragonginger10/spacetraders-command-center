@@ -27,7 +27,7 @@ func (s *server) overview(w http.ResponseWriter, r *http.Request) {
 	}
 	d.APICalls, _ = s.Store.Q.GetAPICalls(ctx)
 	s.liveAgent(ctx, &d)
-	s.render(w, r, "overview", "Overview", d)
+	s.render(w, r, "overview", "The Sanctum", "sanctum", d)
 }
 
 // liveAgent fills in live values from GetMyAgent. On failure it leaves the

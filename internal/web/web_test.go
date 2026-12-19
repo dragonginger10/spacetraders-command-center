@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"context"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -510,4 +511,65 @@ func TestSettingsDefaultsNeedSetupAndSameOrigin(t *testing.T) {
 	e.onboard(t)
 	w = e.do("POST", "/settings/defaults", url.Values{"callsign": {"dragon"}}, map[string]string{"Origin": "http://evil.example"})
 	assert.Equal(t, http.StatusForbidden, w.Code)
+}
+
+func TestLayoutNav(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	links := map[string]string{"/": "The Sanctum", "/contracts": "Pacts", "/log": "The Chronicle", "/settings": "Settings"}
+	for page, current := range map[string]string{"/": "/", "/settings": "/settings"} {
+		w := e.do("GET", page, nil, nil)
+		require.Equal(t, http.StatusOK, w.Code, page)
+		body := w.Body.String()
+		assert.Contains(t, body, "Command Center", page)
+		assert.Equal(t, 1, strings.Count(body, `aria-current="page"`), page)
+		for href, name := range links {
+			attrs := `href="` + href + `"`
+			if href == current {
+				attrs += ` aria-current="page"`
+			}
+			assert.Contains(t, body, "<a "+attrs+">"+name+"</a>", page)
+		}
+	}
+	// Setup has no current nav item.
+	e2 := newEnv(t)
+	w := e2.do("GET", "/setup", nil, nil)
+	assert.NotContains(t, w.Body.String(), `aria-current="page"`)
+}
+
+func TestStaticAssetsServed(t *testing.T) {
+	e := newEnv(t)
+	for _, f := range []string{"cinzel-latin-600-normal.woff2", "jetbrains-mono-latin-400-normal.woff2", "jetbrains-mono-latin-700-normal.woff2"} {
+		w := e.do("GET", "/static/fonts/"+f, nil, nil)
+		require.Equal(t, http.StatusOK, w.Code, f)
+		assert.Equal(t, "font/woff2", w.Header().Get("Content-Type"), f)
+		assert.True(t, strings.HasPrefix(w.Body.String(), "wOF2"), f)
+	}
+	for _, p := range []string{"/static/uplot.iife.min.js", "/static/uplot.min.css", "/static/app.js", "/static/fonts/OFL-Cinzel.txt", "/static/fonts/OFL-JetBrainsMono.txt"} {
+		assert.Equal(t, http.StatusOK, e.do("GET", p, nil, nil).Code, p)
+	}
+	w := e.do("GET", "/static/app.js", nil, nil)
+	assert.Contains(t, w.Header().Get("Content-Type"), "javascript")
+}
+
+func TestNoExternalURLs(t *testing.T) {
+	files := map[string][]byte{}
+	entries, err := fs.Glob(templateFS, "templates/*.html")
+	require.NoError(t, err)
+	require.NotEmpty(t, entries)
+	for _, p := range append(entries, "static/theme.css", "static/app.js") {
+		var b []byte
+		if strings.HasPrefix(p, "templates/") {
+			b, err = templateFS.ReadFile(p)
+		} else {
+			b, err = staticFS.ReadFile(p)
+		}
+		require.NoError(t, err, p)
+		files[p] = b
+	}
+	for p, b := range files {
+		s := strings.ReplaceAll(string(b), "http://www.w3.org/2000/svg", "")
+		assert.NotContains(t, s, "http://", p)
+		assert.NotContains(t, s, "https://", p)
+	}
 }
