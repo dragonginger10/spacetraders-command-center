@@ -76,13 +76,14 @@ func (n *notes) kinds() []string {
 }
 
 type renv struct {
-	t     *testing.T
-	ctx   context.Context
-	srv   *fakest.Server
-	clk   *clock.Fake
-	st    *store.Store
-	d     *deps
-	notes *notes
+	t      *testing.T
+	ctx    context.Context
+	srv    *fakest.Server
+	clk    *clock.Fake
+	st     *store.Store
+	d      *deps
+	notes  *notes
+	client *stapi.ClientWithResponses
 
 	failPOST atomic.Int32 // POSTs the transport fails before reaching the fake
 
@@ -101,17 +102,30 @@ func minerShip(wp string, cargo int) fakest.Ship {
 
 func newRenv(t *testing.T, sh fakest.Ship, role string) *renv {
 	t.Helper()
+	e := newEnv(t, func(srv *fakest.Server) {
+		sh.Symbol, sh.Role = runShip, "EXCAVATOR"
+		if sh.Departure.IsZero() {
+			sh.Departure, sh.Arrival = t0, t0
+		}
+		srv.PutShip("EXISTING", sh)
+	})
+	require.NoError(t, e.d.Control.SetRole(e.ctx, runShip, role))
+	return e
+}
+
+// newEnv builds deps on a fake server and a fake clock at t0. prepare
+// changes the fake before State is loaded from it.
+func newEnv(t *testing.T, prepare func(*fakest.Server)) *renv {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 
 	clk := clock.NewFake(t0)
 	srv := fakest.New(t)
 	srv.Now = clk.Now
-	sh.Symbol, sh.Role = runShip, "EXCAVATOR"
-	if sh.Departure.IsZero() {
-		sh.Departure, sh.Arrival = t0, t0
+	if prepare != nil {
+		prepare(srv)
 	}
-	srv.PutShip("EXISTING", sh)
 
 	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "t.db"))
 	require.NoError(t, err)
@@ -152,8 +166,8 @@ func newRenv(t *testing.T, sh fakest.Ship, role string) *renv {
 		Tunables: tunables.New(st), Statuses: NewStatuses(st), Notifier: e.notes,
 		Milestones: notify.NewMilestones(st, hist, e.notes), Clock: clk, Logger: log, Bus: b,
 	}
+	e.client = client
 	e.load(client)
-	require.NoError(t, ctl.SetRole(ctx, runShip, role))
 	return e
 }
 
