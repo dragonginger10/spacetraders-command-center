@@ -267,13 +267,23 @@ func fixtureShips(agent string, now time.Time) []Ship {
 	}
 }
 
+// fixtureContracts are the pacts every new agent starts with. The accepted
+// pact needs 5 more IRON_ORE, which the command ship holds at its
+// destination, so Deliver then Fulfill completes it; the second pact waits
+// to be accepted.
 func fixtureContracts(agent string, now time.Time) []Contract {
 	return []Contract{{
 		ID: agent + "-contract-1", Faction: "COSMIC", Type: "PROCUREMENT",
 		Accepted: true, Deadline: now.Add(6 * 24 * time.Hour),
 		TradeSymbol: "IRON_ORE", Destination: hq,
-		UnitsRequired: 100, UnitsDone: 30,
+		UnitsRequired: 100, UnitsDone: 95,
 		OnAccepted: 10000, OnFulfilled: 50000,
+	}, {
+		ID: agent + "-contract-2", Faction: "COSMIC", Type: "PROCUREMENT",
+		Deadline: now.Add(7 * 24 * time.Hour), AcceptBy: now.Add(2 * 24 * time.Hour),
+		TradeSymbol: "ALUMINUM_ORE", Destination: hq,
+		UnitsRequired: 40,
+		OnAccepted:    4000, OnFulfilled: 16000,
 	}}
 }
 

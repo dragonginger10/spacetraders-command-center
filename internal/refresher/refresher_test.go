@@ -172,7 +172,7 @@ func TestInitialLoad(t *testing.T) {
 	e.waitLoaded(t)
 
 	assert.Len(t, e.state.Ships(), 2)
-	assert.Len(t, e.state.Contracts(), 1)
+	assert.Len(t, e.state.Contracts(), 2)
 	st, _ := e.state.Status()
 	assert.Len(t, st.Leaders, 5)
 	a, _ := e.state.Agent()

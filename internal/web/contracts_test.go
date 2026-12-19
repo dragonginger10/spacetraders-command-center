@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"net/url"
@@ -16,9 +17,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/bus"
+	"github.com/dragonginger10/spacetraders-command-center/internal/dispatch"
 	"github.com/dragonginger10/spacetraders-command-center/internal/fakest"
 	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
 	"github.com/dragonginger10/spacetraders-command-center/internal/history"
+	"github.com/dragonginger10/spacetraders-command-center/internal/stapi"
 )
 
 func TestContractsPage(t *testing.T) {
@@ -364,4 +367,46 @@ func TestFulfilledHiddenOnSanctum(t *testing.T) {
 	page := e.do("GET", "/contracts", nil, nil).Body.String()
 	assert.Contains(t, page, `id="contract-won"`)
 	assert.NotRegexp(t, `class="[^"]*contract--done[^"]*" id="contract-open"`, page)
+}
+
+// loadContracts fills State's pacts from the fake, as the refresher would.
+func (e *env) loadContracts(t *testing.T) {
+	t.Helper()
+	ctx := dispatch.WithPriority(context.Background(), dispatch.Background)
+	resp, err := e.client.GetContracts(ctx, &stapi.GetContractsParams{})
+	require.NoError(t, err)
+	body, err := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+	list, _, err := fleet.DecodeContractPage(body)
+	require.NoError(t, err)
+	e.state.SetContracts(list, time.Now())
+}
+
+// TestFixturePactsRender: the fake's seeded pacts show on the Sanctum and
+// the Pacts page, and the accepted one completes with Deliver then Fulfill.
+func TestFixturePactsRender(t *testing.T) {
+	e := shipEnv(t)
+	e.loadContracts(t)
+
+	sanctum := e.overviewBody(t)
+	assert.Contains(t, sanctum, `id="contract-BADGER-contract-1"`)
+	assert.Contains(t, sanctum, "95 / 100")
+	assert.Contains(t, sanctum, `id="contract-BADGER-contract-2"`)
+	assert.Contains(t, sanctum, "ALUMINUM_ORE")
+
+	pacts := e.do("GET", "/contracts", nil, nil).Body.String()
+	assert.Len(t, forms(pacts, "/contracts/BADGER-contract-2/accept"), 1)
+	assert.Empty(t, forms(pacts, "/contracts/BADGER-contract-1/fulfill"), "5 units still owed")
+	assert.Contains(t, pacts, `data-open-count="2"`)
+
+	w := e.do("POST", "/ships/BADGER-1/act/deliver", url.Values{"contract": {"BADGER-contract-1"}, "good": {"IRON_ORE"}, "units": {"5"}}, htmx)
+	assert.Contains(t, w.Body.String(), "BADGER-1 delivered 5 IRON_ORE to a pact.")
+	pacts = e.do("GET", "/contracts", nil, nil).Body.String()
+	assert.Len(t, forms(pacts, "/contracts/BADGER-contract-1/fulfill"), 1)
+	w = e.do("POST", "/contracts/BADGER-contract-1/fulfill", url.Values{}, htmx)
+	assert.Contains(t, w.Body.String(), "Pact fulfilled. &#43;50,000 credits.")
+	w = e.do("POST", "/contracts/BADGER-contract-2/accept", url.Values{}, htmx)
+	assert.Contains(t, w.Body.String(), "Pact accepted. &#43;4,000 credits.")
 }

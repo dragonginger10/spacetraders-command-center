@@ -77,7 +77,7 @@ func TestDeliverUpdatesCargoAndContract(t *testing.T) {
 	require.Len(t, sh.Items, 1)
 	assert.Equal(t, 7, sh.Items[0].Units)
 	assert.Equal(t, 7, sh.Cargo.Current)
-	assert.Equal(t, 35, e.contract(t, "EXISTING-contract-1").Deliver[0].Fulfilled)
+	assert.Equal(t, 100, e.contract(t, "EXISTING-contract-1").Deliver[0].Fulfilled)
 	assert.Equal(t, control.ModeManual, e.mode(t))
 	assert.Len(t, e.entries(t, "action"), 1)
 
@@ -108,7 +108,7 @@ func TestNegotiate(t *testing.T) {
 	res, err := e.svc.Negotiate(e.ctx, ship1)
 	require.NoError(t, err)
 	assert.Equal(t, "EXISTING-1 negotiated a new pact.", res.Message)
-	c := e.contract(t, "EXISTING-contract-2")
+	c := e.contract(t, "EXISTING-contract-3")
 	assert.False(t, c.Accepted)
 	assert.Equal(t, "COPPER_ORE", c.Deliver[0].Good)
 	assert.Len(t, e.entries(t, "action"), 1)

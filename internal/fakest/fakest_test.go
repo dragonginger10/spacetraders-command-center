@@ -246,8 +246,8 @@ func TestFakeContracts(t *testing.T) {
 	r, err := c.GetContractsWithResponse(context.Background(), &stapi.GetContractsParams{}, bearer(tok))
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, r.StatusCode())
-	require.Len(t, r.JSON200.Data, 1)
-	assert.Equal(t, 1, r.JSON200.Meta.Total)
+	require.Len(t, r.JSON200.Data, 2)
+	assert.Equal(t, 2, r.JSON200.Meta.Total)
 	k := r.JSON200.Data[0]
 	assert.Equal(t, "COSMIC", k.FactionSymbol)
 	assert.True(t, k.Accepted)
@@ -258,12 +258,12 @@ func TestFakeContracts(t *testing.T) {
 	d := (*k.Terms.Deliver)[0]
 	assert.Equal(t, "IRON_ORE", d.TradeSymbol)
 	assert.Equal(t, 100, d.UnitsRequired)
-	assert.Equal(t, 30, d.UnitsFulfilled)
+	assert.Equal(t, 95, d.UnitsFulfilled)
 
 	s.PutContract("BADGER", fakest.Contract{ID: k.Id, Faction: "COSMIC", Type: "PROCUREMENT", UnitsRequired: 100, UnitsDone: 60, Deadline: now})
 	r, err = c.GetContractsWithResponse(context.Background(), &stapi.GetContractsParams{}, bearer(tok))
 	require.NoError(t, err)
-	require.Len(t, r.JSON200.Data, 1)
+	require.Len(t, r.JSON200.Data, 2)
 }
 
 func TestFakeStatusLeaderboard(t *testing.T) {
@@ -610,4 +610,37 @@ func TestFakeWarp(t *testing.T) {
 	assert.Equal(t, "IN_TRANSIT", string(r.JSON200.Data.Nav.Status))
 	assert.Equal(t, "X1-OTHER-G1", r.JSON200.Data.Nav.WaypointSymbol)
 	assert.Less(t, r.JSON200.Data.Fuel.Current, 400)
+}
+
+// TestFakeFixturePactsPlayable: a new agent can accept a pact, and can
+// complete its accepted pact in one delivery from the command ship.
+func TestFakeFixturePactsPlayable(t *testing.T) {
+	s := fakest.New(t)
+	c := newClient(t, s)
+	tok := register(t, s, c, "BADGER")
+	ctx := context.Background()
+
+	r, err := c.GetContractsWithResponse(ctx, &stapi.GetContractsParams{}, bearer(tok))
+	require.NoError(t, err)
+	require.Len(t, r.JSON200.Data, 2)
+	var offer string
+	for _, k := range r.JSON200.Data {
+		if !k.Accepted {
+			offer = k.Id
+		}
+	}
+	require.NotEmpty(t, offer, "one pact waits to be accepted")
+
+	acc, err := c.AcceptContractWithResponse(ctx, offer, bearer(tok))
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, acc.StatusCode(), string(acc.Body))
+
+	del, err := c.DeliverContractWithResponse(ctx, "BADGER-contract-1", stapi.DeliverContractJSONRequestBody{
+		ShipSymbol: "BADGER-1", TradeSymbol: "IRON_ORE", Units: 5,
+	}, bearer(tok))
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, del.StatusCode(), string(del.Body))
+	ful, err := c.FulfillContractWithResponse(ctx, "BADGER-contract-1", bearer(tok))
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, ful.StatusCode(), string(ful.Body))
 }
