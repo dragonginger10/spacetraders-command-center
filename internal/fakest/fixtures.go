@@ -30,6 +30,13 @@ type Ship struct {
 	Modules     []string // module symbols
 	// CooldownSeconds is the remaining cooldown; 0 means none.
 	CooldownSeconds int
+	// FlightMode is CRUISE, BURN, DRIFT or STEALTH; empty means CRUISE.
+	FlightMode string
+
+	// cooldownUntil is when a cooldown started by an action ends. Reads
+	// recompute CooldownSeconds from it (see settleLocked).
+	cooldownUntil time.Time
+	cooldownTotal int
 }
 
 // Item is one cargo hold entry.
@@ -96,12 +103,79 @@ func routeWaypoint(sym string) map[string]any {
 	}
 }
 
-// MarshalJSON renders the spec's Ship shape.
-func (s Ship) MarshalJSON() ([]byte, error) {
+// startCooldown starts a cooldown that ends secs after now.
+func (s *Ship) startCooldown(secs int, now time.Time) {
+	s.CooldownSeconds, s.cooldownTotal = secs, secs
+	s.cooldownUntil = now.Add(time.Duration(secs) * time.Second)
+}
+
+func (s Ship) flightMode() string {
+	if s.FlightMode == "" {
+		return "CRUISE"
+	}
+	return s.FlightMode
+}
+
+func (s Ship) speed() int {
+	if s.Speed == 0 {
+		return 30
+	}
+	return s.Speed
+}
+
+func (s Ship) navJSON() map[string]any {
 	origin := s.Origin
 	if origin == "" {
 		origin = s.Waypoint
 	}
+	return map[string]any{
+		"systemSymbol":   system(s.Waypoint),
+		"waypointSymbol": s.Waypoint,
+		"route": map[string]any{
+			"origin":        routeWaypoint(origin),
+			"destination":   routeWaypoint(s.Waypoint),
+			"departure":     routeWaypoint(origin),
+			"departureTime": ts(s.Departure),
+			"arrival":       ts(s.Arrival),
+		},
+		"status":     s.Status,
+		"flightMode": s.flightMode(),
+	}
+}
+
+func (s Ship) fuelJSON() map[string]any {
+	return map[string]any{"current": s.FuelCurrent, "capacity": s.FuelMax}
+}
+
+func (s Ship) cargoJSON() map[string]any {
+	units := s.CargoUnits
+	inventory := []any{}
+	if len(s.Items) > 0 {
+		units = 0
+		for _, it := range s.Items {
+			units += it.Units
+			inventory = append(inventory, map[string]any{
+				"symbol": it.Symbol, "name": niceName(it.Symbol),
+				"description": "", "units": it.Units,
+			})
+		}
+	}
+	return map[string]any{"capacity": s.CargoMax, "units": units, "inventory": inventory}
+}
+
+func (s Ship) cooldownJSON() map[string]any {
+	c := map[string]any{
+		"shipSymbol": s.Symbol, "totalSeconds": s.CooldownSeconds,
+		"remainingSeconds": s.CooldownSeconds,
+	}
+	if s.CooldownSeconds > 0 && !s.cooldownUntil.IsZero() {
+		c["totalSeconds"], c["expiration"] = s.cooldownTotal, ts(s.cooldownUntil)
+	}
+	return c
+}
+
+// MarshalJSON renders the spec's Ship shape.
+func (s Ship) MarshalJSON() ([]byte, error) {
 	part := func(sym, name string) map[string]any {
 		return map[string]any{
 			"symbol": sym, "name": name, "condition": 1, "integrity": 1,
@@ -117,23 +191,7 @@ func (s Ship) MarshalJSON() ([]byte, error) {
 	engine := part("ENGINE_IMPULSE_DRIVE_I", "Impulse Drive I")
 	frame["moduleSlots"], frame["mountingPoints"], frame["fuelCapacity"] = 0, 0, s.FuelMax
 	reactor["powerOutput"] = 1
-	speed := s.Speed
-	if speed == 0 {
-		speed = 30
-	}
-	engine["speed"] = speed
-	units := s.CargoUnits
-	inventory := []any{}
-	if len(s.Items) > 0 {
-		units = 0
-		for _, it := range s.Items {
-			units += it.Units
-			inventory = append(inventory, map[string]any{
-				"symbol": it.Symbol, "name": niceName(it.Symbol),
-				"description": "", "units": it.Units,
-			})
-		}
-	}
+	engine["speed"] = s.speed()
 	mounts := []any{}
 	for _, m := range s.Mounts {
 		mounts = append(mounts, map[string]any{
@@ -153,35 +211,16 @@ func (s Ship) MarshalJSON() ([]byte, error) {
 		"registration": map[string]any{
 			"name": s.Symbol, "factionSymbol": "COSMIC", "role": s.Role,
 		},
-		"nav": map[string]any{
-			"systemSymbol":   system(s.Waypoint),
-			"waypointSymbol": s.Waypoint,
-			"route": map[string]any{
-				"origin":        routeWaypoint(origin),
-				"destination":   routeWaypoint(s.Waypoint),
-				"departure":     routeWaypoint(origin),
-				"departureTime": ts(s.Departure),
-				"arrival":       ts(s.Arrival),
-			},
-			"status":     s.Status,
-			"flightMode": "CRUISE",
-		},
+		"nav": s.navJSON(),
 		"crew": map[string]any{
 			"current": 0, "required": 0, "capacity": 0,
 			"rotation": "STRICT", "morale": 100, "wages": 0,
 		},
 		"frame": frame, "reactor": reactor, "engine": engine,
 		"modules": modules, "mounts": mounts,
-		"cargo": map[string]any{
-			"capacity": s.CargoMax, "units": units, "inventory": inventory,
-		},
-		"fuel": map[string]any{
-			"current": s.FuelCurrent, "capacity": s.FuelMax,
-		},
-		"cooldown": map[string]any{
-			"shipSymbol": s.Symbol, "totalSeconds": s.CooldownSeconds,
-			"remainingSeconds": s.CooldownSeconds,
-		},
+		"cargo":    s.cargoJSON(),
+		"fuel":     s.fuelJSON(),
+		"cooldown": s.cooldownJSON(),
 	})
 }
 
