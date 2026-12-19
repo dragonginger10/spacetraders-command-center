@@ -130,7 +130,6 @@ func newEnv(t *testing.T, o ...setupOpts) *env {
 	e.h = New(Deps{
 		Config:    config.Config{AuthHeader: "Remote-User", AuthDisabled: opt.authDisabled, KeyFile: "/data/secret.key"},
 		Onboarder: game.NewOnboarder(client, tok, st, logger),
-		Client:    client,
 		Tokens:    tok,
 		Store:     st,
 		Engine:    e.eng,
@@ -239,7 +238,7 @@ func TestSetupSuccessRedirectsHome(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code)
 	body := w.Body.String()
 	assert.Contains(t, body, "BADGER")
-	assert.Contains(t, body, "175,000")
+	assert.Contains(t, body, "No vessels answer.")
 	assert.Contains(t, body, "COSMIC")
 	assert.Contains(t, body, "X1-TEST-A1")
 	assert.Contains(t, body, "jp")
@@ -348,17 +347,6 @@ func TestSettingsReplaceTokens(t *testing.T) {
 
 	w = e.do("POST", "/settings/tokens", url.Values{}, nil)
 	assert.Contains(t, w.Body.String(), "Paste a token to replace.")
-}
-
-func TestOverviewSurvivesLiveFailure(t *testing.T) {
-	e := newEnv(t)
-	e.onboard(t)
-	e.failed.Store("/my/agent", 401)
-	w := e.do("GET", "/", nil, nil)
-	assert.Equal(t, http.StatusOK, w.Code)
-	assert.Contains(t, w.Body.String(), "BADGER")
-	assert.Contains(t, w.Body.String(), "Live data unavailable.")
-	assert.NotContains(t, w.Body.String(), "175,000")
 }
 
 func TestNoTokenInOutput(t *testing.T) {

@@ -3,7 +3,7 @@
 {{define "ship-card"}}<article class="panel ship" id="{{.ID}}">
   <h3 class="ship__name">{{.Name}} <span class="ship__sym">{{.Symbol}}</span></h3>
   <p class="ship__meta">{{.Role}} · {{.Frame}}</p>
-  <p class="ship__nav"><span class="ship__status ship__status--{{.Status}}">{{.Status}}</span> {{.FlightMode}}
+  <p class="ship__nav"><span class="ship__status ship__status--{{.Status}}">{{.StatusLabel}}</span> {{.FlightMode}}
     {{- if .InTransit}} {{.Origin}} → {{.Destination}} · <span class="countdown" data-countdown="{{.Arrival}}"></span>{{else}} {{.Location}}{{end}}</p>
   {{if .InTransit}}<div class="bar bar--travel" style="--pct:{{.TravelPct}}" data-progress-start="{{.Departure}}" data-progress-end="{{.Arrival}}"><span class="bar__label"></span></div>{{end}}
   <p class="ship__gauge">Fuel {{.Fuel.Current}}/{{.Fuel.Capacity}}</p>
@@ -20,7 +20,7 @@
   {{if and .Deadline (not .Fulfilled)}}<p>Deadline <span class="countdown" data-countdown="{{.Deadline}}"></span></p>{{end}}
   {{if and .AcceptBy (not .Accepted)}}<p>Accept within <span class="countdown" data-countdown="{{.AcceptBy}}"></span></p>{{end}}
   <p>Payment {{commas .OnAccepted}} on acceptance, {{commas .OnFulfilled}} on completion</p>
-  {{range .Deliver}}<p class="contract__good">{{.Good}} to {{.Destination}} · {{.Done}}/{{.Required}}</p>
+  {{range .Deliver}}<p class="contract__good">{{.Done}} / {{.Required}} {{.Good}} → {{.Destination}}</p>
   <div class="bar bar--pact{{if .Complete}} bar--done{{end}}{{if .Empty}} bar--empty{{end}}" style="--pct:{{.Pct}}"><span class="bar__label">{{.Label}}</span></div>
   {{end}}
 </article>{{end}}

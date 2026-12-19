@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
-	"time"
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/bus"
 	"github.com/dragonginger10/spacetraders-command-center/internal/config"
@@ -17,7 +16,6 @@ import (
 	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
 	"github.com/dragonginger10/spacetraders-command-center/internal/game"
 	"github.com/dragonginger10/spacetraders-command-center/internal/history"
-	"github.com/dragonginger10/spacetraders-command-center/internal/stapi"
 	"github.com/dragonginger10/spacetraders-command-center/internal/store"
 	"github.com/dragonginger10/spacetraders-command-center/internal/tokens"
 )
@@ -34,12 +32,10 @@ const genericError = "SpaceTraders could not be reached. Try again in a moment."
 type Deps struct {
 	Config    config.Config
 	Onboarder *game.Onboarder
-	// Client is used for the overview's live agent read. It must send through the dispatcher.
-	Client *stapi.ClientWithResponses
-	Tokens *tokens.Store
-	Store  *store.Store
-	Engine engine.Engine
-	Logger *slog.Logger
+	Tokens    *tokens.Store
+	Store     *store.Store
+	Engine    engine.Engine
+	Logger    *slog.Logger
 	// State, Bus and History feed the live dashboard.
 	State   *fleet.State
 	Bus     *bus.Bus
@@ -195,5 +191,3 @@ func commas(n int64) string {
 	}
 	return string(out)
 }
-
-const liveTimeout = 10 * time.Second

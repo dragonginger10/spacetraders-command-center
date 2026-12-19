@@ -127,7 +127,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 	closing := make(chan struct{})
 	handler := web.New(web.Deps{
 		Closing: closing,
-		Config:  cfg, Onboarder: game.NewOnboarder(client, tok, st, log), Client: client,
+		Config:  cfg, Onboarder: game.NewOnboarder(client, tok, st, log),
 		Tokens: tok, Store: st, Engine: eng, Logger: log,
 		State: state, Bus: events, History: hist,
 	})

@@ -148,15 +148,21 @@ func (s *server) credits(ctx context.Context, a fleet.Agent) sseMsg {
 	return sseMsg{"credits", map[string]any{"credits": a.Credits, "perHour": perHour, "t": time.Now().Unix()}}
 }
 
-func (s *server) statusSwap(ctx context.Context, st fleet.Status) []sseMsg {
+// stripView builds the status strip for st, shared by the page and SSE. A failed
+// API call count shows as unknown rather than being dropped.
+func (s *server) stripView(ctx context.Context, st fleet.Status) statusView {
 	agent, _ := s.State.Agent()
 	calls, err := s.Store.Q.GetAPICalls(ctx)
 	v := statusStrip(st, agent, calls)
 	if err != nil {
-		s.Logger.Warn("sse: api call count failed", "err", err)
+		s.Logger.Warn("api call count failed", "err", err)
 		v.APICallsUnknown = true
 	}
-	return s.swap("status-strip", "status-strip", v)
+	return v
+}
+
+func (s *server) statusSwap(ctx context.Context, st fleet.Status) []sseMsg {
+	return s.swap("status-strip", "status-strip", s.stripView(ctx, st))
 }
 
 func (s *server) swap(id, tmpl string, data any) []sseMsg {

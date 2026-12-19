@@ -226,3 +226,11 @@ button.red:hover:not(:disabled) { background: var(--red); color: var(--bg-dark);
 .chron__ship { color: var(--cyan); }
 .strip__leaders { margin: .5rem 0; padding-left: 0; list-style: none; }
 .strip__leaders .you { color: var(--green); background: var(--bg-hl); }
+
+/* The Sanctum (overview) */
+.sanctum { display: grid; gap: 1.75rem; }
+.sanctum__section { display: grid; gap: 1rem; }
+.section-title { margin: 0; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1.25rem; align-items: start; }
+.cards > .empty { grid-column: 1 / -1; }
+.treasury__id { margin: 0 0 .75rem; }

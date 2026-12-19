@@ -24,6 +24,10 @@
 //   <ol id="chronicle-live">…</ol>       live log target; add data-filtered to pause it.
 //                                        A direct child with class "empty" is removed
 //                                        when the first live row arrives.
+//   <div data-swap-list="ship|contract">  list container for cards. A swap whose id is
+//                                        not in the page (a new ship or pact, ids "ship-…"
+//                                        or "contract-…") is appended here, and a direct
+//                                        child with class "empty" is removed.
 //
 // The range button with aria-pressed="true" is the initial range (else All).
 // window.stcc.chart(el, points) draws into el (finding range buttons in the
@@ -175,9 +179,26 @@
     if (mainChart && typeof d.t === "number" && typeof d.credits === "number") mainChart.append(d.t, d.credits);
   }
 
+  // A swap for an id not in the DOM (a new ship or contract) is appended to the
+  // matching data-swap-list container, replacing its empty state.
+  function addToList(d) {
+    const id = typeof d.id === "string" ? d.id : "";
+    const kind = id.startsWith("ship-") ? "ship" : id.startsWith("contract-") ? "contract" : "";
+    const list = kind && document.querySelector(`[data-swap-list="${kind}"]`);
+    if (!list || typeof d.html !== "string") return;
+    list.querySelectorAll(":scope > .empty").forEach((e) => e.remove());
+    list.insertAdjacentHTML("beforeend", d.html);
+    const fresh = document.getElementById(id);
+    if (fresh && window.htmx) window.htmx.process(fresh);
+    tick();
+  }
+
   function onSwap(d) {
     const el = d.id && document.getElementById(d.id);
-    if (!el) return;
+    if (!el) {
+      addToList(d);
+      return;
+    }
     el.outerHTML = d.html;
     const fresh = document.getElementById(d.id);
     if (fresh && window.htmx) window.htmx.process(fresh);

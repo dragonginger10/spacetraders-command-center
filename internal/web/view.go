@@ -2,6 +2,7 @@ package web
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
@@ -30,24 +31,24 @@ func gauge(g fleet.Gauge) gaugeView {
 }
 
 type shipCardView struct {
-	ID, Symbol, Name, Role, Frame string
-	Status, FlightMode            string
-	Location, Origin, Destination string
-	Fuel, Cargo                   gaugeView
-	FuelLow                       bool
-	InTransit                     bool
-	Departure, Arrival            string // RFC3339
-	TravelPct                     int
-	Cooling                       bool
-	CooldownEnd                   string // RFC3339
-	CooldownTotal                 int
-	CooldownPct                   int
+	ID, Symbol, Name, Role, Frame   string
+	Status, StatusLabel, FlightMode string
+	Location, Origin, Destination   string
+	Fuel, Cargo                     gaugeView
+	FuelLow                         bool
+	InTransit                       bool
+	Departure, Arrival              string // RFC3339
+	TravelPct                       int
+	Cooling                         bool
+	CooldownEnd                     string // RFC3339
+	CooldownTotal                   int
+	CooldownPct                     int
 }
 
 func shipCard(s fleet.Ship, now time.Time) shipCardView {
 	v := shipCardView{
 		ID: "ship-" + s.Symbol, Symbol: s.Symbol, Name: s.Name, Role: s.Role, Frame: s.Frame,
-		Status: s.Nav.Status, FlightMode: s.Nav.FlightMode, Location: s.Nav.Waypoint,
+		Status: s.Nav.Status, StatusLabel: strings.ReplaceAll(s.Nav.Status, "_", " "), FlightMode: s.Nav.FlightMode, Location: s.Nav.Waypoint,
 		Origin: s.Nav.Origin, Destination: s.Nav.Destination,
 		Fuel: gauge(s.Fuel), Cargo: gauge(s.Cargo),
 	}

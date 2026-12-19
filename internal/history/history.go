@@ -159,3 +159,15 @@ func (h *History) Ships(ctx context.Context) ([]string, error) {
 	}
 	return ships, nil
 }
+
+// Latest returns the newest credit sample. ok is false when there is none.
+func (h *History) Latest(ctx context.Context) (Point, bool, error) {
+	r, err := h.s.Q.LatestCreditSample(ctx)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Point{}, false, nil
+	}
+	if err != nil {
+		return Point{}, false, fmt.Errorf("latest credit sample: %w", err)
+	}
+	return Point{At: r.At.UTC(), Credits: r.Credits}, true, nil
+}

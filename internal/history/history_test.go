@@ -166,3 +166,22 @@ func TestSearchEscapesWildcards(t *testing.T) {
 		}
 	}
 }
+
+func TestLatest(t *testing.T) {
+	h, clk, _ := newHistory(t)
+	ctx := context.Background()
+	if _, ok, err := h.Latest(ctx); err != nil || ok {
+		t.Fatalf("empty: ok=%v err=%v", ok, err)
+	}
+	if err := h.SampleCredits(ctx, 100); err != nil {
+		t.Fatal(err)
+	}
+	clk.Advance(time.Minute)
+	if err := h.SampleCredits(ctx, 250); err != nil {
+		t.Fatal(err)
+	}
+	p, ok, err := h.Latest(ctx)
+	if err != nil || !ok || p.Credits != 250 {
+		t.Fatalf("latest = %+v ok=%v err=%v", p, ok, err)
+	}
+}

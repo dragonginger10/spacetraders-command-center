@@ -1,11 +1,37 @@
 {{define "content"}}{{with .Data}}
-<section class="grid">
-  <div class="panel"><h2>Callsign</h2><p class="big cyan">{{.Callsign}}</p></div>
-  <div class="panel"><h2>Faction</h2><p class="big purple">{{.Faction}}</p></div>
-  <div class="panel"><h2>Headquarters</h2><p class="big">{{.Headquarters}}</p></div>
-  <div class="panel"><h2>Credits</h2>
-    {{if .Live}}<p class="big green">{{commas .Credits}}</p>{{else}}<p class="muted">Live data unavailable.</p>{{end}}
-  </div>
-  <div class="panel"><h2>API calls this reset</h2><p class="big">{{commas .APICalls}}</p></div>
-</section>
+<div class="sanctum">
+  <section class="panel treasury">
+    <h2>Treasury</h2>
+    <p class="treasury__id muted">{{.Callsign}} · {{.Faction}} · {{.Headquarters}}</p>
+    {{if .CreditsKnown}}<p class="stat" data-credits="{{.Credits}}">{{commas .Credits}}</p>{{else}}<p class="stat" data-credits="none">—</p>{{end}}
+    <p class="stat stat--rate" id="credits-per-hour">{{.PerHour}}</p>
+    <div class="chart">
+      <div class="chart__ranges" role="group" aria-label="Chart range">
+        <button type="button" data-range="3600">1h</button>
+        <button type="button" data-range="86400" aria-pressed="true">24h</button>
+        <button type="button" data-range="all">All</button>
+      </div>
+      <div class="chart__plot" id="credit-chart"></div>
+    </div>
+    <script type="application/json" id="credit-series">{{.Series}}</script>
+  </section>
+
+  <section class="sanctum__section">
+    <h2 class="section-title">The Fleet Stirs</h2>
+    <div class="cards" data-swap-list="ship">
+      {{range .Ships}}{{template "ship-card" .}}
+      {{else}}<p class="empty">No vessels answer.</p>{{end}}
+    </div>
+  </section>
+
+  <section class="sanctum__section">
+    <h2 class="section-title">Open Pacts</h2>
+    <div class="cards" data-swap-list="contract">
+      {{range .Contracts}}{{template "contract-card" .}}
+      {{else}}<p class="empty">No pacts are sealed.</p>{{end}}
+    </div>
+  </section>
+
+  {{template "status-strip" .Strip}}
+</div>
 {{end}}{{end}}
