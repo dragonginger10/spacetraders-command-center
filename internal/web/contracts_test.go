@@ -25,7 +25,7 @@ func TestContractsPage(t *testing.T) {
 		{ID: "DONE", Faction: "COSMIC", Type: "PROCUREMENT", Accepted: true, Fulfilled: true, Deadline: now.Add(time.Hour), OnFulfilled: 5000},
 		{ID: "LATE", Faction: "COSMIC", Type: "PROCUREMENT", Accepted: true, Deadline: now.Add(48 * time.Hour), OnAccepted: 1000, OnFulfilled: 20000},
 		{ID: "SOON", Faction: "COSMIC", Type: "PROCUREMENT", Deadline: now.Add(24 * time.Hour), AcceptBy: now.Add(time.Hour), OnAccepted: 2000, OnFulfilled: 3000},
-	})
+	}, time.Now())
 	w := e.do("GET", "/contracts", nil, nil)
 	require.Equal(t, 200, w.Code, w.Body.String())
 	body := w.Body.String()
@@ -172,7 +172,7 @@ func TestOverviewExcludesExpiredPacts(t *testing.T) {
 		{ID: "LIVE", Accepted: true, Deadline: now.Add(time.Hour)},
 		{ID: "OLD", Accepted: true, Deadline: now.Add(-time.Hour)},
 		{ID: "NEVER", AcceptBy: now.Add(-time.Minute), Deadline: now.Add(time.Hour)},
-	})
+	}, time.Now())
 	body := e.overviewBody(t)
 	assert.Contains(t, body, `id="contract-LIVE"`)
 	assert.NotContains(t, body, `id="contract-OLD"`)

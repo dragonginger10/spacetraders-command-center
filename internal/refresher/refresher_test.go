@@ -398,3 +398,39 @@ func dockAll(srv *fakest.Server) {
 	sh.Status = "DOCKED"
 	srv.PutShip("EXISTING", sh)
 }
+
+// A ship moved by someone else (a manual action) gets its arrival re-fetch.
+func TestArrivalForShipMovedElsewhere(t *testing.T) {
+	e := newEnv(t, opts{agent: never, ships: never, contracts: never, status: never, setup: dockAll})
+	e.start(t)
+	e.waitLoaded(t)
+	e.clk.BlockUntil(5) // agent, ships, contracts, status, credit sample
+
+	sh, ok := e.state.Ship("EXISTING-1")
+	require.True(t, ok)
+	require.NotEqual(t, "IN_TRANSIT", sh.Nav.Status)
+	arrival := t0.Add(2 * time.Minute)
+	sh.Nav.Status, sh.Nav.Destination, sh.Nav.Departure, sh.Nav.Arrival = "IN_TRANSIT", "X1-TEST-B2", t0, arrival
+	e.state.PutShip(sh, e.clk.Now())
+	timer := make(chan struct{})
+	go func() { e.clk.BlockUntil(6); close(timer) }() // + the arrival timer
+	select {
+	case <-timer:
+	case <-time.After(waitFor):
+		t.Fatal("no arrival timer was scheduled for the moved ship")
+	}
+
+	e.clk.Advance(arrival.Add(time.Second - time.Millisecond).Sub(t0))
+	time.Sleep(50 * time.Millisecond)
+	assert.Zero(t, e.countCalls("GET", "/my/ships/EXISTING-1"), "no re-fetch before arrival+1s")
+
+	e.clk.Advance(time.Millisecond)
+	require.Eventually(t, func() bool { return e.countCalls("GET", "/my/ships/EXISTING-1") == 1 }, waitFor, tick)
+	require.Eventually(t, func() bool {
+		got, _ := e.state.Ship("EXISTING-1")
+		return got.Nav.Status != "IN_TRANSIT"
+	}, waitFor, tick)
+	e.clk.Advance(time.Hour)
+	time.Sleep(50 * time.Millisecond)
+	assert.Equal(t, 1, e.countCalls("GET", "/my/ships/EXISTING-1"))
+}

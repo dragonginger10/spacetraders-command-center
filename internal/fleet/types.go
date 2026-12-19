@@ -79,6 +79,8 @@ const (
 	EventShip     = "ship"
 	EventContract = "contract"
 	EventStatus   = "status"
+	// EventShipRemoved's payload is the removed ship's symbol (string).
+	EventShipRemoved = "ship-removed"
 )
 
 func (s Ship) clone() Ship {

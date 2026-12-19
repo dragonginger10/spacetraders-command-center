@@ -14,6 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -326,9 +327,9 @@ func TestWipeReturnsToSetup(t *testing.T) {
 func TestWipeClearsCachedState(t *testing.T) {
 	e := newEnv(t)
 	e.onboard(t)
-	e.state.SetAgent(fleet.Agent{Symbol: "OLDAGENT", Credits: 4242})
-	e.state.SetShips([]fleet.Ship{{Symbol: "OLDAGENT-1", Name: "Old", Nav: fleet.Nav{Status: "DOCKED", Waypoint: "X1-T-A1"}}})
-	e.state.SetContracts([]fleet.Contract{{ID: "oldpact", Faction: "COSMIC", Accepted: true}})
+	e.state.SetAgent(fleet.Agent{Symbol: "OLDAGENT", Credits: 4242}, time.Now())
+	e.state.SetShips([]fleet.Ship{{Symbol: "OLDAGENT-1", Name: "Old", Nav: fleet.Nav{Status: "DOCKED", Waypoint: "X1-T-A1"}}}, time.Now())
+	e.state.SetContracts([]fleet.Contract{{ID: "oldpact", Faction: "COSMIC", Accepted: true}}, time.Now())
 	w := e.do("POST", "/settings/wipe", url.Values{"confirm": {"yes"}}, nil)
 	require.Equal(t, http.StatusSeeOther, w.Code)
 	_, ok := e.state.Agent()
@@ -384,9 +385,9 @@ func TestNoTokenInOutput(t *testing.T) {
 	grab(e.do("POST", "/setup", bad, nil))
 	// Successful onboarding.
 	grab(e.do("POST", "/setup", e.setupForm("BADGER"), nil))
-	e.state.SetAgent(fleet.Agent{Symbol: "BADGER", Credits: 1})
-	e.state.SetShips([]fleet.Ship{{Symbol: "BADGER-1", Name: "Badger"}})
-	e.state.SetContracts([]fleet.Contract{{ID: "c1", Faction: "COSMIC"}})
+	e.state.SetAgent(fleet.Agent{Symbol: "BADGER", Credits: 1}, time.Now())
+	e.state.SetShips([]fleet.Ship{{Symbol: "BADGER-1", Name: "Badger"}}, time.Now())
+	e.state.SetContracts([]fleet.Contract{{ID: "c1", Faction: "COSMIC"}}, time.Now())
 	e.record(t, "arrival", "BADGER-1", "arrived")
 	for _, p := range []string{"/", "/setup", "/settings", "/contracts", "/log", "/log/rows"} {
 		grab(e.do("GET", p, nil, nil))
@@ -612,4 +613,42 @@ func TestNoExternalURLs(t *testing.T) {
 		assert.NotContains(t, s, "http://", p)
 		assert.NotContains(t, s, "https://", p)
 	}
+}
+
+func TestTokenSwapDifferentAgentResetsState(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t) // BADGER
+	e.state.SetAgent(fleet.Agent{Symbol: "BADGER", Credits: 4242}, time.Now())
+	e.state.SetShips([]fleet.Ship{{Symbol: "BADGER-1", Name: "Badger", Nav: fleet.Nav{Status: "DOCKED", Waypoint: "X1-T-A1"}}}, time.Now())
+	require.Contains(t, e.do("GET", "/", nil, nil).Body.String(), "BADGER-1")
+	starts, stops := e.eng.starts.Load(), e.eng.stops.Load()
+	var cachedAtStop int
+	e.eng.onStop = func() { cachedAtStop = len(e.state.Ships()) }
+
+	w := e.do("POST", "/settings/tokens", url.Values{"agent_token": {e.fake.ExistingAgentToken}}, nil)
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), "Agent token replaced.")
+	assert.Equal(t, stops+1, e.eng.stops.Load(), "the engine stops")
+	assert.Equal(t, starts+1, e.eng.starts.Load(), "and starts again")
+	assert.Equal(t, 1, cachedAtStop, "the engine stops before the cache is reset")
+	_, ok := e.state.Agent()
+	assert.False(t, ok)
+	assert.Empty(t, e.state.Ships())
+	assert.NotContains(t, e.do("GET", "/", nil, nil).Body.String(), "BADGER-1")
+}
+
+func TestTokenSwapSameAgentKeepsEngine(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	e.state.SetShips([]fleet.Ship{{Symbol: "BADGER-1", Name: "Badger"}}, time.Now())
+	tok, err := e.tok.Get(context.Background(), tokens.Agent)
+	require.NoError(t, err)
+	starts, stops := e.eng.starts.Load(), e.eng.stops.Load()
+
+	w := e.do("POST", "/settings/tokens", url.Values{"agent_token": {tok.Reveal()}}, nil)
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), "Agent token replaced.")
+	assert.Equal(t, starts, e.eng.starts.Load())
+	assert.Equal(t, stops, e.eng.stops.Load())
+	assert.Len(t, e.state.Ships(), 1)
 }

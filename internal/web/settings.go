@@ -70,12 +70,32 @@ func (s *server) settingsTokens(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	if agent != "" {
+		var before string
+		if row, err := s.Store.Q.GetAgent(ctx); err == nil {
+			before = row.Symbol
+		}
 		s.apply(ctx, &d, "agent_token", "Agent token replaced.", func(ctx context.Context) error {
-			_, err := s.Onboarder.ReplaceAgentToken(ctx, agent)
+			info, err := s.Onboarder.ReplaceAgentToken(ctx, agent)
+			if err == nil && info.Symbol != before {
+				s.restartFresh(ctx)
+			}
 			return err
 		})
 	}
 	s.renderSettings(w, r, d)
+}
+
+// restartFresh stops the engine, drops the old agent's cached state, and
+// starts the engine again for the new agent.
+func (s *server) restartFresh(ctx context.Context) {
+	if err := s.Engine.Stop(ctx); err != nil {
+		s.Logger.Error("engine stop failed", "err", err)
+		return
+	}
+	s.State.Reset()
+	if err := s.Engine.Start(context.WithoutCancel(ctx)); err != nil {
+		s.Logger.Error("engine start failed", "err", err)
+	}
 }
 
 // settingsDefaults saves the callsign and faction that prefill setup.

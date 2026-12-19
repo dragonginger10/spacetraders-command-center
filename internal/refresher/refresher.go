@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dragonginger10/spacetraders-command-center/internal/bus"
 	"github.com/dragonginger10/spacetraders-command-center/internal/clock"
 	"github.com/dragonginger10/spacetraders-command-center/internal/dispatch"
 	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
@@ -35,6 +36,7 @@ const (
 	arrivalSlack  = time.Second
 	pageLimit     = 20
 	statusTransit = "IN_TRANSIT"
+	eventBuffer   = 64
 )
 
 // Chronicle kinds.
@@ -163,6 +165,10 @@ type loop struct {
 
 func (l *loop) run() {
 	defer l.cancelArrivals()
+	// Ships written by others (manual actions) need arrival timers too. The
+	// subscription is read in the select below, so timers stay single-threaded.
+	events, unsub := l.o.State.Subscribe(eventBuffer)
+	defer unsub()
 	l.record(KindEngine, "", "The fleet stirs.")
 	for _, f := range []func() error{l.refreshStatus, l.refreshAgent, l.refreshShips, l.refreshContracts} {
 		if f() != nil {
@@ -197,6 +203,12 @@ func (l *loop) run() {
 			sampleT = clk.After(sampleEvery)
 		case f := <-l.arrivals:
 			err = l.arrived(f)
+		case ev, ok := <-events:
+			if !ok {
+				events = nil
+				continue
+			}
+			l.published(ev)
 		}
 		if err != nil {
 			return
@@ -257,6 +269,7 @@ func (l *loop) refreshStatus() error {
 }
 
 func (l *loop) refreshAgent() error {
+	observed := l.o.Clock.Now()
 	resp, err := l.o.Client.GetMyAgentWithResponse(l.bg())
 	if err != nil {
 		return l.fail("agent", 0, err)
@@ -268,16 +281,19 @@ func (l *loop) refreshAgent() error {
 	if err != nil {
 		return l.fail("agent", 0, err)
 	}
-	if old, ok := l.o.State.Agent(); l.haveAgent && ok && old.Credits != a.Credits {
-		l.record(KindCredits, "", creditChange(a.Credits-old.Credits))
-	}
+	old, hadOld := l.o.State.Agent()
 	l.sample(a.Credits) // before SetAgent: SSE's per-hour query reads this row
-	l.o.State.SetAgent(a)
+	l.o.State.SetAgent(a, observed)
+	// Diff what is stored, so a write ignored as stale records nothing.
+	if cur, ok := l.o.State.Agent(); l.haveAgent && hadOld && ok && old.Credits != cur.Credits {
+		l.record(KindCredits, "", creditChange(cur.Credits-old.Credits))
+	}
 	l.haveAgent = true
 	return nil
 }
 
 func (l *loop) refreshShips() error {
+	observed := l.o.Clock.Now()
 	var all []fleet.Ship
 	for page := 1; ; page++ {
 		p, limit := page, pageLimit
@@ -297,16 +313,22 @@ func (l *loop) refreshShips() error {
 			break
 		}
 	}
-	for _, sh := range all {
-		l.diffShip(sh)
+	before := map[string]fleet.Ship{}
+	for _, sh := range l.o.State.Ships() {
+		before[sh.Symbol] = sh
 	}
-	l.o.State.SetShips(all)
-	l.haveShips = true
-	present := make(map[string]bool, len(all))
-	for _, sh := range all {
+	l.o.State.SetShips(all, observed)
+	// Diff and schedule from what is stored: ships written more recently by
+	// others keep their newer data.
+	present := map[string]bool{}
+	for _, sh := range l.o.State.Ships() {
 		present[sh.Symbol] = true
+		if old, ok := before[sh.Symbol]; ok {
+			l.diffShip(old, sh)
+		}
 		l.schedule(sh)
 	}
+	l.haveShips = true
 	for sym := range l.timers {
 		if !present[sym] {
 			l.cancelArrival(sym)
@@ -322,6 +344,7 @@ func (l *loop) arrived(f arrivalFired) error {
 	}
 	delete(l.timers, f.ship)
 	l.lastFired[f.ship] = t.at
+	observed := l.o.Clock.Now()
 	resp, err := l.o.Client.GetMyShipWithResponse(l.bg(), f.ship)
 	if err != nil {
 		return l.fail("ships", 0, err)
@@ -333,19 +356,48 @@ func (l *loop) arrived(f arrivalFired) error {
 	if err != nil {
 		return l.fail("ships", 0, err)
 	}
-	l.diffShip(sh)
-	l.o.State.PutShip(sh)
-	l.schedule(sh)
+	old, hadOld := l.o.State.Ship(sh.Symbol)
+	l.o.State.PutShip(sh, observed)
+	cur, ok := l.o.State.Ship(sh.Symbol)
+	if !ok {
+		l.cancelArrival(sh.Symbol)
+		return nil
+	}
+	if hadOld {
+		l.diffShip(old, cur)
+	}
+	l.schedule(cur)
 	return nil
 }
 
-func (l *loop) diffShip(sh fleet.Ship) {
+// published schedules arrival re-fetches for ships written by anyone,
+// including actions, using what is stored now: events may be read late.
+func (l *loop) published(ev bus.Event) {
+	switch ev.Type {
+	case fleet.EventShip:
+		p, ok := ev.Payload.(fleet.Ship)
+		if !ok {
+			return
+		}
+		if sh, ok := l.o.State.Ship(p.Symbol); ok {
+			l.schedule(sh)
+		} else {
+			l.cancelArrival(p.Symbol)
+		}
+	case fleet.EventShipRemoved:
+		if sym, ok := ev.Payload.(string); ok {
+			l.cancelArrival(sym)
+		}
+	}
+}
+
+// diffShip records an arrival when a stored ship leaves transit.
+func (l *loop) diffShip(old, cur fleet.Ship) {
 	if !l.haveShips {
 		return
 	}
-	old, ok := l.o.State.Ship(sh.Symbol)
-	if ok && old.Nav.Status == statusTransit && sh.Nav.Status != statusTransit {
-		l.record(KindArrival, sh.Symbol, sh.Symbol+" arrived at "+sh.Nav.Waypoint+".")
+	if old.Nav.Status == statusTransit && cur.Nav.Status != statusTransit {
+		l.record(KindArrival, cur.Symbol, cur.Symbol+" arrived at "+cur.Nav.Waypoint+".")
 	}
 }
 
@@ -399,6 +451,7 @@ func (l *loop) cancelArrivals() {
 }
 
 func (l *loop) refreshContracts() error {
+	observed := l.o.Clock.Now()
 	var all []fleet.Contract
 	for page := 1; ; page++ {
 		p, limit := page, pageLimit
@@ -418,12 +471,14 @@ func (l *loop) refreshContracts() error {
 			break
 		}
 	}
+	old := map[string]fleet.Contract{}
+	for _, c := range l.o.State.Contracts() {
+		old[c.ID] = c
+	}
+	l.o.State.SetContracts(all, observed)
 	if l.haveContracts {
-		old := map[string]fleet.Contract{}
+		// Diff what is stored, so a write ignored as stale records nothing.
 		for _, c := range l.o.State.Contracts() {
-			old[c.ID] = c
-		}
-		for _, c := range all {
 			prev, ok := old[c.ID]
 			if !ok {
 				l.record(KindContract, "", "New pact from "+c.Faction+": "+c.Type+".")
@@ -437,7 +492,6 @@ func (l *loop) refreshContracts() error {
 			}
 		}
 	}
-	l.o.State.SetContracts(all)
 	l.haveContracts = true
 	return nil
 }
