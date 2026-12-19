@@ -1,6 +1,7 @@
 package game
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
@@ -30,14 +31,23 @@ type env struct {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
+	return newEnvWith(t, false, slog.New(slog.DiscardHandler))
+}
+
+// newEnvWith builds an env whose token store is locked (no vault) when locked is set.
+func newEnvWith(t *testing.T, locked bool, log *slog.Logger) *env {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	dir := t.TempDir()
 	st, err := store.Open(ctx, filepath.Join(dir, "stcc.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = st.DB.Close() })
-	v, err := vault.LoadOrCreate(filepath.Join(dir, "secret.key"))
-	require.NoError(t, err)
+	var v *vault.Vault
+	if !locked {
+		v, err = vault.LoadOrCreate(filepath.Join(dir, "secret.key"))
+		require.NoError(t, err)
+	}
 	tok := tokens.New(st, v)
 	fake := fakest.New(t)
 	d := dispatch.New(dispatch.Options{
@@ -47,7 +57,7 @@ func newEnv(t *testing.T) *env {
 	go d.Run(ctx)
 	c, err := stapi.NewClientWithResponses(fake.URL(), stapi.WithHTTPClient(d))
 	require.NoError(t, err)
-	return &env{fake: fake, st: st, tok: tok, o: NewOnboarder(c, tok, st)}
+	return &env{fake: fake, st: st, tok: tok, o: NewOnboarder(c, tok, st, log)}
 }
 
 func (e *env) count(path string) int {
@@ -235,4 +245,34 @@ func TestReplaceAccountTokenNoAPICall(t *testing.T) {
 
 	err = e.o.ReplaceAccountToken(ctx, "   ")
 	assert.Equal(t, "account_token", formErr(t, err).Field)
+}
+
+func TestOnboardLogsWhenRegisteredTokenCannotBeStored(t *testing.T) {
+	var logs bytes.Buffer
+	e := newEnvWith(t, true, slog.New(slog.NewJSONHandler(&logs, nil)))
+	_, err := e.o.Onboard(context.Background(), OnboardInput{AccountToken: e.fake.AccountToken, Callsign: "dragon"})
+	require.Error(t, err)
+	assert.Equal(t, 1, e.count("/register"))
+	assert.Contains(t, logs.String(), "agent registered but token could not be stored")
+	assert.Contains(t, logs.String(), `"agent":"DRAGON"`)
+	assert.NotContains(t, logs.String(), "fake-agent-token-1")
+	assert.NotContains(t, logs.String(), e.fake.AccountToken)
+}
+
+func TestOnboardStoresAgentTokenFirst(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	_, err := e.o.Onboard(ctx, OnboardInput{AccountToken: e.fake.AccountToken, Callsign: "dragon"})
+	require.NoError(t, err)
+	var kinds []string
+	rows, err := e.st.DB.QueryContext(ctx, `SELECT kind FROM tokens ORDER BY rowid`)
+	require.NoError(t, err)
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var k string
+		require.NoError(t, rows.Scan(&k))
+		kinds = append(kinds, k)
+	}
+	require.NoError(t, rows.Err())
+	assert.Equal(t, []string{"agent", "account"}, kinds)
 }

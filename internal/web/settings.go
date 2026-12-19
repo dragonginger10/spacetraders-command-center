@@ -42,18 +42,20 @@ func (s *server) settingsTokens(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Bad form.", http.StatusBadRequest)
 		return
 	}
+	ctx, cancel := detached(r)
+	defer cancel()
 	d := newSettingsData()
 	account, agent := r.PostFormValue("account_token"), r.PostFormValue("agent_token")
 	if account == "" && agent == "" {
 		d.General = "Paste a token to replace."
 	}
 	if account != "" {
-		s.apply(r.Context(), &d, "account_token", "Account token replaced.", func(ctx context.Context) error {
+		s.apply(ctx, &d, "account_token", "Account token replaced.", func(ctx context.Context) error {
 			return s.Onboarder.ReplaceAccountToken(ctx, account)
 		})
 	}
 	if agent != "" {
-		s.apply(r.Context(), &d, "agent_token", "Agent token replaced.", func(ctx context.Context) error {
+		s.apply(ctx, &d, "agent_token", "Agent token replaced.", func(ctx context.Context) error {
 			_, err := s.Onboarder.ReplaceAgentToken(ctx, agent)
 			return err
 		})

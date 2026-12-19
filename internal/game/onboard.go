@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -52,15 +53,16 @@ func (e *FormError) Error() string { return e.Field + ": " + e.Message }
 
 // Onboarder registers or adopts an agent and stores its tokens.
 type Onboarder struct {
-	c  *stapi.ClientWithResponses
-	t  *tokens.Store
-	s  *store.Store
-	mu sync.Mutex
+	c   *stapi.ClientWithResponses
+	t   *tokens.Store
+	s   *store.Store
+	log *slog.Logger
+	mu  sync.Mutex
 }
 
 // NewOnboarder returns an Onboarder.
-func NewOnboarder(c *stapi.ClientWithResponses, t *tokens.Store, s *store.Store) *Onboarder {
-	return &Onboarder{c: c, t: t, s: s}
+func NewOnboarder(c *stapi.ClientWithResponses, t *tokens.Store, s *store.Store, log *slog.Logger) *Onboarder {
+	return &Onboarder{c: c, t: t, s: s, log: log}
 }
 
 // Onboard validates the form, registers a new agent or adopts the one behind
@@ -103,7 +105,8 @@ func (o *Onboarder) Onboard(ctx context.Context, in OnboardInput) (AgentInfo, er
 	}
 
 	var info AgentInfo
-	if agentTok != "" {
+	registered := agentTok == ""
+	if !registered {
 		if info, err = o.fetchAgent(ctx, agentTok); err != nil {
 			return AgentInfo{}, err
 		}
@@ -113,11 +116,15 @@ func (o *Onboarder) Onboard(ctx context.Context, in OnboardInput) (AgentInfo, er
 		}
 	}
 
+	// The agent token goes first: after a fresh /register it exists nowhere else.
+	if err := o.t.Put(ctx, tokens.Agent, agentTok); err != nil {
+		if registered {
+			o.log.Error("agent registered but token could not be stored", "agent", info.Symbol, "err", err)
+		}
+		return AgentInfo{}, fmt.Errorf("save agent token: %w", err)
+	}
 	if err := o.t.Put(ctx, tokens.Account, account); err != nil {
 		return AgentInfo{}, fmt.Errorf("save account token: %w", err)
-	}
-	if err := o.t.Put(ctx, tokens.Agent, agentTok); err != nil {
-		return AgentInfo{}, fmt.Errorf("save agent token: %w", err)
 	}
 	if err := o.putAgent(ctx, info, resetDate, time.Now().UTC()); err != nil {
 		return AgentInfo{}, err

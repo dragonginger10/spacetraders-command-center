@@ -109,7 +109,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 		}
 	}
 	handler := web.New(web.Deps{
-		Config: cfg, Onboarder: game.NewOnboarder(client, tok, st), Client: client,
+		Config: cfg, Onboarder: game.NewOnboarder(client, tok, st, log), Client: client,
 		Tokens: tok, Store: st, Engine: eng, Logger: log,
 	})
 

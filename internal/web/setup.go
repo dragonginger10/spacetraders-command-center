@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/game"
 )
@@ -55,7 +56,9 @@ func (s *server) setupPost(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, "setup", "Bind Your Sigil", data)
 		return
 	}
-	_, err := s.Onboarder.Onboard(r.Context(), game.OnboardInput{
+	ctx, cancel := detached(r)
+	defer cancel()
+	_, err := s.Onboarder.Onboard(ctx, game.OnboardInput{
 		AccountToken: r.PostFormValue("account_token"),
 		AgentToken:   r.PostFormValue("agent_token"),
 		Callsign:     r.PostFormValue("callsign"),
@@ -82,4 +85,14 @@ func (s *server) startEngine(r *http.Request) {
 	if err := s.Engine.Start(context.WithoutCancel(r.Context())); err != nil {
 		s.Logger.Error("engine start failed", "err", err)
 	}
+}
+
+// onboardTimeout bounds token-changing work that runs detached from the request.
+const onboardTimeout = 60 * time.Second
+
+// detached returns a context that ignores the request's cancellation. Once
+// /register has reached SpaceTraders the new agent token must be stored even if
+// the browser goes away, or it is lost for good.
+func detached(r *http.Request) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(r.Context()), onboardTimeout)
 }

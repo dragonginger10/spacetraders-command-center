@@ -57,6 +57,7 @@ type env struct {
 	logs   *syncBuf
 	h      http.Handler
 	failed sync.Map // path -> status code the proxy injects
+	after  sync.Map // path -> func() the proxy runs after forwarding
 }
 
 type setupOpts struct{ locked, authDisabled bool }
@@ -92,6 +93,9 @@ func newEnv(t *testing.T, o ...setupOpts) *env {
 			return
 		}
 		proxy.ServeHTTP(w, r)
+		if fn, ok := e.after.Load(r.URL.Path); ok {
+			fn.(func())()
+		}
 	}))
 	t.Cleanup(front.Close)
 
@@ -105,7 +109,7 @@ func newEnv(t *testing.T, o ...setupOpts) *env {
 
 	e.h = New(Deps{
 		Config:    config.Config{AuthHeader: "Remote-User", AuthDisabled: opt.authDisabled, KeyFile: "/data/secret.key"},
-		Onboarder: game.NewOnboarder(client, tok, st),
+		Onboarder: game.NewOnboarder(client, tok, st, logger),
 		Client:    client,
 		Tokens:    tok,
 		Store:     st,
@@ -116,13 +120,17 @@ func newEnv(t *testing.T, o ...setupOpts) *env {
 }
 
 func (e *env) do(method, path string, form url.Values, hdr map[string]string) *httptest.ResponseRecorder {
+	return e.doCtx(context.Background(), method, path, form, hdr)
+}
+
+func (e *env) doCtx(ctx context.Context, method, path string, form url.Values, hdr map[string]string) *httptest.ResponseRecorder {
 	var body *strings.Reader
 	if form != nil {
 		body = strings.NewReader(form.Encode())
 	} else {
 		body = strings.NewReader("")
 	}
-	r := httptest.NewRequest(method, path, body)
+	r := httptest.NewRequestWithContext(ctx, method, path, body)
 	if form != nil {
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
@@ -358,4 +366,24 @@ func TestNoTokenInOutput(t *testing.T) {
 			assert.NotContains(t, b, s)
 		}
 	}
+}
+
+// A request cancelled after /register reached SpaceTraders (double click, closed
+// tab, proxy timeout) must still store the new agent's tokens.
+func TestSetupSurvivesCancelAfterRegister(t *testing.T) {
+	e := newEnv(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	e.after.Store("/register", func() { cancel() })
+
+	e.doCtx(ctx, "POST", "/setup", e.setupForm("BADGER"), nil)
+
+	bg := context.Background()
+	assert.True(t, e.tok.Ready(bg))
+	ag, err := e.tok.Get(bg, tokens.Agent)
+	require.NoError(t, err)
+	assert.Equal(t, "fake-agent-token-1", ag.Reveal())
+	acct, err := e.tok.Get(bg, tokens.Account)
+	require.NoError(t, err)
+	assert.Equal(t, e.fake.AccountToken, acct.Reveal())
 }
