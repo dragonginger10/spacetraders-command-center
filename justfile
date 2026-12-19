@@ -20,8 +20,17 @@ fake:
 dev:
     #!/usr/bin/env bash
     set -euo pipefail
-    go run ./cmd/stcc-fake &
+    mkdir -p bin
+    go build -o bin/stcc-fake ./cmd/stcc-fake
+    go build -o bin/stcc ./cmd/stcc
+    ./bin/stcc-fake &
     fake=$!
     trap 'kill $fake 2>/dev/null || true' EXIT
-    sleep 2
-    go run ./cmd/stcc --api-base http://127.0.0.1:8090 --auth-disabled --data-dir ./data-dev
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    for _ in $(seq 1 100); do
+        curl -s -o /dev/null http://127.0.0.1:8090/ && break
+        kill -0 $fake 2>/dev/null || { echo "fake API exited early" >&2; exit 1; }
+        sleep 0.1
+    done
+    ./bin/stcc --api-base http://127.0.0.1:8090 --auth-disabled --data-dir ./data-dev

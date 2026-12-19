@@ -76,13 +76,19 @@ func (s Ship) MarshalJSON() ([]byte, error) {
 	if origin == "" {
 		origin = s.Waypoint
 	}
-	part := func(sym string) map[string]any {
+	part := func(sym, name string) map[string]any {
 		return map[string]any{
-			"symbol": sym, "name": sym, "condition": 1, "integrity": 1,
+			"symbol": sym, "name": name, "condition": 1, "integrity": 1,
 			"description": "", "requirements": map[string]any{}, "quality": 1,
 		}
 	}
-	frame, reactor, engine := part("FRAME"), part("REACTOR"), part("ENGINE")
+	frameSym, frameName := "FRAME_FRIGATE", "Frigate"
+	if s.Role == "SATELLITE" {
+		frameSym, frameName = "FRAME_PROBE", "Probe"
+	}
+	frame := part(frameSym, frameName)
+	reactor := part("REACTOR_SOLAR_I", "Solar Reactor I")
+	engine := part("ENGINE_IMPULSE_DRIVE_I", "Impulse Drive I")
 	frame["moduleSlots"], frame["mountingPoints"], frame["fuelCapacity"] = 0, 0, s.FuelMax
 	reactor["powerOutput"] = 1
 	engine["speed"] = 1

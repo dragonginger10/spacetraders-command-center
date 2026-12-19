@@ -1,7 +1,7 @@
 {{define "bar-gauge"}}<div class="bar {{.Class}}{{if .G.Low}} bar--low{{end}}{{if .G.Empty}} bar--empty{{end}}" style="--pct:{{.G.Pct}}"><span class="bar__label">{{.G.Label}}</span></div>{{end}}
 
 {{define "ship-card"}}<article class="panel ship" id="{{.ID}}">
-  <h3 class="ship__name">{{.Name}} <span class="ship__sym">{{.Symbol}}</span></h3>
+  <h3 class="ship__name">{{.Name}}{{if ne .Name .Symbol}} <span class="ship__sym">{{.Symbol}}</span>{{end}}</h3>
   <p class="ship__meta">{{.Role}} · {{.Frame}}</p>
   <p class="ship__nav"><span class="ship__status ship__status--{{.Status}}">{{.StatusLabel}}</span> {{.FlightMode}}
     {{- if .InTransit}} {{.Origin}} → {{.Destination}} · <span class="countdown" data-countdown="{{.Arrival}}"></span>{{else}} {{.Location}}{{end}}</p>

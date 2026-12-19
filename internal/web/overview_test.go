@@ -177,3 +177,21 @@ func TestOverviewAPICalls(t *testing.T) {
 	assert.Contains(t, body, "API calls this reset")
 	assert.Regexp(t, `class="num">`+commas(n)+`</span>`, body)
 }
+
+func TestShipCardSymbolOnlyWhenNameDiffers(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	e.state.SetShips([]fleet.Ship{
+		{Symbol: "VOID-1", Name: "VOID-1", Role: "COMMAND", Nav: fleet.Nav{Status: "DOCKED", Waypoint: "X1-T-A1"}},
+		{Symbol: "VOID-2", Name: "Miner", Role: "EXCAVATOR", Nav: fleet.Nav{Status: "DOCKED", Waypoint: "X1-T-A1"}},
+	})
+	body := e.overviewBody(t)
+	card := func(id string) string {
+		i := strings.Index(body, `id="ship-`+id+`"`)
+		require.GreaterOrEqual(t, i, 0)
+		c := body[i:]
+		return c[:strings.Index(c, "</article>")]
+	}
+	assert.NotContains(t, card("VOID-1"), "ship__sym")
+	assert.Contains(t, card("VOID-2"), `<span class="ship__sym">VOID-2</span>`)
+}
