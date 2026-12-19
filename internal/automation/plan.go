@@ -49,11 +49,6 @@ func Plan(role string, s Snapshot) Move {
 	}
 }
 
-// planContractor is a stub until the Contractor planner lands.
-func planContractor(Snapshot) Move {
-	return Move{Op: OpIdle, Step: "idle", Detail: "Awaiting a pact."}
-}
-
 // transitWait waits out a trip. It keeps the previous step when that step
 // was bound for the same destination, so a goal survives the wait.
 func transitWait(s Snapshot) Move {
