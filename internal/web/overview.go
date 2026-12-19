@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dragonginger10/spacetraders-command-center/internal/control"
 	"github.com/dragonginger10/spacetraders-command-center/internal/format"
 )
 
@@ -49,8 +50,12 @@ func (s *server) overview(w http.ResponseWriter, r *http.Request) {
 	d.Series = s.seriesJSON(ctx)
 
 	now := time.Now()
+	settings, err := s.Control.All(ctx)
+	if err != nil {
+		s.Logger.Warn("overview: ship control failed", "err", err)
+	}
 	for _, sh := range s.State.Ships() {
-		d.Ships = append(d.Ships, shipCard(sh, now))
+		d.Ships = append(d.Ships, shipCard(sh, settingOr(settings, sh.Symbol), now))
 	}
 	for _, c := range s.State.Contracts() {
 		if !c.Fulfilled && !contractExpired(c, now) {
@@ -95,4 +100,12 @@ func (s *server) seriesJSON(ctx context.Context) template.JS {
 	}
 	b.WriteByte(']')
 	return template.JS(b.String()) //nolint:gosec // built from integers only
+}
+
+// settingOr is a ship's stored setting, else the default for a new ship.
+func settingOr(all map[string]control.Setting, ship string) control.Setting {
+	if set, ok := all[ship]; ok {
+		return set
+	}
+	return control.Setting{Ship: ship, Role: control.RoleNone, Mode: control.ModeAuto}
 }

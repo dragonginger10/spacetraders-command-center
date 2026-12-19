@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/bus"
+	"github.com/dragonginger10/spacetraders-command-center/internal/control"
 	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
 	"github.com/dragonginger10/spacetraders-command-center/internal/format"
 	"github.com/dragonginger10/spacetraders-command-center/internal/history"
@@ -115,10 +116,26 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 
 // messages maps one bus event to the SSE messages it produces.
 func (s *server) messages(ctx context.Context, ev bus.Event) []sseMsg {
+	if ev.Type == fleet.EventShipRemoved {
+		sym, ok := ev.Payload.(string)
+		if !ok {
+			return nil
+		}
+		return []sseMsg{{"remove", map[string]string{"id": "ship-" + sym}}}
+	}
 	switch p := ev.Payload.(type) {
 	case fleet.Ship:
-		card := shipCard(p, time.Now())
-		return s.swap(card.ID, "ship-card", card)
+		card := shipCard(p, s.setting(ctx, p.Symbol), time.Now())
+		hold := shipHold(p)
+		return append(s.swap(card.ID, "ship-card", card), s.swap(hold.ID, "ship-hold", hold)...)
+	case control.Setting:
+		sh, ok := s.State.Ship(p.Ship)
+		if !ok {
+			return nil
+		}
+		card := shipCard(sh, p, time.Now())
+		ctl := shipControl(p)
+		return append(s.swap(card.ID, "ship-card", card), s.swap(ctl.ID, "ship-control", ctl)...)
 	case fleet.Contract:
 		card := contractCard(p)
 		return s.swap(card.ID, "contract-card", card)

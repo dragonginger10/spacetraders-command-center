@@ -10,14 +10,17 @@ import (
 	"mime"
 	"net/http"
 
+	"github.com/dragonginger10/spacetraders-command-center/internal/actions"
 	"github.com/dragonginger10/spacetraders-command-center/internal/bus"
 	"github.com/dragonginger10/spacetraders-command-center/internal/config"
+	"github.com/dragonginger10/spacetraders-command-center/internal/control"
 	"github.com/dragonginger10/spacetraders-command-center/internal/engine"
 	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
 	"github.com/dragonginger10/spacetraders-command-center/internal/game"
 	"github.com/dragonginger10/spacetraders-command-center/internal/history"
 	"github.com/dragonginger10/spacetraders-command-center/internal/store"
 	"github.com/dragonginger10/spacetraders-command-center/internal/tokens"
+	"github.com/dragonginger10/spacetraders-command-center/internal/world"
 )
 
 //go:embed templates/*.html
@@ -40,6 +43,10 @@ type Deps struct {
 	State   *fleet.State
 	Bus     *bus.Bus
 	History *history.History
+	// Actions, World and Control serve the ship page.
+	Actions *actions.Service
+	World   *world.World
+	Control *control.Control
 	// Closing is closed when the HTTP server begins shutting down; long-lived
 	// streams end on it. May be nil.
 	Closing <-chan struct{}
@@ -86,7 +93,7 @@ func New(d Deps) http.Handler {
 	}
 	s := &server{Deps: d, pages: map[string]*template.Template{}}
 	funcs := templateFuncs()
-	for _, p := range []string{"setup", "overview", "settings", "contracts", "log"} {
+	for _, p := range []string{"setup", "overview", "settings", "contracts", "log", "ship"} {
 		t, err := template.New(p).Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/partials.html", "templates/"+p+".html")
 		if err != nil {
 			panic(fmt.Sprintf("web: parse template %s: %v", p, err))
@@ -110,6 +117,10 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("GET /contracts", s.contracts)
 	mux.HandleFunc("GET /log", s.logPage)
 	mux.HandleFunc("GET /log/rows", s.logRows)
+	mux.HandleFunc("GET /ships/{symbol}", s.shipPage)
+	mux.HandleFunc("POST /ships/{symbol}/mode", s.shipMode)
+	mux.HandleFunc("POST /ships/{symbol}/role", s.shipRole)
+	mux.HandleFunc("POST /ships/{symbol}/act/{action}", s.shipAct)
 	mux.HandleFunc("GET /events", s.events)
 	mux.HandleFunc("GET /setup", s.setupGet)
 	mux.HandleFunc("POST /setup", s.setupPost)
@@ -132,6 +143,11 @@ func noFraming(next http.Handler) http.Handler {
 
 // render writes a page. Template errors are logged without request data.
 func (s *server) render(w http.ResponseWriter, r *http.Request, page, title, nav string, data any) {
+	s.renderStatus(w, r, http.StatusOK, page, title, nav, data)
+}
+
+// renderStatus writes a page with the given status code.
+func (s *server) renderStatus(w http.ResponseWriter, r *http.Request, code int, page, title, nav string, data any) {
 	buf := new(bufferedWriter)
 	v := view{Title: title, User: s.user(r), Nav: nav, Data: data}
 	if err := s.pages[page].ExecuteTemplate(buf, "layout", v); err != nil {
@@ -140,6 +156,7 @@ func (s *server) render(w http.ResponseWriter, r *http.Request, page, title, nav
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(code)
 	_, _ = w.Write(buf.b)
 }
 

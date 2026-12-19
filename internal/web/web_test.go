@@ -19,9 +19,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/dragonginger10/spacetraders-command-center/internal/actions"
 	"github.com/dragonginger10/spacetraders-command-center/internal/bus"
 	"github.com/dragonginger10/spacetraders-command-center/internal/clock"
 	"github.com/dragonginger10/spacetraders-command-center/internal/config"
+	"github.com/dragonginger10/spacetraders-command-center/internal/control"
 	"github.com/dragonginger10/spacetraders-command-center/internal/dispatch"
 	"github.com/dragonginger10/spacetraders-command-center/internal/fakest"
 	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
@@ -31,6 +33,7 @@ import (
 	"github.com/dragonginger10/spacetraders-command-center/internal/store"
 	"github.com/dragonginger10/spacetraders-command-center/internal/tokens"
 	"github.com/dragonginger10/spacetraders-command-center/internal/vault"
+	"github.com/dragonginger10/spacetraders-command-center/internal/world"
 )
 
 type syncBuf struct {
@@ -74,6 +77,9 @@ type env struct {
 	bus    *bus.Bus
 	state  *fleet.State
 	hist   *history.History
+	client *stapi.ClientWithResponses
+	world  *world.World
+	ctl    *control.Control
 	failed sync.Map // path -> status code the proxy injects
 	after  sync.Map // path -> func() the proxy runs after forwarding
 }
@@ -128,6 +134,13 @@ func newEnv(t *testing.T, o ...setupOpts) *env {
 	e.bus = bus.New(logger)
 	e.state = fleet.NewState(e.bus)
 	e.hist = history.New(st, e.bus, clock.Real{})
+	e.client = client
+	e.world = world.New(world.Options{Client: client, Store: st, State: e.state, Clock: clock.Real{}, Logger: logger})
+	e.ctl = control.New(st, e.bus, e.hist)
+	acts := actions.New(actions.Options{
+		Client: client, State: e.state, World: e.world, Control: e.ctl, History: e.hist,
+		Clock: clock.Real{}, Logger: logger,
+	})
 	e.h = New(Deps{
 		Config:    config.Config{AuthHeader: "Remote-User", AuthDisabled: opt.authDisabled, KeyFile: "/data/secret.key"},
 		Onboarder: game.NewOnboarder(client, tok, st, logger),
@@ -138,6 +151,9 @@ func newEnv(t *testing.T, o ...setupOpts) *env {
 		State:     e.state,
 		Bus:       e.bus,
 		History:   e.hist,
+		Actions:   acts,
+		World:     e.world,
+		Control:   e.ctl,
 	})
 	return e
 }
@@ -389,9 +405,14 @@ func TestNoTokenInOutput(t *testing.T) {
 	e.state.SetShips([]fleet.Ship{{Symbol: "BADGER-1", Name: "Badger"}}, time.Now())
 	e.state.SetContracts([]fleet.Contract{{ID: "c1", Faction: "COSMIC"}}, time.Now())
 	e.record(t, "arrival", "BADGER-1", "arrived")
-	for _, p := range []string{"/", "/setup", "/settings", "/contracts", "/log", "/log/rows"} {
+	e.loadFleet(t)
+	for _, p := range []string{"/", "/setup", "/settings", "/contracts", "/log", "/log/rows", "/ships/BADGER-1"} {
 		grab(e.do("GET", p, nil, nil))
 	}
+	// A failing action (navigate while docked), then succeeding ones.
+	grab(e.do("POST", "/ships/BADGER-1/act/navigate", url.Values{"waypoint": {"X1-TEST-B2"}}, htmx))
+	grab(e.do("POST", "/ships/BADGER-1/act/orbit", url.Values{}, htmx))
+	grab(e.do("POST", "/ships/BADGER-1/act/dock", url.Values{}, nil))
 	srv := httptest.NewServer(e.h)
 	t.Cleanup(srv.Close)
 	c := e.openSSE(t, srv)

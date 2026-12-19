@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dragonginger10/spacetraders-command-center/internal/control"
 	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
 	"github.com/dragonginger10/spacetraders-command-center/internal/history"
 )
@@ -32,6 +33,8 @@ func gauge(g fleet.Gauge) gaugeView {
 
 type shipCardView struct {
 	ID, Symbol, Name, Role, Frame   string
+	RoleLabel                       string // the control role's label, e.g. "Unbound"
+	Manual                          bool   // mode badge: MANUAL, else AUTO
 	Status, StatusLabel, FlightMode string
 	Location, Origin, Destination   string
 	Fuel, Cargo                     gaugeView
@@ -45,9 +48,10 @@ type shipCardView struct {
 	CooldownPct                     int
 }
 
-func shipCard(s fleet.Ship, now time.Time) shipCardView {
+func shipCard(s fleet.Ship, set control.Setting, now time.Time) shipCardView {
 	v := shipCardView{
 		ID: "ship-" + s.Symbol, Symbol: s.Symbol, Name: s.Name, Role: s.Role, Frame: s.Frame,
+		RoleLabel: control.RoleLabel(set.Role), Manual: set.Mode == control.ModeManual,
 		Status: s.Nav.Status, StatusLabel: strings.ReplaceAll(s.Nav.Status, "_", " "), FlightMode: s.Nav.FlightMode, Location: s.Nav.Waypoint,
 		Origin: s.Nav.Origin, Destination: s.Nav.Destination,
 		Fuel: gauge(s.Fuel), Cargo: gauge(s.Cargo),
@@ -69,6 +73,41 @@ func shipCard(s fleet.Ship, now time.Time) shipCardView {
 			left := c.Expires.Sub(now).Seconds()
 			v.CooldownPct = clampPct(int((float64(c.Total) - left) * 100 / float64(c.Total)))
 		}
+	}
+	return v
+}
+
+// holdView is a ship's cargo hold, the "ship-hold" fragment. Its id
+// prefix is "cargo-", never "ship-", so app.js never appends it to the
+// fleet list.
+type holdView struct {
+	ID, Symbol string
+	Cargo      gaugeView
+	Items      []fleet.CargoItem
+}
+
+func shipHold(s fleet.Ship) holdView {
+	return holdView{ID: "cargo-" + s.Symbol, Symbol: s.Symbol, Cargo: gauge(s.Cargo), Items: s.Items}
+}
+
+// roleOption is one choice of the role select.
+type roleOption struct {
+	Value, Label string
+	Selected     bool
+}
+
+// controlView is a ship's mode and role controls, the "ship-control"
+// fragment.
+type controlView struct {
+	ID, Symbol string
+	Manual     bool
+	Roles      []roleOption
+}
+
+func shipControl(set control.Setting) controlView {
+	v := controlView{ID: "control-" + set.Ship, Symbol: set.Ship, Manual: set.Mode == control.ModeManual}
+	for _, r := range control.Roles {
+		v.Roles = append(v.Roles, roleOption{Value: r, Label: control.RoleLabel(r), Selected: r == set.Role})
 	}
 	return v
 }

@@ -34,8 +34,13 @@
 // The range button with aria-pressed="true" is the initial range (else All).
 // window.stcc.chart(el, points) draws into el (finding range buttons in the
 // closest .chart) and returns {append(t, credits), setRange(r)}.
+//   <div id="cargo-SYMBOL">              a ship's hold; swapped with its card, never appended
+//                                        (only "ship-" and "contract-" ids are).
+//
 // SSE events (GET /events): swap {id, html}, credits {credits, perHour, t},
-// log {html, kind, ship}. On open after an error the page reloads, at most
+// log {html, kind, ship}, remove {id}. remove deletes the element and, for a
+// ship ("ship-X"), its hold "cargo-X"; a list left with no cards shows its
+// empty state again. On open after an error the page reloads, at most
 // once a minute (sessionStorage guard); a CLOSED stream retries with backoff.
 (() => {
   "use strict";
@@ -218,6 +223,27 @@
     tick();
   }
 
+  // Empty states for a list emptied by a removal, by data-swap-list kind.
+  const EMPTY = { ship: "No vessels answer.", contract: "No pacts are sealed." };
+
+  function onRemove(d) {
+    const id = typeof d.id === "string" ? d.id : "";
+    const el = id && document.getElementById(id);
+    if (id.startsWith("ship-")) {
+      const hold = document.getElementById("cargo-" + id.slice(5));
+      if (hold) hold.remove();
+    }
+    if (!el) return;
+    const list = el.parentElement && el.parentElement.closest("[data-swap-list]");
+    el.remove();
+    if (list && !list.querySelector(":scope > [id]")) {
+      const p = document.createElement("p");
+      p.className = "empty";
+      p.textContent = EMPTY[list.dataset.swapList] || "";
+      list.append(p);
+    }
+  }
+
   function onLog(d) {
     const list = document.getElementById("chronicle-live");
     if (!list || list.hasAttribute("data-filtered")) return;
@@ -252,6 +278,7 @@
     on("swap", onSwap);
     on("credits", onCredits);
     on("log", onLog);
+    on("remove", onRemove);
     es.addEventListener("error", () => {
       broken = true;
       if (es.readyState === EventSource.CLOSED) {

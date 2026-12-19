@@ -1,7 +1,8 @@
 {{define "bar-gauge"}}<div class="bar {{.Class}}{{if .G.Low}} bar--low{{end}}{{if .G.Empty}} bar--empty{{end}}" style="--pct:{{.G.Pct}}"><span class="bar__label">{{.G.Label}}</span></div>{{end}}
 
 {{define "ship-card"}}<article class="panel ship" id="{{.ID}}">
-  <h3 class="ship__name">{{.Name}}{{if ne .Name .Symbol}} <span class="ship__sym">{{.Symbol}}</span>{{end}}</h3>
+  <h3 class="ship__name"><a href="/ships/{{.Symbol}}">{{.Name}}</a>{{if ne .Name .Symbol}} <span class="ship__sym">{{.Symbol}}</span>{{end}}</h3>
+  <p class="ship__control">{{if .Manual}}<span class="badge badge--mode badge--manual">MANUAL</span>{{else}}<span class="badge badge--mode badge--auto">AUTO</span>{{end}} <span class="ship__role">{{.RoleLabel}}</span></p>
   <p class="ship__meta">{{.Role}} · {{.Frame}}</p>
   <p class="ship__nav"><span class="ship__status ship__status--{{.Status}}">{{.StatusLabel}}</span> {{.FlightMode}}
     {{- if .InTransit}} {{.Origin}} → {{.Destination}} · <span class="countdown" data-countdown="{{.Arrival}}"></span>{{else}} {{.Location}}{{end}}</p>
@@ -39,3 +40,37 @@
 </section>{{end}}
 
 {{define "chronicle-row"}}<li class="chron" data-id="{{.ID}}"><time class="chron__time" datetime="{{.Full}}" title="{{.Full}}">{{.Time}}</time> <span class="badge badge--{{.Kind}}">{{.Kind}}</span> {{if .Ship}}<span class="chron__ship">{{.Ship}}</span> {{end}}<span class="chron__msg">{{.Message}}</span></li>{{end}}
+
+{{define "ship-hold"}}<div class="hold" id="{{.ID}}">
+  <p class="hold__total">Cargo {{.Cargo.Current}}/{{.Cargo.Capacity}}</p>
+  {{if .Items}}<table class="hold__items">
+    <thead><tr><th>Good</th><th class="num">Units</th></tr></thead>
+    <tbody>{{range .Items}}<tr><td>{{.Symbol}}</td><td class="num">{{commas (int64 .Units)}}</td></tr>
+    {{end}}</tbody>
+  </table>{{else}}<p class="empty">The hold is empty.</p>{{end}}
+</div>{{end}}
+
+{{define "ship-control"}}<div class="control" id="{{.ID}}">
+  <form method="post" action="/ships/{{.Symbol}}/mode" hx-post="/ships/{{.Symbol}}/mode" hx-target="#action-result" hx-swap="outerHTML">
+    {{if .Manual}}<input type="hidden" name="mode" value="auto"><button type="submit">Resume Auto</button>
+    {{else}}<input type="hidden" name="mode" value="manual"><button type="submit">Take in Hand</button>{{end}}
+  </form>
+  <form method="post" action="/ships/{{.Symbol}}/role" hx-post="/ships/{{.Symbol}}/role" hx-target="#action-result" hx-swap="outerHTML">
+    <label for="role-{{.Symbol}}">Role</label>
+    <select id="role-{{.Symbol}}" name="role">
+      {{range .Roles}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>
+      {{end}}
+    </select>
+    <button type="submit">Bind</button>
+  </form>
+</div>{{end}}
+
+{{define "action-result"}}<div id="action-result" class="result{{if .Class}} result--{{.Class}}{{end}}" role="status">
+  {{- if .Message}}<p class="result__msg">{{.Message}}</p>{{end}}
+  {{- with .Confirm}}
+  <form method="post" action="{{.Action}}" hx-post="{{.Action}}" hx-target="#action-result" hx-swap="outerHTML"{{if .Prompt}} hx-confirm="{{.Prompt}}"{{end}}>
+    <input type="hidden" name="confirm" value="yes">
+    <button type="submit"{{if .Danger}} class="red"{{end}}>{{.Label}}</button>
+  </form>
+  {{- end -}}
+</div>{{end}}

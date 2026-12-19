@@ -1,0 +1,76 @@
+{{define "content"}}{{with .Data}}
+{{if .Missing}}<section class="panel narrow"><p class="empty">No such vessel answers.</p></section>
+{{else}}<div class="shippage">
+  <h1 class="shippage__title">{{.Card.Name}}{{if ne .Card.Name .Card.Symbol}} <span class="ship__sym">{{.Card.Symbol}}</span>{{end}}</h1>
+  {{template "action-result" .Result}}
+  <div class="shippage__panels">
+    {{template "vessel-panel" .}}
+    {{template "helm-panel" .Helm}}
+    {{template "hold-panel" .}}
+  </div>
+</div>
+{{end}}
+{{end}}{{end}}
+
+{{define "vessel-panel"}}<section class="panel shippanel" aria-labelledby="vessel-title">
+  <h2 id="vessel-title">Vessel</h2>
+  {{template "ship-card" .Card}}
+  {{template "ship-control" .Control}}
+</section>{{end}}
+
+{{define "helm-panel"}}<section class="panel shippanel" aria-labelledby="helm-title">
+  <h2 id="helm-title">Helm</h2>
+  {{$sym := .Symbol}}
+  <form class="act" method="post" action="/ships/{{$sym}}/act/navigate" hx-post="/ships/{{$sym}}/act/navigate" hx-target="#action-result" hx-swap="outerHTML">
+    <label for="nav-{{$sym}}">Destination</label>
+    {{if .WaypointsErr}}<p class="error">{{.WaypointsErr}}</p>{{end}}
+    <select id="nav-{{$sym}}" name="waypoint"{{if .InTransit}} disabled{{end}}>
+      {{range .Destinations}}<option value="{{.Symbol}}">{{.Symbol}} · {{.Type}}{{if .Traits}} · {{.Traits}}{{end}} · {{.Estimate}}</option>
+      {{end}}
+    </select>
+    <button type="submit"{{if or .InTransit (not .Destinations)}} disabled{{end}}>Navigate</button>
+  </form>
+
+  {{if .Docked}}<form class="act" method="post" action="/ships/{{$sym}}/act/orbit" hx-post="/ships/{{$sym}}/act/orbit" hx-target="#action-result" hx-swap="outerHTML">
+    <button type="submit">Orbit</button>
+  </form>{{else}}<form class="act" method="post" action="/ships/{{$sym}}/act/dock" hx-post="/ships/{{$sym}}/act/dock" hx-target="#action-result" hx-swap="outerHTML">
+    <button type="submit"{{if .InTransit}} disabled{{end}}>Dock</button>
+  </form>{{end}}
+
+  <form class="act" method="post" action="/ships/{{$sym}}/act/refuel" hx-post="/ships/{{$sym}}/act/refuel" hx-target="#action-result" hx-swap="outerHTML">
+    <label for="refuel-{{$sym}}">Refuel units (blank fills the tank)</label>
+    <input id="refuel-{{$sym}}" name="units" type="number" min="0" inputmode="numeric"{{if not .Docked}} disabled{{end}}>
+    <label><input type="checkbox" name="from-cargo" value="yes"{{if not .Docked}} disabled{{end}}> From cargo</label>
+    <button type="submit"{{if not .Docked}} disabled{{end}}>Refuel</button>
+  </form>
+
+  <form class="act" method="post" action="/ships/{{$sym}}/act/flight-mode" hx-post="/ships/{{$sym}}/act/flight-mode" hx-target="#action-result" hx-swap="outerHTML">
+    <label for="mode-{{$sym}}">Flight mode</label>
+    <select id="mode-{{$sym}}" name="mode">
+      {{$cur := .FlightMode}}{{range .FlightModes}}<option value="{{.}}"{{if eq . $cur}} selected{{end}}>{{.}}</option>
+      {{end}}
+    </select>
+    <button type="submit">Set Mode</button>
+  </form>
+
+  {{if .AtGate}}<form class="act" method="post" action="/ships/{{$sym}}/act/jump" hx-post="/ships/{{$sym}}/act/jump" hx-target="#action-result" hx-swap="outerHTML">
+    <label for="jump-{{$sym}}">Jump to</label>
+    {{if .GateErr}}<p class="error">{{.GateErr}}</p>{{end}}
+    <select id="jump-{{$sym}}" name="waypoint"{{if or .InTransit .Cooling}} disabled{{end}}>
+      {{range .Connections}}<option value="{{.}}">{{.}}</option>
+      {{end}}
+    </select>
+    <button type="submit"{{if or .InTransit .Cooling (not .Connections)}} disabled{{end}}>Jump</button>
+  </form>{{end}}
+
+  <form class="act" method="post" action="/ships/{{$sym}}/act/warp" hx-post="/ships/{{$sym}}/act/warp" hx-target="#action-result" hx-swap="outerHTML">
+    <label for="warp-{{$sym}}">Warp to waypoint</label>
+    <input id="warp-{{$sym}}" name="waypoint" type="text" autocomplete="off" spellcheck="false"{{if .InTransit}} disabled{{end}}>
+    <button type="submit"{{if .InTransit}} disabled{{end}}>Warp</button>
+  </form>
+</section>{{end}}
+
+{{define "hold-panel"}}<section class="panel shippanel" aria-labelledby="hold-title">
+  <h2 id="hold-title">Hold</h2>
+  {{template "ship-hold" .Hold}}
+</section>{{end}}

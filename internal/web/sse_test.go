@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/bus"
+	"github.com/dragonginger10/spacetraders-command-center/internal/control"
 	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
 )
 
@@ -274,4 +275,54 @@ func TestContractCardOverfulfilledLabelMatchesBar(t *testing.T) {
 	assert.Equal(t, 100, v.Deliver[0].Pct)
 	assert.Equal(t, "100%", v.Deliver[0].Label)
 	assert.True(t, v.Deliver[0].Complete)
+}
+func TestSSERemoveEvent(t *testing.T) {
+	e, srv := sseServer(t)
+	c := e.openSSE(t, srv)
+	waitSubs(t, e.bus, 1)
+	e.bus.Publish(bus.Event{Type: fleet.EventShipRemoved, Payload: "BADGER-1"})
+	ev := c.next(t)
+	assert.Equal(t, "remove", ev.name)
+	assert.JSONEq(t, `{"id":"ship-BADGER-1"}`, ev.data)
+}
+
+func TestSSECargoSwapId(t *testing.T) {
+	e, srv := sseServer(t)
+	c := e.openSSE(t, srv)
+	waitSubs(t, e.bus, 1)
+	e.bus.Publish(bus.Event{Type: fleet.EventShip, Payload: fleet.Ship{
+		Symbol: "BADGER-1", Name: "Badger", Cargo: fleet.Gauge{Current: 12, Capacity: 40},
+		Items: []fleet.CargoItem{{Symbol: "IRON_ORE", Name: "Iron Ore", Units: 12}},
+	}})
+	var ids []string
+	var hold string
+	for range 2 {
+		ev := c.next(t)
+		require.Equal(t, "swap", ev.name)
+		var p map[string]string
+		require.NoError(t, json.Unmarshal([]byte(ev.data), &p))
+		ids = append(ids, p["id"])
+		if p["id"] == "cargo-BADGER-1" {
+			hold = p["html"]
+		}
+	}
+	assert.Equal(t, []string{"ship-BADGER-1", "cargo-BADGER-1"}, ids)
+	assert.Contains(t, hold, `id="cargo-BADGER-1"`)
+	assert.Contains(t, hold, "IRON_ORE")
+	assert.False(t, strings.HasPrefix(ids[1], "ship-"), "app.js must never append the hold to the fleet list")
+}
+
+func TestSSEControlSwap(t *testing.T) {
+	e, srv := sseServer(t)
+	e.state.SetShips([]fleet.Ship{{Symbol: "BADGER-1", Name: "Badger"}}, time.Now())
+	c := e.openSSE(t, srv)
+	waitSubs(t, e.bus, 1)
+	e.bus.Publish(bus.Event{Type: control.EventControl, Payload: control.Setting{Ship: "BADGER-1", Role: control.RoleHauler, Mode: control.ModeManual}})
+	ev := c.next(t)
+	require.Equal(t, "swap", ev.name)
+	var p map[string]string
+	require.NoError(t, json.Unmarshal([]byte(ev.data), &p))
+	assert.Equal(t, "ship-BADGER-1", p["id"])
+	assert.Contains(t, p["html"], "Hauler")
+	assert.Contains(t, p["html"], "MANUAL")
 }
