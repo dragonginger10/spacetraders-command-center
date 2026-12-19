@@ -1,6 +1,6 @@
 {{define "bar-gauge"}}<div class="bar {{.Class}}{{if .G.Low}} bar--low{{end}}{{if .G.Empty}} bar--empty{{end}}" style="--pct:{{.G.Pct}}"><span class="bar__label">{{.G.Label}}</span></div>{{end}}
 
-{{define "ship-card"}}<article class="panel ship" id="{{.ID}}">
+{{define "ship-card"}}<article class="panel ship" id="{{.ID}}" data-nav-status="{{.Status}}" data-waypoint="{{.Location}}">
   <h3 class="ship__name"><a href="/ships/{{.Symbol}}">{{.Name}}</a>{{if ne .Name .Symbol}} <span class="ship__sym">{{.Symbol}}</span>{{end}}</h3>
   <p class="ship__control">{{if .Manual}}<span class="badge badge--mode badge--manual">MANUAL</span>{{else}}<span class="badge badge--mode badge--auto">AUTO</span>{{end}} <span class="ship__role">{{.RoleLabel}}</span></p>
   <p class="ship__meta">{{.Role}} · {{.Frame}}</p>

@@ -406,7 +406,7 @@ func TestNoTokenInOutput(t *testing.T) {
 	e.state.SetContracts([]fleet.Contract{{ID: "c1", Faction: "COSMIC"}}, time.Now())
 	e.record(t, "arrival", "BADGER-1", "arrived")
 	e.loadFleet(t)
-	for _, p := range []string{"/", "/setup", "/settings", "/contracts", "/log", "/log/rows", "/ships/BADGER-1"} {
+	for _, p := range []string{"/", "/setup", "/settings", "/contracts", "/log", "/log/rows", "/ships/BADGER-1", "/ships/BADGER-1/panels"} {
 		grab(e.do("GET", p, nil, nil))
 	}
 	// A failing action (navigate while docked), then succeeding ones.

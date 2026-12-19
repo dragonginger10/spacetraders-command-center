@@ -125,6 +125,7 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("GET /log", s.logPage)
 	mux.HandleFunc("GET /log/rows", s.logRows)
 	mux.HandleFunc("GET /ships/{symbol}", s.shipPage)
+	mux.HandleFunc("GET /ships/{symbol}/panels", s.shipPanelsOOB)
 	mux.HandleFunc("POST /ships/{symbol}/mode", s.shipMode)
 	mux.HandleFunc("POST /ships/{symbol}/role", s.shipRole)
 	mux.HandleFunc("POST /ships/{symbol}/act/{action}", s.shipAct)

@@ -36,6 +36,16 @@
 // closest .chart) and returns {append(t, credits), setRange(r)}.
 //   <div id="cargo-SYMBOL">              a ship's hold; swapped with its card, never appended
 //                                        (only "ship-" and "contract-" ids are).
+//   <article id="ship-SYMBOL" data-nav-status="DOCKED" data-waypoint="X1-A-B">
+//                                        a ship card. On the ship's own page (it has
+//                                        "helm-SYMBOL"), a swap that changes either
+//                                        attribute GETs /ships/SYMBOL/panels once; its
+//                                        hx-swap-oob sections replace the panels.
+//   <section id="helm-SYMBOL"> and "hold-", "deep-", "sight-", "shipwright-",
+//                                        "pacts-" ids: ship page panels, replaced only
+//                                        by htmx out-of-band swaps (action answers and
+//                                        the panels refresh); SSE swaps only the Hold's
+//                                        inner "cargo-SYMBOL".
 //
 // SSE events (GET /events): swap {id, html}, credits {credits, perHour, t},
 // log {html, kind, ship}, remove {id}. remove deletes the element and, for a
@@ -211,15 +221,28 @@
     tick();
   }
 
+  // On a ship's own page (it has the Helm "helm-SYMBOL"), a card swap whose
+  // nav status or waypoint changed (an arrival, say) refreshes that ship's
+  // panels once: GET /ships/SYMBOL/panels answers with hx-swap-oob panels.
+  function refreshPanels(old, fresh) {
+    if (!fresh.id.startsWith("ship-") || !window.htmx) return;
+    const sym = fresh.id.slice(5);
+    if (!document.getElementById("helm-" + sym)) return;
+    if (old.navStatus === fresh.dataset.navStatus && old.waypoint === fresh.dataset.waypoint) return;
+    window.htmx.ajax("GET", "/ships/" + encodeURIComponent(sym) + "/panels", { target: "#action-result", swap: "none" });
+  }
+
   function onSwap(d) {
     const el = d.id && document.getElementById(d.id);
     if (!el) {
       addToList(d);
       return;
     }
+    const old = { navStatus: el.dataset.navStatus, waypoint: el.dataset.waypoint };
     el.outerHTML = d.html;
     const fresh = document.getElementById(d.id);
     if (fresh && window.htmx) window.htmx.process(fresh);
+    if (fresh) refreshPanels(old, fresh);
     tick();
   }
 

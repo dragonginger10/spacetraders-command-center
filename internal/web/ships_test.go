@@ -652,3 +652,60 @@ func TestSSEHoldUsesCachedMarket(t *testing.T) {
 	assert.Len(t, forms(hold, "/ships/BADGER-1/act/jettison"), 1)
 	assert.Equal(t, before, e.calls(market), "a live swap never fetches")
 }
+
+func TestPanelsEndpointAfterArrival(t *testing.T) {
+	now := time.Now()
+	moving := orbiting("X1-TEST-B2")
+	moving.Status, moving.Origin = "IN_TRANSIT", "X1-TEST-A1"
+	moving.Departure, moving.Arrival = now.Add(-time.Minute), now.Add(time.Minute)
+	e := shipEnv(t, moving)
+
+	w := e.do("GET", "/ships/BADGER-1/panels", nil, htmx)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	body := w.Body.String()
+	assert.NotContains(t, body, "<html")
+	for _, id := range []string{"helm", "hold", "deep", "sight", "shipwright", "pacts"} {
+		assert.Contains(t, element(t, body, id+"-BADGER-1"), `hx-swap-oob="true"`, id)
+	}
+	nav := forms(body, "/ships/BADGER-1/act/navigate")
+	require.Len(t, nav, 1)
+	assert.Contains(t, nav[0], "disabled", "in transit")
+
+	// Arrived: in orbit at the destination. The Helm offers navigation again.
+	e.fake.PutShip("BADGER", orbiting("X1-TEST-B2"))
+	e.loadFleet(t)
+	body = e.do("GET", "/ships/BADGER-1/panels", nil, htmx).Body.String()
+	nav = forms(element(t, body, "helm-BADGER-1"), "/ships/BADGER-1/act/navigate")
+	require.Len(t, nav, 1)
+	assert.NotContains(t, nav[0], "disabled")
+	dock := forms(body, "/ships/BADGER-1/act/dock")
+	require.Len(t, dock, 1)
+	assert.NotContains(t, dock[0], "disabled")
+	assert.Len(t, forms(body, "/ships/BADGER-1/act/sell"), 1, "B2's market, priced on arrival")
+}
+
+func TestPanelsEndpointBudget(t *testing.T) {
+	e := shipEnv(t) // at A1: marketplace and shipyard
+	market := func(p string) bool { return strings.HasSuffix(p, "/market") }
+	for range 10 {
+		require.Equal(t, http.StatusOK, e.do("GET", "/ships/BADGER-1/panels", nil, htmx).Code)
+	}
+	assert.GreaterOrEqual(t, e.calls(market), 1)
+	assert.LessOrEqual(t, e.calls(market), 2)
+	assert.LessOrEqual(t, e.calls(func(p string) bool { return strings.HasSuffix(p, "/shipyard") }), 2)
+}
+
+func TestPanelsEndpointUnknown404(t *testing.T) {
+	e := shipEnv(t)
+	w := e.do("GET", "/ships/NOPE-9/panels", nil, htmx)
+	assert.Equal(t, http.StatusNotFound, w.Code)
+	assert.Contains(t, w.Body.String(), "No such vessel answers.")
+	assert.NotContains(t, w.Body.String(), "hx-swap-oob")
+}
+
+func TestShipCardNavData(t *testing.T) {
+	e := shipEnv(t)
+	card := e.overviewBody(t)
+	assert.Contains(t, card, `data-nav-status="DOCKED"`)
+	assert.Contains(t, card, `data-waypoint="X1-TEST-A1"`)
+}

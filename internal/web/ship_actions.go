@@ -310,3 +310,19 @@ func (s *server) controlPost(w http.ResponseWriter, r *http.Request, fn func(ctx
 	}
 	s.respond(w, r, ship, resultView{Class: "ok", Message: msg}, false)
 }
+
+// shipPanelsOOB serves GET /ships/{symbol}/panels: the ship's panels as
+// htmx out-of-band swaps. app.js asks for it when an SSE card swap shows
+// the ship's nav status or waypoint changed (an arrival), so the panels
+// follow without a reload. Built like the page, with the same fetch rules.
+func (s *server) shipPanelsOOB(w http.ResponseWriter, r *http.Request) {
+	if !s.ready(w, r) {
+		return
+	}
+	sh, ok := s.State.Ship(r.PathValue("symbol"))
+	if !ok {
+		http.Error(w, msgNoVessel, http.StatusNotFound)
+		return
+	}
+	writeHTML(w, s.oobPanels(dispatch.WithPriority(r.Context(), dispatch.Manual), sh))
+}
