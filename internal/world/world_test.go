@@ -7,8 +7,10 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -463,4 +465,63 @@ func TestCachedMarketNeverFetches(t *testing.T) {
 	assert.True(t, ok)
 	assert.Equal(t, first, got)
 	assert.Equal(t, 1, e.count("/market"))
+}
+
+// TestCachedMarketDoesNotWaitForFetch: a live read of the cached market
+// returns while another caller is in the middle of a slow fetch.
+func TestCachedMarketDoesNotWaitForFetch(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	srv := fakest.New(t)
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "t.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = st.Close() })
+
+	entered, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/waypoints") { // the system's waypoint list
+			once.Do(func() { close(entered) })
+			<-release
+		}
+		srv.Handler().ServeHTTP(w, r)
+	}))
+	t.Cleanup(slow.Close)
+	t.Cleanup(func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	})
+	auth := func(_ context.Context, r *http.Request) error {
+		r.Header.Set("Authorization", "Bearer "+srv.ExistingAgentToken)
+		return nil
+	}
+	client, err := stapi.NewClientWithResponses(slow.URL, stapi.WithRequestEditorFn(auth))
+	require.NoError(t, err)
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	w := world.New(world.Options{Client: client, Store: st, State: fleet.NewState(bus.New(log)), Clock: clock.NewFake(t0), Logger: log})
+
+	_, err = w.Market(ctx, "X1-TEST-A1")
+	require.NoError(t, err)
+
+	fetched := make(chan error, 1)
+	go func() { _, err := w.Waypoints(ctx, "X1-TEST"); fetched <- err }()
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the waypoint fetch never started")
+	}
+
+	got := make(chan bool, 1)
+	go func() { _, ok, _ := w.CachedMarket(ctx, "X1-TEST-A1"); got <- ok }()
+	select {
+	case ok := <-got:
+		assert.True(t, ok)
+	case <-time.After(2 * time.Second):
+		t.Fatal("CachedMarket waited for the fetch")
+	}
+	close(release)
+	require.NoError(t, <-fetched)
 }

@@ -395,24 +395,41 @@ func (w *World) fetchMarket(ctx context.Context, waypoint string) error {
 // CachedMarket returns the stored copy of a waypoint's market and never
 // fetches. ok is false when it was never fetched. Live page updates use it,
 // so they cost no API calls.
+//
+// It does not take mu, which is held across network fetches: every open
+// page's live updates read here, and must not wait for a page load's
+// fetch. It only reads SQLite, and the read runs in one transaction while
+// fetchMarket writes in one, so it never sees half a market.
 func (w *World) CachedMarket(ctx context.Context, waypoint string) (Market, bool, error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if _, err := w.q().GetMarketFetch(ctx, waypoint); errors.Is(err, sql.ErrNoRows) {
-		return Market{}, false, nil
-	} else if err != nil {
-		return Market{}, false, fmt.Errorf("market fetch: %w", err)
+	var m Market
+	ok := false
+	err := w.tx(ctx, func(q *db.Queries) error {
+		if _, err := q.GetMarketFetch(ctx, waypoint); errors.Is(err, sql.ErrNoRows) {
+			return nil
+		} else if err != nil {
+			return fmt.Errorf("market fetch: %w", err)
+		}
+		var err error
+		m, err = loadMarket(ctx, q, waypoint)
+		ok = err == nil
+		return err
+	})
+	if err != nil {
+		return Market{}, false, err
 	}
-	m, err := w.loadMarket(ctx, waypoint)
-	return m, err == nil, err
+	return m, ok, nil
 }
 
 func (w *World) loadMarket(ctx context.Context, waypoint string) (Market, error) {
-	at, err := w.q().GetMarketFetch(ctx, waypoint)
+	return loadMarket(ctx, w.q(), waypoint)
+}
+
+func loadMarket(ctx context.Context, q *db.Queries, waypoint string) (Market, error) {
+	at, err := q.GetMarketFetch(ctx, waypoint)
 	if err != nil {
 		return Market{}, fmt.Errorf("market fetch: %w", err)
 	}
-	rows, err := w.q().MarketGoods(ctx, waypoint)
+	rows, err := q.MarketGoods(ctx, waypoint)
 	if err != nil {
 		return Market{}, fmt.Errorf("market goods: %w", err)
 	}
