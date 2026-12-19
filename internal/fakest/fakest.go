@@ -52,6 +52,7 @@ type Server struct {
 	leaderbrd []Entry
 	nextReset time.Time
 	world     *worldData
+	surveys   map[string]*survey // signature -> issued survey
 }
 
 // New starts a fake server that is closed when the test ends.
@@ -285,6 +286,15 @@ var shipRoutes = map[string]shipHandler{
 	"POST jettison": (*Server).jettison,
 	"POST transfer": (*Server).transfer,
 	"POST refine":   (*Server).refine,
+
+	"POST extract":        (*Server).extract,
+	"POST extract/survey": (*Server).extractSurvey,
+	"POST survey":         (*Server).survey,
+	"POST siphon":         (*Server).siphon,
+	"POST chart":          (*Server).chart,
+	"POST scan/systems":   (*Server).scanSystems,
+	"POST scan/waypoints": (*Server).scanWaypoints,
+	"POST scan/ships":     (*Server).scanShips,
 }
 
 // shipAction serves POST and PATCH /my/ships/{s}/{action}.

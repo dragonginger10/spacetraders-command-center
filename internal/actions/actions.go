@@ -60,7 +60,12 @@ type Result struct {
 
 // Error is an action failure whose Message is shown to the user as is. It
 // is the only error the web layer shows; other errors are internal.
-type Error struct{ Message string }
+type Error struct {
+	Message string
+	// code is the API's own error code, 0 when the failure was not an
+	// API answer.
+	code int
+}
 
 func (e *Error) Error() string { return e.Message }
 
@@ -70,12 +75,13 @@ func apiError(status int, body []byte) *Error {
 	var e struct {
 		Error struct {
 			Message string `json:"message"`
+			Code    int    `json:"code"`
 		} `json:"error"`
 	}
 	if json.Unmarshal(body, &e) == nil && e.Error.Message != "" {
-		return &Error{e.Error.Message}
+		return &Error{Message: e.Error.Message, code: e.Error.Code}
 	}
-	return &Error{fmt.Sprintf("SpaceTraders returned %d.", status)}
+	return &Error{Message: fmt.Sprintf("SpaceTraders returned %d.", status)}
 }
 
 // send is one API request, made with the context it is given.
@@ -85,7 +91,7 @@ type send func(ctx context.Context) (*http.Response, error)
 // whatever happens next.
 func (s *Service) take(ctx context.Context, ship string) error {
 	if _, ok := s.o.State.Ship(ship); !ok {
-		return &Error{msgUnknownShip}
+		return &Error{Message: msgUnknownShip}
 	}
 	changed, err := s.o.Control.SetMode(ctx, ship, control.ModeManual)
 	switch {
@@ -104,18 +110,18 @@ func (s *Service) raw(ctx context.Context, do send) ([]byte, error) {
 	resp, err := do(dispatch.WithPriority(ctx, dispatch.Manual))
 	switch {
 	case errors.Is(err, dispatch.ErrStopped):
-		return nil, &Error{msgStopped}
+		return nil, &Error{Message: msgStopped}
 	case err != nil && ctx.Err() != nil:
 		return nil, ctx.Err()
 	case err != nil:
 		s.o.Logger.Warn("spacetraders unreachable", "err", err)
-		return nil, &Error{msgNetwork}
+		return nil, &Error{Message: msgNetwork}
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		s.o.Logger.Warn("read spacetraders answer", "err", err)
-		return nil, &Error{msgNetwork}
+		return nil, &Error{Message: msgNetwork}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return nil, apiError(resp.StatusCode, body)

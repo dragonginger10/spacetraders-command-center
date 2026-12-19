@@ -14,7 +14,7 @@ const msgUnits = "Units must be at least 1."
 
 func checkUnits(units int) error {
 	if units < 1 {
-		return &Error{msgUnits}
+		return &Error{Message: msgUnits}
 	}
 	return nil
 }
@@ -62,7 +62,7 @@ func (s *Service) Jettison(ctx context.Context, ship, good string, units int, co
 		return Result{}, err
 	}
 	if !confirmed {
-		return Result{}, &Error{"Confirm first."}
+		return Result{}, &Error{Message: "Confirm first."}
 	}
 	_, err := s.shipAction(ctx, ship, func(ctx context.Context) (*http.Response, error) {
 		return s.o.Client.Jettison(ctx, ship, stapi.JettisonJSONRequestBody{

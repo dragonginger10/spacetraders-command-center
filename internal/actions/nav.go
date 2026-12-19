@@ -81,7 +81,7 @@ func (s *Service) FlightMode(ctx context.Context, ship, mode string) (Result, er
 		known = known || m == mode
 	}
 	if !known {
-		return Result{}, &Error{"Unknown flight mode."}
+		return Result{}, &Error{Message: "Unknown flight mode."}
 	}
 	fm := stapi.PatchShipNavJSONBodyFlightMode(mode)
 	_, err := s.shipAction(ctx, ship, func(ctx context.Context) (*http.Response, error) {
