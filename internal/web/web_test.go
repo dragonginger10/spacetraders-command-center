@@ -522,6 +522,12 @@ func TestLayoutNav(t *testing.T) {
 		require.Equal(t, http.StatusOK, w.Code, page)
 		body := w.Body.String()
 		assert.Contains(t, body, "Command Center", page)
+		for _, src := range []string{"/static/htmx.min.js", "/static/uplot.iife.min.js", "/static/app.js"} {
+			assert.Contains(t, body, `<script src="`+src+`" defer></script>`, page)
+		}
+		assert.Contains(t, body, `<link rel="stylesheet" href="/static/uplot.min.css">`, page)
+		nav := map[string]string{"/": "sanctum", "/settings": "settings"}[page]
+		assert.Contains(t, body, `<body data-nav="`+nav+`">`, page)
 		assert.Equal(t, 1, strings.Count(body, `aria-current="page"`), page)
 		for href, name := range links {
 			attrs := `href="` + href + `"`
@@ -535,6 +541,7 @@ func TestLayoutNav(t *testing.T) {
 	e2 := newEnv(t)
 	w := e2.do("GET", "/setup", nil, nil)
 	assert.NotContains(t, w.Body.String(), `aria-current="page"`)
+	assert.Contains(t, w.Body.String(), `<body data-nav="">`)
 }
 
 func TestStaticAssetsServed(t *testing.T) {

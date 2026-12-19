@@ -71,6 +71,13 @@ func navItem(current, key, href, name string) navLink {
 	return navLink{Href: href, Name: name, Current: current == key}
 }
 
+// Go's built-in MIME table lacks woff2; the host's may too.
+func init() {
+	if err := mime.AddExtensionType(".woff2", "font/woff2"); err != nil {
+		panic(fmt.Sprintf("web: register woff2 type: %v", err))
+	}
+}
+
 // New builds the HTTP handler. It panics if the embedded templates do not parse.
 func New(d Deps) http.Handler {
 	if d.Engine == nil {
@@ -84,10 +91,6 @@ func New(d Deps) http.Handler {
 			panic(fmt.Sprintf("web: parse template %s: %v", p, err))
 		}
 		s.pages[p] = t
-	}
-	// Go's built-in MIME table lacks woff2; the host's may too.
-	if err := mime.AddExtensionType(".woff2", "font/woff2"); err != nil {
-		panic(fmt.Sprintf("web: register woff2 type: %v", err))
 	}
 	static, err := fs.Sub(staticFS, "static")
 	if err != nil {

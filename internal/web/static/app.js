@@ -29,7 +29,8 @@
 // window.stcc.chart(el, points) draws into el (finding range buttons in the
 // closest .chart) and returns {append(t, credits), setRange(r)}.
 // SSE events (GET /events): swap {id, html}, credits {credits, perHour, t},
-// log {html, kind, ship}. On open after an error the page reloads once.
+// log {html, kind, ship}. On open after an error the page reloads, at most
+// once a minute (sessionStorage guard); a CLOSED stream retries with backoff.
 (() => {
   "use strict";
   const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -82,7 +83,7 @@
     const text = commas(to);
     el.setAttribute("aria-label", text);
     if (reduced() || from === null) { el.textContent = text; return; }
-    const old = commas(from).padStart(text.length, " ");
+    const old = commas(from), shift = old.length - text.length; // align from the right
     el.textContent = "";
     const strips = [];
     [...text].forEach((ch, i) => {
@@ -95,7 +96,7 @@
         c.textContent = String(d);
         strip.append(c);
       }
-      const prev = /[0-9]/.test(old[i]) ? Number(old[i]) : 0;
+      const o = old[i + shift], prev = /[0-9]/.test(o || "") ? Number(o) : 0;
       strip.style.transform = `translateY(${-1.1 * prev}em)`;
       box.append(strip);
       el.append(box);
@@ -160,8 +161,10 @@
       const from = Number(el.dataset.credits);
       if (from !== d.credits) {
         el.dataset.credits = String(d.credits);
-        roll(el, Number.isFinite(from) ? from : null, d.credits);
-        pulse(el, [d.credits > from ? "flash-up" : "flash-down", "glitch"]);
+        if (Number.isFinite(from)) {
+          roll(el, from, d.credits);
+          pulse(el, [d.credits > from ? "flash-up" : "flash-down", "glitch"]);
+        } else roll(el, null, d.credits);
       }
     }
     const rate = document.getElementById("credits-per-hour");
@@ -189,10 +192,23 @@
     tick();
   }
 
-  function listen() {
+  // Reload at most once a minute across page loads, so a stream that keeps
+  // opening and dropping cannot cause a reload loop.
+  const RELOAD_KEY = "stcc-reloaded-at";
+  function reloadOnce() {
+    let last = 0;
+    try { last = Number(sessionStorage.getItem(RELOAD_KEY)) || 0; } catch { /* storage off */ }
+    if (Date.now() - last < 60000) return;
+    try { sessionStorage.setItem(RELOAD_KEY, String(Date.now())); } catch { /* storage off */ }
+    window.location.reload();
+  }
+
+  // retry: delay in ms before reconnecting if the browser gives up (CLOSED,
+  // e.g. a 502 during a restart). Doubles per failed retry, up to 2 minutes.
+  function listen(retry = 10000, broken = false) {
     if (!document.body.dataset.nav || !window.EventSource) return;
     const es = new EventSource("/events");
-    let broken = false, reloaded = false;
+    let opened = false;
     const on = (name, fn) => es.addEventListener(name, (ev) => {
       let d;
       try { d = JSON.parse(ev.data); } catch { return; }
@@ -201,9 +217,16 @@
     on("swap", onSwap);
     on("credits", onCredits);
     on("log", onLog);
-    es.addEventListener("error", () => { broken = true; });
+    es.addEventListener("error", () => {
+      broken = true;
+      if (es.readyState === EventSource.CLOSED) {
+        const wait = opened ? 10000 : retry;
+        setTimeout(() => listen(Math.min(wait * 2, 120000), true), wait);
+      }
+    });
     es.addEventListener("open", () => {
-      if (broken && !reloaded) { reloaded = true; window.location.reload(); }
+      opened = true;
+      if (broken) reloadOnce();
     });
   }
 
