@@ -63,6 +63,13 @@ type Setting struct {
 	Value string
 }
 
+type ShipControl struct {
+	Symbol    string
+	Role      string
+	Mode      string
+	UpdatedAt time.Time
+}
+
 type Shipyard struct {
 	Waypoint  string
 	FetchedAt time.Time

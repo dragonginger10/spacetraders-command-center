@@ -160,3 +160,17 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 -- name: RecentTransactions :many
 SELECT id, at, ship, waypoint, good, type, units, price_per_unit, total
 FROM transactions ORDER BY id DESC LIMIT sqlc.arg(max_rows);
+
+-- name: GetShipControl :one
+SELECT symbol, role, mode FROM ship_control WHERE symbol = ?;
+
+-- name: ListShipControl :many
+SELECT symbol, role, mode FROM ship_control ORDER BY symbol;
+
+-- name: PutShipMode :exec
+INSERT INTO ship_control (symbol, mode, updated_at) VALUES (?, ?, ?)
+ON CONFLICT (symbol) DO UPDATE SET mode = excluded.mode, updated_at = excluded.updated_at;
+
+-- name: PutShipRole :exec
+INSERT INTO ship_control (symbol, role, updated_at) VALUES (?, ?, ?)
+ON CONFLICT (symbol) DO UPDATE SET role = excluded.role, updated_at = excluded.updated_at;

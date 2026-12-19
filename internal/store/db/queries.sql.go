@@ -179,6 +179,23 @@ func (q *Queries) GetSetting(ctx context.Context, key string) (string, error) {
 	return value, err
 }
 
+const getShipControl = `-- name: GetShipControl :one
+SELECT symbol, role, mode FROM ship_control WHERE symbol = ?
+`
+
+type GetShipControlRow struct {
+	Symbol string
+	Role   string
+	Mode   string
+}
+
+func (q *Queries) GetShipControl(ctx context.Context, symbol string) (GetShipControlRow, error) {
+	row := q.db.QueryRowContext(ctx, getShipControl, symbol)
+	var i GetShipControlRow
+	err := row.Scan(&i.Symbol, &i.Role, &i.Mode)
+	return i, err
+}
+
 const getShipyardFetch = `-- name: GetShipyardFetch :one
 SELECT fetched_at FROM shipyards WHERE waypoint = ?
 `
@@ -326,6 +343,39 @@ func (q *Queries) LatestCreditSample(ctx context.Context) (CreditSample, error) 
 	var i CreditSample
 	err := row.Scan(&i.At, &i.Credits)
 	return i, err
+}
+
+const listShipControl = `-- name: ListShipControl :many
+SELECT symbol, role, mode FROM ship_control ORDER BY symbol
+`
+
+type ListShipControlRow struct {
+	Symbol string
+	Role   string
+	Mode   string
+}
+
+func (q *Queries) ListShipControl(ctx context.Context) ([]ListShipControlRow, error) {
+	rows, err := q.db.QueryContext(ctx, listShipControl)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListShipControlRow
+	for rows.Next() {
+		var i ListShipControlRow
+		if err := rows.Scan(&i.Symbol, &i.Role, &i.Mode); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const liveSurveys = `-- name: LiveSurveys :many
@@ -479,6 +529,38 @@ type PutSettingParams struct {
 
 func (q *Queries) PutSetting(ctx context.Context, arg PutSettingParams) error {
 	_, err := q.db.ExecContext(ctx, putSetting, arg.Key, arg.Value)
+	return err
+}
+
+const putShipMode = `-- name: PutShipMode :exec
+INSERT INTO ship_control (symbol, mode, updated_at) VALUES (?, ?, ?)
+ON CONFLICT (symbol) DO UPDATE SET mode = excluded.mode, updated_at = excluded.updated_at
+`
+
+type PutShipModeParams struct {
+	Symbol    string
+	Mode      string
+	UpdatedAt time.Time
+}
+
+func (q *Queries) PutShipMode(ctx context.Context, arg PutShipModeParams) error {
+	_, err := q.db.ExecContext(ctx, putShipMode, arg.Symbol, arg.Mode, arg.UpdatedAt)
+	return err
+}
+
+const putShipRole = `-- name: PutShipRole :exec
+INSERT INTO ship_control (symbol, role, updated_at) VALUES (?, ?, ?)
+ON CONFLICT (symbol) DO UPDATE SET role = excluded.role, updated_at = excluded.updated_at
+`
+
+type PutShipRoleParams struct {
+	Symbol    string
+	Role      string
+	UpdatedAt time.Time
+}
+
+func (q *Queries) PutShipRole(ctx context.Context, arg PutShipRoleParams) error {
+	_, err := q.db.ExecContext(ctx, putShipRole, arg.Symbol, arg.Role, arg.UpdatedAt)
 	return err
 }
 
