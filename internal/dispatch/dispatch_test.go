@@ -391,24 +391,23 @@ func TestPostNotRetriedOnNetworkError(t *testing.T) {
 func Test502PausesQueue(t *testing.T) {
 	e := newEnv(t, nil)
 	ctx := context.Background()
-	e.tokens.account = secret.Secret(e.fake.AccountToken)
 	e.fake.SetNextStatus(502, 1)
 
-	post := e.sendAsync(ctx, http.MethodPost, "/register", registerBody)
+	post := e.sendAsync(ctx, http.MethodPost, "/my/ships", `{"shipType":"SHIP_PROBE"}`)
 	e.clk.BlockUntil(1) // Run waits out the pause; the POST is queued again
 	get := e.sendAsync(ctx, http.MethodGet, "/", "")
 	waitQueued(t, e.d, 2)
 
 	e.clk.Advance(30*time.Second - time.Millisecond)
-	assert.Equal(t, []string{"POST /register"}, e.calls())
+	assert.Equal(t, []string{"POST /my/ships"}, e.calls())
 	e.clk.Advance(time.Millisecond)
 
-	assert.Equal(t, 201, waitResult(t, post).code)
+	assert.Equal(t, 404, waitResult(t, post).code, "the retried POST reaches the server")
 	assert.Equal(t, 200, waitResult(t, get).code)
 	// Both are granted at once (burst 2), so their arrival order may vary.
 	calls := e.calls()
 	require.Len(t, calls, 3)
-	assert.ElementsMatch(t, []string{"POST /register", "GET /"}, calls[1:])
+	assert.ElementsMatch(t, []string{"POST /my/ships", "GET /"}, calls[1:])
 }
 
 func Test502GivesUpAfterFourAttempts(t *testing.T) {
@@ -515,4 +514,17 @@ func TestRetryWaitStoppedWhenRunExits(t *testing.T) {
 
 	require.ErrorIs(t, waitResult(t, ch).err, ErrStopped)
 	assert.Len(t, e.calls(), 1)
+}
+
+// A 502 on /register may come after the agent was created; retrying would only
+// get "symbol already claimed" and lose the token, so it is returned as-is.
+func TestRegisterNotRetriedOn502(t *testing.T) {
+	e := newEnv(t, nil)
+	e.tokens.account = secret.Secret(e.fake.AccountToken)
+	e.fake.SetNextStatus(502, 1)
+
+	r := waitResult(t, e.sendAsync(context.Background(), http.MethodPost, "/register", registerBody))
+	require.NoError(t, r.err)
+	assert.Equal(t, 502, r.code)
+	assert.Equal(t, []string{"POST /register"}, e.calls())
 }

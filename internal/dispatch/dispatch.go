@@ -281,8 +281,8 @@ func (d *Dispatcher) pause(dur time.Duration) {
 }
 
 // Do sends req through the queue with the right token, retrying rate limits,
-// 502s, and (for GET only) other 5xx and network errors. It returns
-// ErrStopped once Run has exited.
+// 502s (except on /register), and (for GET only) other 5xx and network
+// errors. It returns ErrStopped once Run has exited.
 //
 // The returned response's resp.Request is the clone that carries the
 // Authorization header: never log or expose resp.Request or its headers.
@@ -295,6 +295,9 @@ func (d *Dispatcher) Do(req *http.Request) (*http.Response, error) {
 	prio := priorityFrom(ctx)
 	replayable := req.Body == nil || req.Body == http.NoBody || req.GetBody != nil
 	isGet := req.Method == http.MethodGet
+	// A failed /register may still have created the agent: a retry would only be
+	// told the symbol is taken, and the new agent token would be lost.
+	isRegister := strings.HasSuffix(req.URL.Path, "/register")
 	badGateways := 0
 
 	for attempt := 1; ; attempt++ {
@@ -327,7 +330,7 @@ func (d *Dispatcher) Do(req *http.Request) (*http.Response, error) {
 			discard(resp)
 
 		case resp.StatusCode == http.StatusBadGateway:
-			if !replayable || attempt >= maxBadGatewayAttempts {
+			if isRegister || !replayable || attempt >= maxBadGatewayAttempts {
 				return resp, nil
 			}
 			dur := badGatewayPauses[min(badGateways, len(badGatewayPauses)-1)]
