@@ -6,13 +6,17 @@ import (
 	"net/http"
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/game"
+	"github.com/dragonginger10/spacetraders-command-center/internal/store/db"
 )
 
 type settingsData struct {
 	Callsign string
-	Errors   map[string]string
-	Done     map[string]string
-	General  string
+	// DefaultCallsign and DefaultFaction prefill the defaults form.
+	DefaultCallsign, DefaultFaction string
+	Factions                        []string
+	Errors                          map[string]string
+	Done                            map[string]string
+	General                         string
 }
 
 func newSettingsData() settingsData {
@@ -22,6 +26,17 @@ func newSettingsData() settingsData {
 func (s *server) renderSettings(w http.ResponseWriter, r *http.Request, d settingsData) {
 	if row, err := s.Store.Q.GetAgent(r.Context()); err == nil {
 		d.Callsign = row.Symbol
+	}
+	ctx := r.Context()
+	d.Factions = game.Factions
+	if d.DefaultCallsign == "" {
+		d.DefaultCallsign, _ = s.Store.Q.GetSetting(ctx, "default_callsign")
+	}
+	if d.DefaultFaction == "" {
+		d.DefaultFaction, _ = s.Store.Q.GetSetting(ctx, "default_faction")
+	}
+	if d.DefaultFaction == "" {
+		d.DefaultFaction = game.Factions[0]
 	}
 	s.render(w, r, "settings", "Settings", d)
 }
@@ -60,6 +75,37 @@ func (s *server) settingsTokens(w http.ResponseWriter, r *http.Request) {
 			return err
 		})
 	}
+	s.renderSettings(w, r, d)
+}
+
+// settingsDefaults saves the callsign and faction that prefill setup.
+func (s *server) settingsDefaults(w http.ResponseWriter, r *http.Request) {
+	if !s.ready(w, r) {
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Bad form.", http.StatusBadRequest)
+		return
+	}
+	d := newSettingsData()
+	d.DefaultCallsign, d.DefaultFaction = r.PostFormValue("callsign"), r.PostFormValue("faction")
+	callsign, faction, ferr := game.ValidateDefaults(d.DefaultCallsign, d.DefaultFaction)
+	if ferr != nil {
+		d.Errors[ferr.Field] = ferr.Message
+		s.renderSettings(w, r, d)
+		return
+	}
+	ctx := r.Context()
+	for k, v := range map[string]string{"default_callsign": callsign, "default_faction": faction} {
+		if err := s.Store.Q.PutSetting(ctx, db.PutSettingParams{Key: k, Value: v}); err != nil {
+			s.Logger.Error("save default failed", "key", k, "err", err)
+			d.General = "Something went wrong."
+			s.renderSettings(w, r, d)
+			return
+		}
+	}
+	d.DefaultCallsign, d.DefaultFaction = callsign, faction
+	d.Done["defaults"] = "Defaults saved."
 	s.renderSettings(w, r, d)
 }
 

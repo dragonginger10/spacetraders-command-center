@@ -106,7 +106,11 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 	var eng engine.Engine = engine.Noop{}
 	// Stop on every return path, including when onboarding started the engine after boot.
 	defer func() { stopEngine(ctx, eng, log) }()
-	if tok.Ready(ctx) {
+	ready, err := tok.Ready(ctx)
+	if err != nil {
+		return fmt.Errorf("check setup: %w", err)
+	}
+	if ready {
 		if err := eng.Start(ctx); err != nil {
 			return fmt.Errorf("start engine: %w", err)
 		}

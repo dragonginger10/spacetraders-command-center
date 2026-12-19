@@ -17,6 +17,21 @@
 
     <button type="submit">Replace</button>
   </form>
+  <form method="post" action="/settings/defaults">
+    <h2>Defaults for the next registration</h2>
+    <label for="callsign">Default callsign</label>
+    <input id="callsign" name="callsign" type="text" value="{{.DefaultCallsign}}" minlength="3" maxlength="14" autocomplete="off">
+    {{with index .Errors "callsign"}}<p class="error">{{.}}</p>{{end}}
+
+    <label for="faction">Default faction</label>
+    <select id="faction" name="faction">
+      {{$f := .DefaultFaction}}{{range .Factions}}<option value="{{.}}"{{if eq . $f}} selected{{end}}>{{.}}</option>{{end}}
+    </select>
+    {{with index .Errors "faction"}}<p class="error">{{.}}</p>{{end}}
+    {{with index .Done "defaults"}}<p class="ok">{{.}}</p>{{end}}
+
+    <button type="submit">Save defaults</button>
+  </form>
   <form method="post" action="/settings/wipe" class="danger">
     <h2>Wipe</h2>
     <p>This forgets both tokens. If this app registered your agent, you never saw its agent token, so you won't be able to control that agent again until the next server reset.</p>

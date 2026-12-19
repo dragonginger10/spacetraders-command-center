@@ -61,6 +61,7 @@ func (e *countingEngine) Stop(context.Context) error {
 
 type env struct {
 	fake   *fakest.Server
+	st     *store.Store
 	tok    *tokens.Store
 	eng    *countingEngine
 	logs   *syncBuf
@@ -90,7 +91,7 @@ func newEnv(t *testing.T, o ...setupOpts) *env {
 	}
 	tok := tokens.New(st, v)
 
-	e := &env{fake: fakest.New(t), tok: tok, eng: &countingEngine{}, logs: &syncBuf{}}
+	e := &env{st: st, fake: fakest.New(t), tok: tok, eng: &countingEngine{}, logs: &syncBuf{}}
 	logger := slog.New(slog.NewJSONHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
 	target, err := url.Parse(e.fake.URL())
@@ -298,12 +299,12 @@ func TestWipeReturnsToSetup(t *testing.T) {
 	e := newEnv(t)
 	e.onboard(t)
 	var readyAtStop bool
-	e.eng.onStop = func() { readyAtStop = e.tok.Ready(context.Background()) }
+	e.eng.onStop = func() { readyAtStop, _ = e.tok.Ready(context.Background()) }
 	w := e.do("POST", "/settings/wipe", url.Values{"confirm": {"yes"}}, nil)
 	assert.Equal(t, http.StatusSeeOther, w.Code)
 	assert.Equal(t, "/setup", w.Header().Get("Location"))
 	assert.EqualValues(t, 1, e.eng.stops.Load())
-	assert.False(t, e.tok.Ready(context.Background()))
+	requireReady(t, e.tok, context.Background(), false)
 	assert.True(t, readyAtStop, "the engine stops before the tokens are wiped")
 	w = e.do("GET", "/", nil, nil)
 	assert.Equal(t, http.StatusSeeOther, w.Code)
@@ -391,7 +392,7 @@ func TestSetupSurvivesCancelAfterRegister(t *testing.T) {
 	e.doCtx(ctx, "POST", "/setup", e.setupForm("BADGER"), nil)
 
 	bg := context.Background()
-	assert.True(t, e.tok.Ready(bg))
+	requireReady(t, e.tok, bg, true)
 	ag, err := e.tok.Get(bg, tokens.Agent)
 	require.NoError(t, err)
 	assert.Equal(t, "fake-agent-token-1", ag.Reveal())
@@ -408,7 +409,7 @@ func TestWipeNeedsConfirmation(t *testing.T) {
 		assert.Equal(t, http.StatusOK, w.Code)
 		assert.Contains(t, w.Body.String(), "Tick the box to confirm.")
 	}
-	assert.True(t, e.tok.Ready(context.Background()))
+	requireReady(t, e.tok, context.Background(), true)
 	assert.EqualValues(t, 0, e.eng.stops.Load())
 }
 
@@ -450,4 +451,63 @@ func TestPanicIs500WithoutRequestData(t *testing.T) {
 	assert.NotContains(t, w.Body.String(), tok)
 	assert.Contains(t, logs.String(), "handler panic")
 	assert.NotContains(t, logs.String(), tok)
+}
+
+func requireReady(t *testing.T, ts *tokens.Store, ctx context.Context, want bool) {
+	t.Helper()
+	got, err := ts.Ready(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+}
+
+func TestSetupGateDBError(t *testing.T) {
+	e := newEnv(t)
+	require.NoError(t, e.st.DB.Close())
+	for _, p := range []string{"/", "/settings", "/setup"} {
+		w := e.do("GET", p, nil, nil)
+		assert.Equal(t, http.StatusInternalServerError, w.Code, p)
+		assert.Contains(t, w.Body.String(), "Something went wrong.", p)
+		assert.Empty(t, w.Header().Get("Location"), p)
+	}
+	assert.Contains(t, e.logs.String(), "setup check failed")
+}
+
+func TestSettingsDefaults(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	ctx := context.Background()
+
+	w := e.do("POST", "/settings/defaults", url.Values{"callsign": {"ab"}, "faction": {"VOID"}}, nil)
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), "Callsign must be 3 to 14 characters.")
+	cs, err := e.st.Q.GetSetting(ctx, "default_callsign")
+	require.NoError(t, err)
+	assert.Equal(t, "BADGER", cs, "nothing saved on error")
+
+	w = e.do("POST", "/settings/defaults", url.Values{"callsign": {"dragon"}, "faction": {"void"}}, nil)
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), "Defaults saved.")
+	cs, _ = e.st.Q.GetSetting(ctx, "default_callsign")
+	f, _ := e.st.Q.GetSetting(ctx, "default_faction")
+	assert.Equal(t, "DRAGON", cs)
+	assert.Equal(t, "VOID", f)
+
+	body := e.do("GET", "/settings", nil, nil).Body.String()
+	assert.Contains(t, body, `value="DRAGON"`)
+	assert.Contains(t, body, `<option value="VOID" selected>`)
+
+	// Setup prefills from the same defaults once the tokens are gone.
+	e.do("POST", "/settings/wipe", url.Values{"confirm": {"yes"}}, nil)
+	body = e.do("GET", "/setup", nil, nil).Body.String()
+	assert.Contains(t, body, `value="DRAGON"`)
+	assert.Contains(t, body, `<option value="VOID" selected>`)
+}
+
+func TestSettingsDefaultsNeedSetupAndSameOrigin(t *testing.T) {
+	e := newEnv(t)
+	w := e.do("POST", "/settings/defaults", url.Values{"callsign": {"dragon"}, "faction": {"VOID"}}, nil)
+	assert.Equal(t, "/setup", w.Header().Get("Location"))
+	e.onboard(t)
+	w = e.do("POST", "/settings/defaults", url.Values{"callsign": {"dragon"}}, map[string]string{"Origin": "http://evil.example"})
+	assert.Equal(t, http.StatusForbidden, w.Code)
 }

@@ -77,6 +77,7 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("POST /setup", s.setupPost)
 	mux.HandleFunc("GET /settings", s.settingsGet)
 	mux.HandleFunc("POST /settings/tokens", s.settingsTokens)
+	mux.HandleFunc("POST /settings/defaults", s.settingsDefaults)
 	mux.HandleFunc("POST /settings/wipe", s.settingsWipe)
 
 	return noFraming(s.recoverer(s.requireAuth(s.sameOrigin(mux))))
@@ -111,7 +112,13 @@ func (b *bufferedWriter) Write(p []byte) (int, error) { b.b = append(b.b, p...);
 // ready is the setup gate: it redirects to /setup and reports false when
 // onboarding has not finished.
 func (s *server) ready(w http.ResponseWriter, r *http.Request) bool {
-	if s.Tokens.Ready(r.Context()) {
+	ready, err := s.Tokens.Ready(r.Context())
+	if err != nil {
+		s.Logger.Error("setup check failed", "err", err)
+		http.Error(w, "Something went wrong.", http.StatusInternalServerError)
+		return false
+	}
+	if ready {
 		return true
 	}
 	http.Redirect(w, r, "/setup", http.StatusSeeOther)

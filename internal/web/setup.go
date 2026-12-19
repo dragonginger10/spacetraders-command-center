@@ -9,8 +9,6 @@ import (
 	"github.com/dragonginger10/spacetraders-command-center/internal/game"
 )
 
-var factions = []string{"COSMIC", "VOID", "GALACTIC", "QUANTUM", "DOMINION"}
-
 type setupData struct {
 	Locked bool
 	// Undecryptable means saved tokens exist that the current key cannot open.
@@ -36,12 +34,18 @@ func (s *server) setupPage(r *http.Request, callsign, faction string) setupData 
 	}
 	return setupData{
 		Locked: s.Tokens.Locked(), Undecryptable: s.Tokens.Undecryptable(ctx), KeyFile: s.Config.KeyFile, Errors: map[string]string{},
-		Callsign: callsign, Faction: faction, Factions: factions,
+		Callsign: callsign, Faction: faction, Factions: game.Factions,
 	}
 }
 
 func (s *server) setupGet(w http.ResponseWriter, r *http.Request) {
-	if s.Tokens.Ready(r.Context()) {
+	ready, err := s.Tokens.Ready(r.Context())
+	if err != nil {
+		s.Logger.Error("setup check failed", "err", err)
+		http.Error(w, "Something went wrong.", http.StatusInternalServerError)
+		return
+	}
+	if ready {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
