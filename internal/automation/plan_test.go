@@ -216,11 +216,11 @@ func TestTravelNeverLeavesSystem(t *testing.T) {
 	far := world.Waypoint{Symbol: "X1-OTHER-Z9", System: "X1-OTHER", Type: "PLANET"}
 	s := snap(ship(), waypoints(append(fixtureWaypoints(), far)...))
 	m, done := travel(s, far.Symbol)
-	if done || m.Op != OpIdle {
+	if done || m.Op != OpIdle || m.Step != "idle" || m.Detail != "No course to X1-OTHER-Z9 is known." {
 		t.Fatalf("other system: %+v done=%v", m, done)
 	}
 	m, _ = travel(snap(ship()), "X1-TEST-UNKNOWN")
-	if m.Op != OpIdle {
+	if m.Op != OpIdle || m.Detail != "No course to X1-TEST-UNKNOWN is known." {
 		t.Fatalf("unknown waypoint: %+v", m)
 	}
 }
@@ -290,7 +290,7 @@ func TestSellReadsMarketBeforeSelling(t *testing.T) {
 	m, _ := sellHold(snap(sh, markets(stale...)), "")
 	want(t, m, OpMarket, B2)
 	unpriced := fixtureMarkets()
-	unpriced[1].Priced = false
+	unpriced[1].Priced, unpriced[1].FetchedAt = false, t0.Add(-world.UnpricedRetry-time.Second)
 	m, _ = sellHold(snap(sh, markets(unpriced...)), "")
 	want(t, m, OpMarket, B2)
 	m, _ = sellHold(snap(sh), "")
@@ -419,4 +419,42 @@ func TestPlanNoneIsUnbound(t *testing.T) {
 	if m.Op != OpIdle || m.Detail != "Unbound." || m.Step != "idle" {
 		t.Fatalf("none: %+v", m)
 	}
+}
+
+func TestSellWaitsOnFreshUnpricedMarket(t *testing.T) {
+	sh := ship(at(B2), docked(), hold(40, item("IRON_ORE", 30)))
+	ms := fixtureMarkets()
+	ms[1].Priced, ms[1].FetchedAt = false, t0.Add(-2*time.Second)
+	m, done := sellHold(snap(sh, markets(ms...)), "")
+	if done || m.Op != OpWait || !m.Until.Equal(t0.Add(3*time.Second)) || m.Step != "sell" ||
+		m.Waypoint != B2 || m.Detail != "Selling at X1-TEST-B2." {
+		t.Fatalf("fresh unpriced: %+v done=%v", m, done)
+	}
+	// Exactly UnpricedRetry old still waits, as world would not fetch yet.
+	ms[1].FetchedAt = t0.Add(-world.UnpricedRetry)
+	if m, _ := sellHold(snap(sh, markets(ms...)), ""); m.Op != OpWait {
+		t.Fatalf("at retry age: %+v", m)
+	}
+}
+
+func TestSellIgnoresMarketsOffTheChart(t *testing.T) {
+	// Z9 pays most for IRON_ORE and is the only buyer of GOLD_ORE, but its
+	// waypoint is not known, so it is never a destination.
+	z9 := world.Market{Waypoint: "X1-TEST-Z9", FetchedAt: t0, Priced: true, Goods: []world.Good{
+		good("IRON_ORE", "IMPORT", 500, 100), good("GOLD_ORE", "IMPORT", 900, 100),
+	}}
+	ms := append(fixtureMarkets(), z9)
+	m, _ := sellHold(snap(ship(at(C3), hold(40, item("IRON_ORE", 30))), markets(ms...)), "")
+	want(t, m, OpNavigate, B2)
+	m, _ = sellHold(snap(ship(at(C3), hold(40, item("IRON_ORE", 30), item("GOLD_ORE", 2))), markets(ms...)), "")
+	if m.Op != OpJettison || m.Good != "GOLD_ORE" {
+		t.Fatalf("unreachable buyer kept the good: %+v", m)
+	}
+	// A market in another system is no candidate either.
+	other := world.Waypoint{Symbol: "X1-OTHER-Z9", System: "X1-OTHER", Type: "PLANET"}
+	z9.Waypoint = other.Symbol
+	s := snap(ship(at(C3), hold(40, item("IRON_ORE", 30))), markets(append(fixtureMarkets(), z9)...),
+		waypoints(append(fixtureWaypoints(), other)...))
+	m, _ = sellHold(s, "")
+	want(t, m, OpNavigate, B2)
 }

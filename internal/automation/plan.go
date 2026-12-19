@@ -93,6 +93,18 @@ func listing(m world.Market, good string) (world.Good, bool) {
 	return world.Good{}, false
 }
 
+// reachableMarkets are the markets at known waypoints of the ship's system:
+// the only ones the ship may sell at.
+func reachableMarkets(s Snapshot) []world.Market {
+	var out []world.Market
+	for _, m := range s.Markets {
+		if w, ok := waypoint(s, m.Waypoint); ok && w.System == s.Ship.Nav.System {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
 // buys reports whether the market takes good: it imports or exchanges it.
 func buys(m world.Market, good string) (world.Good, bool) {
 	g, ok := listing(m, good)
@@ -143,7 +155,7 @@ func travel(s Snapshot, dest string) (Move, bool) {
 	}
 	to, ok := waypoint(s, dest)
 	if !ok || to.System != sh.Nav.System {
-		return Move{Op: OpIdle, Step: "idle", Waypoint: dest}, false
+		return Move{Op: OpIdle, Step: "idle", Waypoint: dest, Detail: "No course to " + dest + " is known."}, false
 	}
 	if m, ok := refuelHere(s); ok {
 		return m, false
@@ -202,7 +214,7 @@ func sellHold(s Snapshot, keep string) (Move, bool) {
 	}
 	// Goods no known market buys are cast out first, wherever the ship is.
 	for _, it := range held {
-		if !slices.ContainsFunc(s.Markets, func(m world.Market) bool { _, ok := buys(m, it.Symbol); return ok }) {
+		if !slices.ContainsFunc(reachableMarkets(s), func(m world.Market) bool { _, ok := buys(m, it.Symbol); return ok }) {
 			return jettison(it.Symbol, it.Units), false
 		}
 	}
@@ -226,7 +238,14 @@ func sellHold(s Snapshot, keep string) (Move, bool) {
 		return move, false
 	}
 	m, _ := market(s, dest)
-	if !m.Priced || s.Now.Sub(m.FetchedAt) > world.PriceTTL {
+	// Mirror world's refetch rule, so OpMarket always leads to a fetch: an
+	// unpriced copy is fetched again only once it is UnpricedRetry old.
+	age := s.Now.Sub(m.FetchedAt)
+	if !m.Priced && age <= world.UnpricedRetry {
+		move.Op, move.Until = OpWait, m.FetchedAt.Add(world.UnpricedRetry)
+		return move, false
+	}
+	if !m.Priced || age > world.PriceTTL {
 		move.Op = OpMarket
 		return move, false
 	}
@@ -256,7 +275,7 @@ func chooseMarket(s Snapshot, held []fleet.CargoItem) (string, bool) {
 	}
 	from, _ := waypoint(s, s.Ship.Nav.Waypoint)
 	var cands []cand
-	for _, m := range s.Markets {
+	for _, m := range reachableMarkets(s) {
 		var value int64
 		trades := false
 		for _, it := range held {
