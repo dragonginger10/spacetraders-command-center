@@ -308,3 +308,52 @@ func TestFakeMutations(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, list.JSON200.Data, 2)
 }
+
+func TestFakeWorldEndpoints(t *testing.T) {
+	s := fakest.New(t)
+	s.Now = func() time.Time { return time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC) }
+	c := newClient(t, s)
+	ctx := context.Background()
+	auth := bearer(s.ExistingAgentToken)
+	// Park the fixture ship away from A1 and B2.
+	s.PutShip("EXISTING", fakest.Ship{Symbol: "EXISTING-1", Role: "COMMAND", Status: "DOCKED", Waypoint: "X1-TEST-D4"})
+
+	for i := 0; i < 25; i++ {
+		s.PutWaypoint(fakest.Waypoint{Symbol: "X1-TEST-Z" + string(rune('a'+i)), Type: "ASTEROID"})
+	}
+	limit, page := 20, 2
+	wps, err := c.GetSystemWaypointsWithResponse(ctx, "X1-TEST", &stapi.GetSystemWaypointsParams{Page: &page, Limit: &limit}, auth)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, wps.StatusCode())
+	assert.Len(t, wps.JSON200.Data, 10)
+	assert.Equal(t, 30, wps.JSON200.Meta.Total)
+
+	other, err := c.GetSystemWaypointsWithResponse(ctx, "X1-NOPE", nil, auth)
+	require.NoError(t, err)
+	assert.Empty(t, other.JSON200.Data)
+
+	away, err := c.GetMarketWithResponse(ctx, "X1-TEST", "X1-TEST-A1", auth)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, away.StatusCode())
+	assert.Nil(t, away.JSON200.Data.TradeGoods, "no ship there, no prices")
+	assert.Len(t, away.JSON200.Data.Imports, 2)
+
+	s.PutShip("EXISTING", fakest.Ship{Symbol: "EXISTING-1", Role: "COMMAND", Status: "IN_ORBIT", Waypoint: "X1-TEST-A1"})
+	here, err := c.GetMarketWithResponse(ctx, "X1-TEST", "X1-TEST-A1", auth)
+	require.NoError(t, err)
+	require.NotNil(t, here.JSON200.Data.TradeGoods)
+	assert.Len(t, *here.JSON200.Data.TradeGoods, 4)
+
+	yard, err := c.GetShipyardWithResponse(ctx, "X1-TEST", "X1-TEST-A1", auth)
+	require.NoError(t, err)
+	require.NotNil(t, yard.JSON200.Data.Ships)
+	assert.Len(t, *yard.JSON200.Data.Ships, 3)
+
+	gate, err := c.GetJumpGateWithResponse(ctx, "X1-TEST", "X1-TEST-E5", auth)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"X1-OTHER-G1"}, gate.JSON200.Data.Connections)
+
+	none, err := c.GetMarketWithResponse(ctx, "X1-TEST", "X1-TEST-C3", auth)
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusNotFound, none.StatusCode())
+}

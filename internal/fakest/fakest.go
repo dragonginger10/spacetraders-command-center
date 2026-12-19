@@ -49,6 +49,7 @@ type Server struct {
 	seeded    map[string]bool
 	leaderbrd []Entry
 	nextReset time.Time
+	world     *worldData
 }
 
 // New starts a fake server that is closed when the test ends.
@@ -79,6 +80,7 @@ func NewUnstarted() *Server {
 		contracts:          map[string][]Contract{},
 		seeded:             map[string]bool{},
 		leaderbrd:          fixtureLeaderboard(),
+		world:              fixtureWorld(),
 		nextReset:          time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC),
 	}
 	s.agents[s.ExistingAgentToken] = "EXISTING"
@@ -256,6 +258,8 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		s.myList(w, r, auth, func(a string) ([]any, bool) { return toAny(s.contracts[a]), true })
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/my/ships/"):
 		s.myShip(w, auth, strings.TrimPrefix(r.URL.Path, "/my/ships/"))
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/systems/"):
+		s.worldRoute(w, r, auth)
 	default:
 		writeError(w, http.StatusNotFound, http.StatusNotFound, "Not found.")
 	}
