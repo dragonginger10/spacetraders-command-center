@@ -1,0 +1,144 @@
+// Package web serves the command center's HTML interface.
+package web
+
+import (
+	"embed"
+	"fmt"
+	"html/template"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/dragonginger10/spacetraders-command-center/internal/config"
+	"github.com/dragonginger10/spacetraders-command-center/internal/engine"
+	"github.com/dragonginger10/spacetraders-command-center/internal/game"
+	"github.com/dragonginger10/spacetraders-command-center/internal/stapi"
+	"github.com/dragonginger10/spacetraders-command-center/internal/store"
+	"github.com/dragonginger10/spacetraders-command-center/internal/tokens"
+)
+
+//go:embed templates/*.html
+var templateFS embed.FS
+
+//go:embed static
+var staticFS embed.FS
+
+const genericError = "SpaceTraders could not be reached. Try again in a moment."
+
+// Deps are the services the web server needs.
+type Deps struct {
+	Config    config.Config
+	Onboarder *game.Onboarder
+	// Client is used for the overview's live agent read. It must send through the dispatcher.
+	Client *stapi.ClientWithResponses
+	Tokens *tokens.Store
+	Store  *store.Store
+	Engine engine.Engine
+	Logger *slog.Logger
+}
+
+type server struct {
+	Deps
+	pages map[string]*template.Template
+}
+
+// view is the data every page template receives.
+type view struct {
+	Title string
+	User  string
+	Data  any
+}
+
+// New builds the HTTP handler. It panics if the embedded templates do not parse.
+func New(d Deps) http.Handler {
+	if d.Engine == nil {
+		d.Engine = engine.Noop{}
+	}
+	s := &server{Deps: d, pages: map[string]*template.Template{}}
+	funcs := template.FuncMap{"commas": commas}
+	for _, p := range []string{"setup", "overview", "settings"} {
+		t, err := template.New(p).Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/"+p+".html")
+		if err != nil {
+			panic(fmt.Sprintf("web: parse template %s: %v", p, err))
+		}
+		s.pages[p] = t
+	}
+	static, err := fs.Sub(staticFS, "static")
+	if err != nil {
+		panic(fmt.Sprintf("web: static files: %v", err))
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
+	mux.HandleFunc("GET /{$}", s.overview)
+	mux.HandleFunc("GET /setup", s.setupGet)
+	mux.HandleFunc("POST /setup", s.setupPost)
+	mux.HandleFunc("GET /settings", s.settingsGet)
+	mux.HandleFunc("POST /settings/tokens", s.settingsTokens)
+	mux.HandleFunc("POST /settings/wipe", s.settingsWipe)
+
+	return s.recoverer(s.requireAuth(s.sameOrigin(mux)))
+}
+
+// render writes a page. Template errors are logged without request data.
+func (s *server) render(w http.ResponseWriter, r *http.Request, page, title string, data any) {
+	buf := new(bufferedWriter)
+	v := view{Title: title, User: s.user(r), Data: data}
+	if err := s.pages[page].ExecuteTemplate(buf, "layout", v); err != nil {
+		s.Logger.Error("render failed", "page", page, "err", err)
+		http.Error(w, "Something went wrong.", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = w.Write(buf.b)
+}
+
+type bufferedWriter struct{ b []byte }
+
+func (b *bufferedWriter) Write(p []byte) (int, error) { b.b = append(b.b, p...); return len(p), nil }
+
+// ready is the setup gate: it redirects to /setup and reports false when
+// onboarding has not finished.
+func (s *server) ready(w http.ResponseWriter, r *http.Request) bool {
+	if s.Tokens.Ready(r.Context()) {
+		return true
+	}
+	http.Redirect(w, r, "/setup", http.StatusSeeOther)
+	return false
+}
+
+func (s *server) recoverer(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if v := recover(); v != nil {
+				// Log only the type: a panic value could carry request data.
+				s.Logger.Error("handler panic", "path", r.URL.Path, "type", fmt.Sprintf("%T", v))
+				http.Error(w, "Something went wrong.", http.StatusInternalServerError)
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+func commas(n int64) string {
+	neg := n < 0
+	if neg {
+		n = -n
+	}
+	s := fmt.Sprintf("%d", n)
+	var out []byte
+	for i, c := range []byte(s) {
+		if i > 0 && (len(s)-i)%3 == 0 {
+			out = append(out, ',')
+		}
+		out = append(out, c)
+	}
+	if neg {
+		return "-" + string(out)
+	}
+	return string(out)
+}
+
+const liveTimeout = 10 * time.Second

@@ -1,0 +1,26 @@
+{{define "content"}}{{with .Data}}
+<section class="panel narrow">
+  <h1>Settings</h1>
+  <p>Agent: <strong class="cyan">{{.Callsign}}</strong></p>
+  {{if .General}}<p class="error">{{.General}}</p>{{end}}
+  <form method="post" action="/settings/tokens">
+    <h2>Replace tokens</h2>
+    <label for="account_token">New account token</label>
+    <input id="account_token" name="account_token" type="password" autocomplete="off">
+    {{with index .Errors "account_token"}}<p class="error">{{.}}</p>{{end}}
+    {{with index .Done "account_token"}}<p class="ok">{{.}}</p>{{end}}
+
+    <label for="agent_token">New agent token</label>
+    <input id="agent_token" name="agent_token" type="password" autocomplete="off">
+    {{with index .Errors "agent_token"}}<p class="error">{{.}}</p>{{end}}
+    {{with index .Done "agent_token"}}<p class="ok">{{.}}</p>{{end}}
+
+    <button type="submit">Replace</button>
+  </form>
+  <form method="post" action="/settings/wipe" class="danger">
+    <h2>Wipe</h2>
+    <p class="muted">Deletes the stored tokens and agent record, then returns to setup. Your SpaceTraders agent is not affected.</p>
+    <button type="submit" class="red">Wipe tokens</button>
+  </form>
+</section>
+{{end}}{{end}}

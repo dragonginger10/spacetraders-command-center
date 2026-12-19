@@ -1,0 +1,28 @@
+{{define "content"}}{{with .Data}}
+<section class="panel narrow">
+  <h1>Bind Your Sigil</h1>
+  {{if .Locked}}<p class="banner">The key that guards your tokens cannot be read. Fix or remove {{.KeyFile}}, then restart.</p>{{end}}
+  {{if .General}}<p class="banner">{{.General}}</p>{{end}}
+  <form method="post" action="/setup">
+    <label for="account_token">Account token</label>
+    <input id="account_token" name="account_token" type="password" autocomplete="off" required{{if .Locked}} disabled{{end}}>
+    {{with index .Errors "account_token"}}<p class="error">{{.}}</p>{{end}}
+
+    <label for="agent_token">Agent token <span class="muted">(optional, adopts an existing agent)</span></label>
+    <input id="agent_token" name="agent_token" type="password" autocomplete="off"{{if .Locked}} disabled{{end}}>
+    {{with index .Errors "agent_token"}}<p class="error">{{.}}</p>{{end}}
+
+    <label for="callsign">Callsign</label>
+    <input id="callsign" name="callsign" type="text" value="{{.Callsign}}" minlength="3" maxlength="14" autocomplete="off"{{if .Locked}} disabled{{end}}>
+    {{with index .Errors "callsign"}}<p class="error">{{.}}</p>{{end}}
+
+    <label for="faction">Faction</label>
+    <select id="faction" name="faction"{{if .Locked}} disabled{{end}}>
+      {{$f := .Faction}}{{range .Factions}}<option value="{{.}}"{{if eq . $f}} selected{{end}}>{{.}}</option>{{end}}
+    </select>
+    {{with index .Errors "faction"}}<p class="error">{{.}}</p>{{end}}
+
+    <button type="submit"{{if .Locked}} disabled{{end}}>Open the Gate</button>
+  </form>
+</section>
+{{end}}{{end}}

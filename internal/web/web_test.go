@@ -1,0 +1,361 @@
+package web
+
+import (
+	"bytes"
+	"context"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/dragonginger10/spacetraders-command-center/internal/clock"
+	"github.com/dragonginger10/spacetraders-command-center/internal/config"
+	"github.com/dragonginger10/spacetraders-command-center/internal/dispatch"
+	"github.com/dragonginger10/spacetraders-command-center/internal/fakest"
+	"github.com/dragonginger10/spacetraders-command-center/internal/game"
+	"github.com/dragonginger10/spacetraders-command-center/internal/stapi"
+	"github.com/dragonginger10/spacetraders-command-center/internal/store"
+	"github.com/dragonginger10/spacetraders-command-center/internal/tokens"
+	"github.com/dragonginger10/spacetraders-command-center/internal/vault"
+)
+
+type syncBuf struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuf) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuf) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+type countingEngine struct{ starts, stops atomic.Int32 }
+
+func (e *countingEngine) Start(context.Context) error { e.starts.Add(1); return nil }
+func (e *countingEngine) Stop(context.Context) error  { e.stops.Add(1); return nil }
+
+type env struct {
+	fake   *fakest.Server
+	tok    *tokens.Store
+	eng    *countingEngine
+	logs   *syncBuf
+	h      http.Handler
+	failed sync.Map // path -> status code the proxy injects
+}
+
+type setupOpts struct{ locked, authDisabled bool }
+
+func newEnv(t *testing.T, o ...setupOpts) *env {
+	t.Helper()
+	var opt setupOpts
+	if len(o) > 0 {
+		opt = o[0]
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	dir := t.TempDir()
+	st, err := store.Open(ctx, filepath.Join(dir, "stcc.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = st.DB.Close() })
+	var v *vault.Vault
+	if !opt.locked {
+		v, err = vault.LoadOrCreate(filepath.Join(dir, "secret.key"))
+		require.NoError(t, err)
+	}
+	tok := tokens.New(st, v)
+
+	e := &env{fake: fakest.New(t), tok: tok, eng: &countingEngine{}, logs: &syncBuf{}}
+	logger := slog.New(slog.NewJSONHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+
+	target, err := url.Parse(e.fake.URL())
+	require.NoError(t, err)
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if code, ok := e.failed.Load(r.URL.Path); ok {
+			w.WriteHeader(code.(int))
+			return
+		}
+		proxy.ServeHTTP(w, r)
+	}))
+	t.Cleanup(front.Close)
+
+	d := dispatch.New(dispatch.Options{
+		HTTP: http.DefaultClient, Tokens: tok, Counter: st.Q, Clock: clock.Real{},
+		Rate: 100, Burst: 100, Logger: logger,
+	})
+	go d.Run(ctx)
+	client, err := stapi.NewClientWithResponses(front.URL, stapi.WithHTTPClient(d))
+	require.NoError(t, err)
+
+	e.h = New(Deps{
+		Config:    config.Config{AuthHeader: "Remote-User", AuthDisabled: opt.authDisabled, KeyFile: "/data/secret.key"},
+		Onboarder: game.NewOnboarder(client, tok, st),
+		Client:    client,
+		Tokens:    tok,
+		Store:     st,
+		Engine:    e.eng,
+		Logger:    logger,
+	})
+	return e
+}
+
+func (e *env) do(method, path string, form url.Values, hdr map[string]string) *httptest.ResponseRecorder {
+	var body *strings.Reader
+	if form != nil {
+		body = strings.NewReader(form.Encode())
+	} else {
+		body = strings.NewReader("")
+	}
+	r := httptest.NewRequest(method, path, body)
+	if form != nil {
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	if _, ok := hdr["Remote-User"]; !ok {
+		r.Header.Set("Remote-User", "jp")
+	}
+	for k, v := range hdr {
+		if v == "" {
+			r.Header.Del(k)
+		} else {
+			r.Header.Set(k, v)
+		}
+	}
+	w := httptest.NewRecorder()
+	e.h.ServeHTTP(w, r)
+	return w
+}
+
+func (e *env) setupForm(callsign string) url.Values {
+	return url.Values{"account_token": {e.fake.AccountToken}, "callsign": {callsign}, "faction": {"COSMIC"}}
+}
+
+func (e *env) onboard(t *testing.T) {
+	t.Helper()
+	w := e.do("POST", "/setup", e.setupForm("BADGER"), nil)
+	require.Equal(t, http.StatusSeeOther, w.Code, w.Body.String())
+}
+
+func TestNoAuthHeader401(t *testing.T) {
+	e := newEnv(t)
+	for _, p := range []string{"/", "/setup", "/settings", "/static/theme.css"} {
+		w := e.do("GET", p, nil, map[string]string{"Remote-User": ""})
+		assert.Equal(t, http.StatusUnauthorized, w.Code, p)
+		assert.Equal(t, "Authentication required.", strings.TrimSpace(w.Body.String()), p)
+	}
+	w := e.do("GET", "/healthz", nil, map[string]string{"Remote-User": ""})
+	assert.Equal(t, http.StatusOK, w.Code)
+}
+
+func TestAuthDisabledShowsLocal(t *testing.T) {
+	e := newEnv(t, setupOpts{authDisabled: true})
+	w := e.do("GET", "/setup", nil, map[string]string{"Remote-User": ""})
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), "local")
+}
+
+func TestUserNameEscaped(t *testing.T) {
+	e := newEnv(t)
+	w := e.do("GET", "/setup", nil, map[string]string{"Remote-User": "<b>x"})
+	assert.Contains(t, w.Body.String(), "&lt;b&gt;x")
+	assert.NotContains(t, w.Body.String(), "<b>x")
+}
+
+func TestStaticServed(t *testing.T) {
+	e := newEnv(t)
+	assert.Equal(t, http.StatusOK, e.do("GET", "/static/theme.css", nil, nil).Code)
+	assert.Equal(t, http.StatusOK, e.do("GET", "/static/htmx.min.js", nil, nil).Code)
+}
+
+func TestRedirectsToSetupWhenNoTokens(t *testing.T) {
+	e := newEnv(t)
+	for _, p := range []string{"/", "/settings"} {
+		w := e.do("GET", p, nil, nil)
+		assert.Equal(t, http.StatusSeeOther, w.Code, p)
+		assert.Equal(t, "/setup", w.Header().Get("Location"), p)
+	}
+	w := e.do("GET", "/setup", nil, nil)
+	assert.Equal(t, http.StatusOK, w.Code)
+	body := w.Body.String()
+	assert.Contains(t, body, "Bind Your Sigil")
+	assert.Contains(t, body, "Open the Gate")
+	assert.Contains(t, body, `autocomplete="off"`)
+}
+
+func TestSetupSuccessRedirectsHome(t *testing.T) {
+	e := newEnv(t)
+	w := e.do("POST", "/setup", e.setupForm("badger"), nil)
+	assert.Equal(t, http.StatusSeeOther, w.Code)
+	assert.Equal(t, "/", w.Header().Get("Location"))
+	assert.EqualValues(t, 1, e.eng.starts.Load())
+
+	w = e.do("GET", "/", nil, nil)
+	require.Equal(t, http.StatusOK, w.Code)
+	body := w.Body.String()
+	assert.Contains(t, body, "BADGER")
+	assert.Contains(t, body, "175,000")
+	assert.Contains(t, body, "COSMIC")
+	assert.Contains(t, body, "X1-TEST-A1")
+	assert.Contains(t, body, "jp")
+
+	// Once ready, /setup goes home and a repeated POST is not an error.
+	w = e.do("GET", "/setup", nil, nil)
+	assert.Equal(t, http.StatusSeeOther, w.Code)
+	assert.Equal(t, "/", w.Header().Get("Location"))
+	w = e.do("POST", "/setup", e.setupForm("OTHER"), nil)
+	assert.Equal(t, http.StatusSeeOther, w.Code)
+	assert.Equal(t, "/", w.Header().Get("Location"))
+	assert.EqualValues(t, 1, e.eng.starts.Load())
+}
+
+func TestSetupErrorShownBesideField(t *testing.T) {
+	e := newEnv(t)
+	e.fake.TakenSymbols["BADGER"] = true
+	form := e.setupForm("BADGER")
+	w := e.do("POST", "/setup", form, nil)
+	assert.Equal(t, http.StatusOK, w.Code)
+	body := w.Body.String()
+	assert.Contains(t, body, "Agent symbol has already been claimed.")
+	assert.NotContains(t, body, e.fake.AccountToken, "token values are never re-rendered")
+	assert.Contains(t, body, "BADGER", "callsign is kept")
+	assert.EqualValues(t, 0, e.eng.starts.Load())
+}
+
+func TestSetupUnexpectedErrorIsGeneric(t *testing.T) {
+	e := newEnv(t)
+	e.failed.Store("/register", 500)
+	w := e.do("POST", "/setup", e.setupForm("BADGER"), nil)
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), "SpaceTraders could not be reached. Try again in a moment.")
+	assert.Contains(t, e.logs.String(), "setup failed")
+}
+
+func TestSetupLockedShowsBanner(t *testing.T) {
+	e := newEnv(t, setupOpts{locked: true})
+	want := "The key that guards your tokens cannot be read. Fix or remove /data/secret.key, then restart."
+	w := e.do("GET", "/setup", nil, nil)
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), want)
+	assert.Contains(t, w.Body.String(), "disabled")
+
+	w = e.do("POST", "/setup", e.setupForm("BADGER"), nil)
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), want)
+	for _, c := range e.fake.Calls() {
+		assert.NotEqual(t, "/register", c.Path)
+	}
+	assert.EqualValues(t, 0, e.eng.starts.Load())
+}
+
+func TestCrossSitePostRejected(t *testing.T) {
+	e := newEnv(t)
+	for name, hdr := range map[string]map[string]string{
+		"origin":     {"Origin": "https://evil.example"},
+		"fetch-site": {"Sec-Fetch-Site": "cross-site"},
+	} {
+		w := e.do("POST", "/setup", e.setupForm("BADGER"), hdr)
+		assert.Equal(t, http.StatusForbidden, w.Code, name)
+	}
+	assert.Empty(t, e.fake.Calls())
+
+	w := e.do("POST", "/setup", e.setupForm("BADGER"), map[string]string{"Origin": "http://example.com", "Sec-Fetch-Site": "same-origin"})
+	assert.Equal(t, http.StatusSeeOther, w.Code, "same-origin posts pass")
+}
+
+func TestWipeReturnsToSetup(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	w := e.do("POST", "/settings/wipe", url.Values{}, nil)
+	assert.Equal(t, http.StatusSeeOther, w.Code)
+	assert.Equal(t, "/setup", w.Header().Get("Location"))
+	assert.EqualValues(t, 1, e.eng.stops.Load())
+	assert.False(t, e.tok.Ready(context.Background()))
+	w = e.do("GET", "/", nil, nil)
+	assert.Equal(t, http.StatusSeeOther, w.Code)
+	assert.Equal(t, "/setup", w.Header().Get("Location"))
+}
+
+func TestSettingsReplaceTokens(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+
+	w := e.do("GET", "/settings", nil, nil)
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), "BADGER")
+
+	w = e.do("POST", "/settings/tokens", url.Values{"agent_token": {"not-a-real-token"}}, nil)
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), "That agent token was rejected by SpaceTraders.")
+	assert.NotContains(t, w.Body.String(), "not-a-real-token")
+
+	w = e.do("POST", "/settings/tokens", url.Values{"agent_token": {e.fake.ExistingAgentToken}, "account_token": {"new-account-token"}}, nil)
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), "Agent token replaced.")
+	assert.Contains(t, w.Body.String(), "Account token replaced.")
+	assert.NotContains(t, w.Body.String(), "new-account-token")
+	ag, err := e.tok.Get(context.Background(), tokens.Agent)
+	require.NoError(t, err)
+	assert.Equal(t, e.fake.ExistingAgentToken, ag.Reveal())
+
+	w = e.do("POST", "/settings/tokens", url.Values{}, nil)
+	assert.Contains(t, w.Body.String(), "Paste a token to replace.")
+}
+
+func TestOverviewSurvivesLiveFailure(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	e.failed.Store("/my/agent", 401)
+	w := e.do("GET", "/", nil, nil)
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), "BADGER")
+	assert.Contains(t, w.Body.String(), "Live data unavailable.")
+	assert.NotContains(t, w.Body.String(), "175,000")
+}
+
+func TestNoTokenInOutput(t *testing.T) {
+	e := newEnv(t)
+	var bodies []string
+	grab := func(w *httptest.ResponseRecorder) { bodies = append(bodies, w.Body.String()) }
+
+	// Failed onboarding: register answers 500.
+	e.failed.Store("/register", 500)
+	grab(e.do("POST", "/setup", e.setupForm("BADGER"), nil))
+	e.failed.Delete("/register")
+	// Wrong account token.
+	bad := e.setupForm("BADGER")
+	bad.Set("account_token", "wrong-account-token-xyz")
+	grab(e.do("POST", "/setup", bad, nil))
+	// Successful onboarding.
+	grab(e.do("POST", "/setup", e.setupForm("BADGER"), nil))
+	for _, p := range []string{"/", "/setup", "/settings"} {
+		grab(e.do("GET", p, nil, nil))
+	}
+	e.failed.Store("/my/agent", 401)
+	grab(e.do("GET", "/", nil, nil))
+
+	agentTok, err := e.tok.Get(context.Background(), tokens.Agent)
+	require.NoError(t, err)
+	secrets := []string{e.fake.AccountToken, agentTok.Reveal(), "wrong-account-token-xyz"}
+	require.NotEmpty(t, e.logs.String())
+	for _, s := range secrets {
+		assert.NotContains(t, e.logs.String(), s)
+		for _, b := range bodies {
+			assert.NotContains(t, b, s)
+		}
+	}
+}
