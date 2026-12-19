@@ -121,6 +121,14 @@ func TestEndToEnd(t *testing.T) {
 	resp, body = in.do(t, "GET", "/", nil)
 	require.Equal(t, http.StatusOK, resp.code)
 	assert.Contains(t, body, "BADGER")
+	assert.Eventually(t, func() bool { // onboarding started the refresher
+		for _, c := range fake.Calls() {
+			if c.Method == http.MethodGet && c.Path == "/my/ships" {
+				return true
+			}
+		}
+		return false
+	}, 5*time.Second, 10*time.Millisecond, "the refresher should load ships after setup")
 	in.stop(t)
 	assert.NotContains(t, in.out.String(), fake.AccountToken)
 
@@ -214,4 +222,33 @@ func TestListenFailureTearsDownCleanly(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("run did not return after listen failure")
 	}
+}
+
+func TestShutdownWithOpenEventStream(t *testing.T) {
+	fake := fakest.New(t)
+	in := start(t, "--api-base", fake.URL(), "--data-dir", t.TempDir())
+	resp, _ := in.do(t, "POST", "/setup", url.Values{
+		"account_token": {fake.AccountToken}, "callsign": {"badger"}, "faction": {"COSMIC"},
+	})
+	require.Equal(t, http.StatusSeeOther, resp.code)
+
+	req, err := http.NewRequest("GET", "http://"+in.addr+"/events", nil)
+	require.NoError(t, err)
+	req.Header.Set("Remote-User", "jp")
+	r, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer func() { _ = r.Body.Close() }()
+	require.Equal(t, http.StatusOK, r.StatusCode)
+
+	begin := time.Now()
+	in.cancel()
+	select {
+	case err := <-in.done:
+		in.done <- err
+		assert.NoError(t, err)
+	case <-time.After(15 * time.Second):
+		t.Fatal("run did not shut down")
+	}
+	assert.Less(t, time.Since(begin), shutdownTimeout/2, "an open /events stream must not hold shutdown")
+	assert.NotContains(t, in.out.String(), "http shutdown")
 }

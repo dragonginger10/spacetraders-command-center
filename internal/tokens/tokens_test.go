@@ -34,14 +34,14 @@ func TestPutGetRoundTrip(t *testing.T) {
 
 	_, err := ts.Get(ctx, tokens.Agent)
 	require.ErrorIs(t, err, tokens.ErrNotFound)
-	assert.False(t, ts.Ready(ctx))
+	requireReady(t, ts, ctx, false)
 
 	require.NoError(t, ts.Put(ctx, tokens.Agent, secret.Secret("agent-token-1")))
 	require.NoError(t, ts.Put(ctx, tokens.Account, secret.Secret("account-token-1")))
 	got, err := ts.Get(ctx, tokens.Agent)
 	require.NoError(t, err)
 	assert.Equal(t, "agent-token-1", got.Reveal())
-	assert.True(t, ts.Ready(ctx))
+	requireReady(t, ts, ctx, true)
 
 	// Overwrite.
 	require.NoError(t, ts.Put(ctx, tokens.Agent, secret.Secret("agent-token-2")))
@@ -77,7 +77,7 @@ func TestWipe(t *testing.T) {
 	assert.ErrorIs(t, err, tokens.ErrNotFound)
 	_, err = s.Q.GetAgent(ctx)
 	assert.ErrorIs(t, err, sql.ErrNoRows)
-	assert.False(t, ts.Ready(ctx))
+	requireReady(t, ts, ctx, false)
 }
 
 func TestLockedWithoutVault(t *testing.T) {
@@ -92,7 +92,7 @@ func TestLockedWithoutVault(t *testing.T) {
 	require.ErrorIs(t, locked.Put(ctx, tokens.Agent, secret.Secret("x")), tokens.ErrLocked)
 	_, err := locked.Get(ctx, tokens.Agent)
 	require.ErrorIs(t, err, tokens.ErrLocked)
-	assert.False(t, locked.Ready(ctx))
+	requireReady(t, locked, ctx, false)
 }
 
 func TestGetUndecryptable(t *testing.T) {
@@ -106,7 +106,7 @@ func TestGetUndecryptable(t *testing.T) {
 	_, err = tokens.New(s, other).Get(ctx, tokens.Agent)
 	require.ErrorIs(t, err, vault.ErrDecrypt)
 	assert.NotContains(t, err.Error(), "tok-abc")
-	assert.False(t, tokens.New(s, other).Ready(ctx))
+	requireReady(t, tokens.New(s, other), ctx, false)
 }
 
 func TestNormalizeToken(t *testing.T) {
@@ -140,4 +140,19 @@ func TestUndecryptable(t *testing.T) {
 
 	require.NoError(t, ts.Wipe(ctx))
 	assert.False(t, tokens.New(s, other).Undecryptable(ctx), "nothing left to open")
+}
+
+func requireReady(t *testing.T, ts *tokens.Store, ctx context.Context, want bool) {
+	t.Helper()
+	got, err := ts.Ready(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+}
+
+func TestReadyReportsDBError(t *testing.T) {
+	ts, s, _ := setup(t)
+	require.NoError(t, s.Close())
+	ok, err := ts.Ready(context.Background())
+	assert.Error(t, err)
+	assert.False(t, ok)
 }

@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"context"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -17,11 +18,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/dragonginger10/spacetraders-command-center/internal/bus"
 	"github.com/dragonginger10/spacetraders-command-center/internal/clock"
 	"github.com/dragonginger10/spacetraders-command-center/internal/config"
 	"github.com/dragonginger10/spacetraders-command-center/internal/dispatch"
 	"github.com/dragonginger10/spacetraders-command-center/internal/fakest"
+	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
 	"github.com/dragonginger10/spacetraders-command-center/internal/game"
+	"github.com/dragonginger10/spacetraders-command-center/internal/history"
 	"github.com/dragonginger10/spacetraders-command-center/internal/stapi"
 	"github.com/dragonginger10/spacetraders-command-center/internal/store"
 	"github.com/dragonginger10/spacetraders-command-center/internal/tokens"
@@ -61,10 +65,14 @@ func (e *countingEngine) Stop(context.Context) error {
 
 type env struct {
 	fake   *fakest.Server
+	st     *store.Store
 	tok    *tokens.Store
 	eng    *countingEngine
 	logs   *syncBuf
 	h      http.Handler
+	bus    *bus.Bus
+	state  *fleet.State
+	hist   *history.History
 	failed sync.Map // path -> status code the proxy injects
 	after  sync.Map // path -> func() the proxy runs after forwarding
 }
@@ -90,7 +98,7 @@ func newEnv(t *testing.T, o ...setupOpts) *env {
 	}
 	tok := tokens.New(st, v)
 
-	e := &env{fake: fakest.New(t), tok: tok, eng: &countingEngine{}, logs: &syncBuf{}}
+	e := &env{st: st, fake: fakest.New(t), tok: tok, eng: &countingEngine{}, logs: &syncBuf{}}
 	logger := slog.New(slog.NewJSONHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
 	target, err := url.Parse(e.fake.URL())
@@ -116,14 +124,19 @@ func newEnv(t *testing.T, o ...setupOpts) *env {
 	client, err := stapi.NewClientWithResponses(front.URL, stapi.WithHTTPClient(d))
 	require.NoError(t, err)
 
+	e.bus = bus.New(logger)
+	e.state = fleet.NewState(e.bus)
+	e.hist = history.New(st, e.bus, clock.Real{})
 	e.h = New(Deps{
 		Config:    config.Config{AuthHeader: "Remote-User", AuthDisabled: opt.authDisabled, KeyFile: "/data/secret.key"},
 		Onboarder: game.NewOnboarder(client, tok, st, logger),
-		Client:    client,
 		Tokens:    tok,
 		Store:     st,
 		Engine:    e.eng,
 		Logger:    logger,
+		State:     e.state,
+		Bus:       e.bus,
+		History:   e.hist,
 	})
 	return e
 }
@@ -225,7 +238,7 @@ func TestSetupSuccessRedirectsHome(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code)
 	body := w.Body.String()
 	assert.Contains(t, body, "BADGER")
-	assert.Contains(t, body, "175,000")
+	assert.Contains(t, body, "No vessels answer.")
 	assert.Contains(t, body, "COSMIC")
 	assert.Contains(t, body, "X1-TEST-A1")
 	assert.Contains(t, body, "jp")
@@ -298,16 +311,36 @@ func TestWipeReturnsToSetup(t *testing.T) {
 	e := newEnv(t)
 	e.onboard(t)
 	var readyAtStop bool
-	e.eng.onStop = func() { readyAtStop = e.tok.Ready(context.Background()) }
+	e.eng.onStop = func() { readyAtStop, _ = e.tok.Ready(context.Background()) }
 	w := e.do("POST", "/settings/wipe", url.Values{"confirm": {"yes"}}, nil)
 	assert.Equal(t, http.StatusSeeOther, w.Code)
 	assert.Equal(t, "/setup", w.Header().Get("Location"))
 	assert.EqualValues(t, 1, e.eng.stops.Load())
-	assert.False(t, e.tok.Ready(context.Background()))
+	requireReady(t, e.tok, context.Background(), false)
 	assert.True(t, readyAtStop, "the engine stops before the tokens are wiped")
 	w = e.do("GET", "/", nil, nil)
 	assert.Equal(t, http.StatusSeeOther, w.Code)
 	assert.Equal(t, "/setup", w.Header().Get("Location"))
+}
+
+func TestWipeClearsCachedState(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	e.state.SetAgent(fleet.Agent{Symbol: "OLDAGENT", Credits: 4242})
+	e.state.SetShips([]fleet.Ship{{Symbol: "OLDAGENT-1", Name: "Old", Nav: fleet.Nav{Status: "DOCKED", Waypoint: "X1-T-A1"}}})
+	e.state.SetContracts([]fleet.Contract{{ID: "oldpact", Faction: "COSMIC", Accepted: true}})
+	w := e.do("POST", "/settings/wipe", url.Values{"confirm": {"yes"}}, nil)
+	require.Equal(t, http.StatusSeeOther, w.Code)
+	_, ok := e.state.Agent()
+	assert.False(t, ok)
+	assert.Empty(t, e.state.Ships())
+	assert.Empty(t, e.state.Contracts())
+
+	w = e.do("POST", "/setup", e.setupForm("OTTER"), nil)
+	require.Equal(t, http.StatusSeeOther, w.Code, w.Body.String())
+	body := e.do("GET", "/", nil, nil).Body.String()
+	assert.NotContains(t, body, "OLDAGENT-1")
+	assert.NotContains(t, body, "oldpact")
 }
 
 func TestSettingsReplaceTokens(t *testing.T) {
@@ -336,17 +369,6 @@ func TestSettingsReplaceTokens(t *testing.T) {
 	assert.Contains(t, w.Body.String(), "Paste a token to replace.")
 }
 
-func TestOverviewSurvivesLiveFailure(t *testing.T) {
-	e := newEnv(t)
-	e.onboard(t)
-	e.failed.Store("/my/agent", 401)
-	w := e.do("GET", "/", nil, nil)
-	assert.Equal(t, http.StatusOK, w.Code)
-	assert.Contains(t, w.Body.String(), "BADGER")
-	assert.Contains(t, w.Body.String(), "Live data unavailable.")
-	assert.NotContains(t, w.Body.String(), "175,000")
-}
-
 func TestNoTokenInOutput(t *testing.T) {
 	e := newEnv(t)
 	var bodies []string
@@ -362,8 +384,21 @@ func TestNoTokenInOutput(t *testing.T) {
 	grab(e.do("POST", "/setup", bad, nil))
 	// Successful onboarding.
 	grab(e.do("POST", "/setup", e.setupForm("BADGER"), nil))
-	for _, p := range []string{"/", "/setup", "/settings"} {
+	e.state.SetAgent(fleet.Agent{Symbol: "BADGER", Credits: 1})
+	e.state.SetShips([]fleet.Ship{{Symbol: "BADGER-1", Name: "Badger"}})
+	e.state.SetContracts([]fleet.Contract{{ID: "c1", Faction: "COSMIC"}})
+	e.record(t, "arrival", "BADGER-1", "arrived")
+	for _, p := range []string{"/", "/setup", "/settings", "/contracts", "/log", "/log/rows"} {
 		grab(e.do("GET", p, nil, nil))
+	}
+	srv := httptest.NewServer(e.h)
+	t.Cleanup(srv.Close)
+	c := e.openSSE(t, srv)
+	waitSubs(t, e.bus, 1)
+	e.bus.Publish(bus.Event{Type: fleet.EventAgent, Payload: fleet.Agent{Symbol: "BADGER", Credits: 2}})
+	e.bus.Publish(bus.Event{Type: fleet.EventShip, Payload: fleet.Ship{Symbol: "BADGER-1", Name: "Badger"}})
+	for i := 0; i < 3; i++ {
+		bodies = append(bodies, c.next(t).data)
 	}
 	e.failed.Store("/my/agent", 401)
 	grab(e.do("GET", "/", nil, nil))
@@ -391,7 +426,7 @@ func TestSetupSurvivesCancelAfterRegister(t *testing.T) {
 	e.doCtx(ctx, "POST", "/setup", e.setupForm("BADGER"), nil)
 
 	bg := context.Background()
-	assert.True(t, e.tok.Ready(bg))
+	requireReady(t, e.tok, bg, true)
 	ag, err := e.tok.Get(bg, tokens.Agent)
 	require.NoError(t, err)
 	assert.Equal(t, "fake-agent-token-1", ag.Reveal())
@@ -408,7 +443,7 @@ func TestWipeNeedsConfirmation(t *testing.T) {
 		assert.Equal(t, http.StatusOK, w.Code)
 		assert.Contains(t, w.Body.String(), "Tick the box to confirm.")
 	}
-	assert.True(t, e.tok.Ready(context.Background()))
+	requireReady(t, e.tok, context.Background(), true)
 	assert.EqualValues(t, 0, e.eng.stops.Load())
 }
 
@@ -450,4 +485,131 @@ func TestPanicIs500WithoutRequestData(t *testing.T) {
 	assert.NotContains(t, w.Body.String(), tok)
 	assert.Contains(t, logs.String(), "handler panic")
 	assert.NotContains(t, logs.String(), tok)
+}
+
+func requireReady(t *testing.T, ts *tokens.Store, ctx context.Context, want bool) {
+	t.Helper()
+	got, err := ts.Ready(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+}
+
+func TestSetupGateDBError(t *testing.T) {
+	e := newEnv(t)
+	require.NoError(t, e.st.DB.Close())
+	for _, p := range []string{"/", "/settings", "/setup"} {
+		w := e.do("GET", p, nil, nil)
+		assert.Equal(t, http.StatusInternalServerError, w.Code, p)
+		assert.Contains(t, w.Body.String(), "Something went wrong.", p)
+		assert.Empty(t, w.Header().Get("Location"), p)
+	}
+	assert.Contains(t, e.logs.String(), "setup check failed")
+}
+
+func TestSettingsDefaults(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	ctx := context.Background()
+
+	w := e.do("POST", "/settings/defaults", url.Values{"callsign": {"ab"}, "faction": {"VOID"}}, nil)
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), "Callsign must be 3 to 14 characters.")
+	cs, err := e.st.Q.GetSetting(ctx, "default_callsign")
+	require.NoError(t, err)
+	assert.Equal(t, "BADGER", cs, "nothing saved on error")
+
+	w = e.do("POST", "/settings/defaults", url.Values{"callsign": {"dragon"}, "faction": {"void"}}, nil)
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), "Defaults saved.")
+	cs, _ = e.st.Q.GetSetting(ctx, "default_callsign")
+	f, _ := e.st.Q.GetSetting(ctx, "default_faction")
+	assert.Equal(t, "DRAGON", cs)
+	assert.Equal(t, "VOID", f)
+
+	body := e.do("GET", "/settings", nil, nil).Body.String()
+	assert.Contains(t, body, `value="DRAGON"`)
+	assert.Contains(t, body, `<option value="VOID" selected>`)
+
+	// Setup prefills from the same defaults once the tokens are gone.
+	e.do("POST", "/settings/wipe", url.Values{"confirm": {"yes"}}, nil)
+	body = e.do("GET", "/setup", nil, nil).Body.String()
+	assert.Contains(t, body, `value="DRAGON"`)
+	assert.Contains(t, body, `<option value="VOID" selected>`)
+}
+
+func TestSettingsDefaultsNeedSetupAndSameOrigin(t *testing.T) {
+	e := newEnv(t)
+	w := e.do("POST", "/settings/defaults", url.Values{"callsign": {"dragon"}, "faction": {"VOID"}}, nil)
+	assert.Equal(t, "/setup", w.Header().Get("Location"))
+	e.onboard(t)
+	w = e.do("POST", "/settings/defaults", url.Values{"callsign": {"dragon"}}, map[string]string{"Origin": "http://evil.example"})
+	assert.Equal(t, http.StatusForbidden, w.Code)
+}
+
+func TestLayoutNav(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	links := map[string]string{"/": "The Sanctum", "/contracts": "Pacts", "/log": "The Chronicle", "/settings": "Settings"}
+	for page, current := range map[string]string{"/": "/", "/settings": "/settings"} {
+		w := e.do("GET", page, nil, nil)
+		require.Equal(t, http.StatusOK, w.Code, page)
+		body := w.Body.String()
+		assert.Contains(t, body, "Command Center", page)
+		for _, src := range []string{"/static/htmx.min.js", "/static/uplot.iife.min.js", "/static/app.js"} {
+			assert.Contains(t, body, `<script src="`+src+`" defer></script>`, page)
+		}
+		assert.Contains(t, body, `<link rel="stylesheet" href="/static/uplot.min.css">`, page)
+		nav := map[string]string{"/": "sanctum", "/settings": "settings"}[page]
+		assert.Contains(t, body, `<body data-nav="`+nav+`">`, page)
+		assert.Equal(t, 1, strings.Count(body, `aria-current="page"`), page)
+		for href, name := range links {
+			attrs := `href="` + href + `"`
+			if href == current {
+				attrs += ` aria-current="page"`
+			}
+			assert.Contains(t, body, "<a "+attrs+">"+name+"</a>", page)
+		}
+	}
+	// Setup has no current nav item.
+	e2 := newEnv(t)
+	w := e2.do("GET", "/setup", nil, nil)
+	assert.NotContains(t, w.Body.String(), `aria-current="page"`)
+	assert.Contains(t, w.Body.String(), `<body data-nav="">`)
+}
+
+func TestStaticAssetsServed(t *testing.T) {
+	e := newEnv(t)
+	for _, f := range []string{"cinzel-latin-600-normal.woff2", "jetbrains-mono-latin-400-normal.woff2", "jetbrains-mono-latin-700-normal.woff2"} {
+		w := e.do("GET", "/static/fonts/"+f, nil, nil)
+		require.Equal(t, http.StatusOK, w.Code, f)
+		assert.Equal(t, "font/woff2", w.Header().Get("Content-Type"), f)
+		assert.True(t, strings.HasPrefix(w.Body.String(), "wOF2"), f)
+	}
+	for _, p := range []string{"/static/uplot.iife.min.js", "/static/uplot.min.css", "/static/app.js", "/static/fonts/OFL-Cinzel.txt", "/static/fonts/OFL-JetBrainsMono.txt"} {
+		assert.Equal(t, http.StatusOK, e.do("GET", p, nil, nil).Code, p)
+	}
+	w := e.do("GET", "/static/app.js", nil, nil)
+	assert.Contains(t, w.Header().Get("Content-Type"), "javascript")
+}
+
+func TestNoExternalURLs(t *testing.T) {
+	files := map[string][]byte{}
+	entries, err := fs.Glob(templateFS, "templates/*.html")
+	require.NoError(t, err)
+	require.NotEmpty(t, entries)
+	for _, p := range append(entries, "static/theme.css", "static/app.js") {
+		var b []byte
+		if strings.HasPrefix(p, "templates/") {
+			b, err = templateFS.ReadFile(p)
+		} else {
+			b, err = staticFS.ReadFile(p)
+		}
+		require.NoError(t, err, p)
+		files[p] = b
+	}
+	for p, b := range files {
+		s := strings.ReplaceAll(string(b), "http://www.w3.org/2000/svg", "")
+		assert.NotContains(t, s, "http://", p)
+		assert.NotContains(t, s, "https://", p)
+	}
 }

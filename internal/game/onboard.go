@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -73,7 +74,11 @@ func (o *Onboarder) Onboard(ctx context.Context, in OnboardInput) (AgentInfo, er
 	defer o.mu.Unlock()
 
 	// A concurrent or repeated submit finds setup already done.
-	if o.t.Ready(ctx) {
+	ready, err := o.t.Ready(ctx)
+	if err != nil {
+		return AgentInfo{}, fmt.Errorf("check setup: %w", err)
+	}
+	if ready {
 		return AgentInfo{}, ErrAlreadyOnboarded
 	}
 
@@ -90,13 +95,9 @@ func (o *Onboarder) Onboard(ctx context.Context, in OnboardInput) (AgentInfo, er
 			return AgentInfo{}, malformed("agent_token")
 		}
 	}
-	callsign := strings.ToUpper(strings.TrimSpace(in.Callsign))
-	if n := utf8.RuneCountInString(callsign); n < 3 || n > 14 {
-		return AgentInfo{}, &FormError{Field: "callsign", Message: "Callsign must be 3 to 14 characters."}
-	}
-	faction := strings.ToUpper(strings.TrimSpace(in.Faction))
-	if faction == "" {
-		faction = defaultFaction
+	callsign, faction, ferr := ValidateDefaults(in.Callsign, in.Faction)
+	if ferr != nil {
+		return AgentInfo{}, ferr
 	}
 
 	resetDate, err := o.resetDate(ctx)
@@ -135,6 +136,26 @@ func (o *Onboarder) Onboard(ctx context.Context, in OnboardInput) (AgentInfo, er
 		}
 	}
 	return info, nil
+}
+
+// Factions lists the factions an agent can register with.
+var Factions = []string{"COSMIC", "VOID", "GALACTIC", "QUANTUM", "DOMINION"}
+
+// ValidateDefaults normalizes and checks a callsign and faction. An empty
+// faction becomes the default. It returns a *FormError naming the bad field.
+func ValidateDefaults(callsign, faction string) (string, string, *FormError) {
+	callsign = strings.ToUpper(strings.TrimSpace(callsign))
+	if n := utf8.RuneCountInString(callsign); n < 3 || n > 14 {
+		return "", "", &FormError{Field: "callsign", Message: "Callsign must be 3 to 14 characters."}
+	}
+	faction = strings.ToUpper(strings.TrimSpace(faction))
+	if faction == "" {
+		faction = defaultFaction
+	}
+	if !slices.Contains(Factions, faction) {
+		return "", "", &FormError{Field: "faction", Message: "Choose a faction from the list."}
+	}
+	return callsign, faction, nil
 }
 
 // ReplaceAgentToken validates a new agent token against the API and, if

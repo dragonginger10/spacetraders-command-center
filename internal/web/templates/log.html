@@ -1,0 +1,27 @@
+{{define "chronicle-list"}}<ol class="chronicle" id="chronicle-live"{{if .Filtered}} data-filtered{{end}}>
+  {{range .Rows}}{{template "chronicle-row" .}}
+  {{else}}<li class="empty">The chronicle is empty.</li>{{end}}
+  {{if .Older}}<li class="chronicle__older"><a href="{{.Older}}">Older</a></li>{{end}}
+</ol>{{end}}
+
+{{define "content"}}{{with .Data}}
+<section class="panel">
+  <h2>The Chronicle</h2>
+  <form class="chronicle__filters" method="get" action="/log" hx-get="/log/rows" hx-target="#chronicle-live" hx-swap="outerHTML" hx-trigger="submit">
+    <input type="search" name="q" value="{{.Q}}" placeholder="Search the chronicle" aria-label="Search" autocomplete="off"
+      hx-get="/log/rows" hx-trigger="input changed delay:300ms" hx-include="closest form" hx-target="#chronicle-live" hx-swap="outerHTML">
+    <select name="kind" aria-label="Kind" hx-get="/log/rows" hx-trigger="change" hx-include="closest form" hx-target="#chronicle-live" hx-swap="outerHTML">
+      <option value=""{{if not .Kind}} selected{{end}}>All kinds</option>
+      {{$k := .Kind}}{{range .Kinds}}<option value="{{.}}"{{if eq . $k}} selected{{end}}>{{.}}</option>
+      {{end}}
+    </select>
+    <select name="ship" aria-label="Ship" hx-get="/log/rows" hx-trigger="change" hx-include="closest form" hx-target="#chronicle-live" hx-swap="outerHTML">
+      <option value=""{{if not .Ship}} selected{{end}}>All ships</option>
+      {{$s := .Ship}}{{range .Ships}}<option value="{{.}}"{{if eq . $s}} selected{{end}}>{{.}}</option>
+      {{end}}
+    </select>
+    <button type="submit">Search</button>
+  </form>
+  {{template "chronicle-list" .}}
+</section>
+{{end}}{{end}}

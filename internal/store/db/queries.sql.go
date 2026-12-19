@@ -10,6 +10,33 @@ import (
 	"time"
 )
 
+const creditSamplesSince = `-- name: CreditSamplesSince :many
+SELECT at, credits FROM credit_samples WHERE at >= ?1 ORDER BY at ASC
+`
+
+func (q *Queries) CreditSamplesSince(ctx context.Context, since time.Time) ([]CreditSample, error) {
+	rows, err := q.db.QueryContext(ctx, creditSamplesSince, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CreditSample
+	for rows.Next() {
+		var i CreditSample
+		if err := rows.Scan(&i.At, &i.Credits); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deleteAgent = `-- name: DeleteAgent :exec
 DELETE FROM agent WHERE id = 1
 `
@@ -26,6 +53,33 @@ DELETE FROM tokens
 func (q *Queries) DeleteTokens(ctx context.Context) error {
 	_, err := q.db.ExecContext(ctx, deleteTokens)
 	return err
+}
+
+const distinctEventShips = `-- name: DistinctEventShips :many
+SELECT DISTINCT ship FROM events WHERE ship <> '' ORDER BY ship
+`
+
+func (q *Queries) DistinctEventShips(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, distinctEventShips)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var ship string
+		if err := rows.Scan(&ship); err != nil {
+			return nil, err
+		}
+		items = append(items, ship)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getAPICalls = `-- name: GetAPICalls :one
@@ -97,6 +151,62 @@ func (q *Queries) IncrementAPICalls(ctx context.Context) (int64, error) {
 	return count, err
 }
 
+const insertCreditSample = `-- name: InsertCreditSample :exec
+INSERT INTO credit_samples (at, credits) VALUES (?, ?)
+ON CONFLICT (at) DO UPDATE SET credits = excluded.credits
+`
+
+type InsertCreditSampleParams struct {
+	At      time.Time
+	Credits int64
+}
+
+func (q *Queries) InsertCreditSample(ctx context.Context, arg InsertCreditSampleParams) error {
+	_, err := q.db.ExecContext(ctx, insertCreditSample, arg.At, arg.Credits)
+	return err
+}
+
+const insertEvent = `-- name: InsertEvent :one
+INSERT INTO events (at, kind, ship, message) VALUES (?, ?, ?, ?)
+RETURNING id, at, kind, ship, message
+`
+
+type InsertEventParams struct {
+	At      time.Time
+	Kind    string
+	Ship    string
+	Message string
+}
+
+func (q *Queries) InsertEvent(ctx context.Context, arg InsertEventParams) (Event, error) {
+	row := q.db.QueryRowContext(ctx, insertEvent,
+		arg.At,
+		arg.Kind,
+		arg.Ship,
+		arg.Message,
+	)
+	var i Event
+	err := row.Scan(
+		&i.ID,
+		&i.At,
+		&i.Kind,
+		&i.Ship,
+		&i.Message,
+	)
+	return i, err
+}
+
+const latestCreditSample = `-- name: LatestCreditSample :one
+SELECT at, credits FROM credit_samples ORDER BY at DESC LIMIT 1
+`
+
+func (q *Queries) LatestCreditSample(ctx context.Context) (CreditSample, error) {
+	row := q.db.QueryRowContext(ctx, latestCreditSample)
+	var i CreditSample
+	err := row.Scan(&i.At, &i.Credits)
+	return i, err
+}
+
 const putAgent = `-- name: PutAgent :exec
 INSERT INTO agent (id, symbol, faction, headquarters, reset_date, registered_at)
 VALUES (1, ?, ?, ?, ?, ?)
@@ -165,4 +275,57 @@ UPDATE api_calls SET count = 0 WHERE id = 1
 func (q *Queries) ResetAPICalls(ctx context.Context) error {
 	_, err := q.db.ExecContext(ctx, resetAPICalls)
 	return err
+}
+
+const searchEvents = `-- name: SearchEvents :many
+SELECT id, at, kind, ship, message FROM events
+WHERE (message LIKE ?1 ESCAPE '\')
+  AND (CAST(?2 AS TEXT) = '' OR kind = ?2)
+  AND (CAST(?3 AS TEXT) = '' OR ship = ?3)
+  AND (CAST(?4 AS INTEGER) = 0 OR id < ?4)
+ORDER BY id DESC
+LIMIT ?5
+`
+
+type SearchEventsParams struct {
+	Pattern  string
+	Kind     string
+	Ship     string
+	BeforeID int64
+	MaxRows  int64
+}
+
+func (q *Queries) SearchEvents(ctx context.Context, arg SearchEventsParams) ([]Event, error) {
+	rows, err := q.db.QueryContext(ctx, searchEvents,
+		arg.Pattern,
+		arg.Kind,
+		arg.Ship,
+		arg.BeforeID,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Event
+	for rows.Next() {
+		var i Event
+		if err := rows.Scan(
+			&i.ID,
+			&i.At,
+			&i.Kind,
+			&i.Ship,
+			&i.Message,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

@@ -1,0 +1,4 @@
+{"data":[
+{"symbol":"B","registration":{"name":"B","role":"SATELLITE"},"nav":{"systemSymbol":"X1-AB","waypointSymbol":"X1-AB-A1","route":{"origin":{"symbol":"X1-AB-A1"},"destination":{"symbol":"X1-AB-A1"},"departureTime":"2026-12-18T09:00:00Z","arrival":"2026-12-18T09:00:00Z"},"status":"DOCKED","flightMode":"CRUISE"},"frame":{"name":"Probe"},"cargo":{"capacity":0,"units":0},"fuel":{"current":0,"capacity":0}},
+{"symbol":"A","registration":{"name":"A","role":"COMMAND"},"nav":{"systemSymbol":"X1-AB","waypointSymbol":"X1-AB-A1","route":{"origin":{"symbol":"X1-AB-A1"},"destination":{"symbol":"X1-AB-A1"},"departureTime":"2026-12-18T09:00:00Z","arrival":"2026-12-18T09:00:00Z"},"status":"DOCKED","flightMode":"CRUISE"},"frame":{"name":"Frigate"},"cargo":{"capacity":40,"units":0},"fuel":{"current":100,"capacity":100}}
+],"meta":{"total":2,"page":1,"limit":20}}

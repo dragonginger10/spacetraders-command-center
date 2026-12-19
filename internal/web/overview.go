@@ -2,16 +2,26 @@ package web
 
 import (
 	"context"
+	"fmt"
+	"html/template"
 	"net/http"
-
-	"github.com/dragonginger10/spacetraders-command-center/internal/dispatch"
+	"strconv"
+	"strings"
+	"time"
 )
 
 type overviewData struct {
 	Callsign, Faction, Headquarters string
-	Credits                         int64
-	Live                            bool
-	APICalls                        int64
+	// CreditsKnown is false before the first load when no sample is stored.
+	CreditsKnown bool
+	Credits      int64
+	PerHour      string
+	// Series is the credit history as [[unix, credits], …]; numbers only, so
+	// it is safe to emit verbatim inside the JSON script block.
+	Series    template.JS
+	Ships     []shipCardView
+	Contracts []contractCardView
+	Strip     statusView
 }
 
 func (s *server) overview(w http.ResponseWriter, r *http.Request) {
@@ -19,31 +29,68 @@ func (s *server) overview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	var d overviewData
+	d := overviewData{PerHour: "—", Series: "[]"}
 	if row, err := s.Store.Q.GetAgent(ctx); err == nil {
 		d.Callsign, d.Faction, d.Headquarters = row.Symbol, row.Faction, row.Headquarters
 	} else {
 		s.Logger.Warn("overview: read agent row failed", "err", err)
 	}
-	d.APICalls, _ = s.Store.Q.GetAPICalls(ctx)
-	s.liveAgent(ctx, &d)
-	s.render(w, r, "overview", "Overview", d)
+	if a, ok := s.State.Agent(); ok {
+		d.Callsign, d.Faction, d.Headquarters = a.Symbol, a.Faction, a.Headquarters
+		d.Credits, d.CreditsKnown = a.Credits, true
+	} else if p, ok, err := s.History.Latest(ctx); err != nil {
+		s.Logger.Warn("overview: latest credit sample failed", "err", err)
+	} else if ok {
+		d.Credits, d.CreditsKnown = p.Credits, true
+	}
+	d.PerHour = s.perHourText(ctx)
+	d.Series = s.seriesJSON(ctx)
+
+	now := time.Now()
+	for _, sh := range s.State.Ships() {
+		d.Ships = append(d.Ships, shipCard(sh, now))
+	}
+	for _, c := range s.State.Contracts() {
+		if !c.Fulfilled && !contractExpired(c, now) {
+			d.Contracts = append(d.Contracts, contractCard(c))
+		}
+	}
+	st, _ := s.State.Status()
+	d.Strip = s.stripView(ctx, st)
+	s.render(w, r, "overview", "The Sanctum", "sanctum", d)
 }
 
-// liveAgent fills in live values from GetMyAgent. On failure it leaves the
-// stored values and Live false.
-func (s *server) liveAgent(ctx context.Context, d *overviewData) {
-	ctx, cancel := context.WithTimeout(dispatch.WithPriority(ctx, dispatch.Background), liveTimeout)
-	defer cancel()
-	resp, err := s.Client.GetMyAgentWithResponse(ctx)
+// perHourText formats credits per hour the way app.js does.
+func (s *server) perHourText(ctx context.Context) string {
+	ph, ok, err := s.History.PerHour(ctx)
 	if err != nil {
-		s.Logger.Warn("overview: live agent read failed", "err", err)
-		return
+		s.Logger.Warn("overview: credits per hour failed", "err", err)
+		return "—"
 	}
-	if resp.JSON200 == nil {
-		s.Logger.Warn("overview: live agent read failed", "status", resp.StatusCode())
-		return
+	if !ok {
+		return "—"
 	}
-	a := resp.JSON200.Data
-	d.Callsign, d.Faction, d.Headquarters, d.Credits, d.Live = a.Symbol, a.StartingFaction, a.Headquarters, a.Credits, true
+	sign := "+"
+	if ph < 0 {
+		sign, ph = "−", -ph
+	}
+	return fmt.Sprintf("%s%s / hr", sign, commas(ph))
+}
+
+func (s *server) seriesJSON(ctx context.Context) template.JS {
+	pts, err := s.History.Series(ctx, time.Unix(0, 0))
+	if err != nil {
+		s.Logger.Warn("overview: credit series failed", "err", err)
+		return "[]"
+	}
+	var b strings.Builder
+	b.WriteByte('[')
+	for i, p := range pts {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString("[" + strconv.FormatInt(p.At.Unix(), 10) + "," + strconv.FormatInt(p.Credits, 10) + "]")
+	}
+	b.WriteByte(']')
+	return template.JS(b.String()) //nolint:gosec // built from integers only
 }

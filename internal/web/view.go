@@ -1,0 +1,181 @@
+package web
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
+	"github.com/dragonginger10/spacetraders-command-center/internal/history"
+)
+
+// lowFuelPct is the fuel percentage below which the fuel bar turns red.
+const lowFuelPct = 25
+
+// gaugeView is a bar for a current/capacity pair.
+type gaugeView struct {
+	Pct      int
+	Label    string
+	Empty    bool // zero capacity: no percentage, rendered as a dash
+	Low      bool
+	Current  int
+	Capacity int
+}
+
+func gauge(g fleet.Gauge) gaugeView {
+	p, ok := g.Percent()
+	if !ok {
+		return gaugeView{Empty: true, Current: g.Current, Capacity: g.Capacity, Label: "—"}
+	}
+	return gaugeView{Pct: p, Label: fmt.Sprintf("%d%%", p), Current: g.Current, Capacity: g.Capacity}
+}
+
+type shipCardView struct {
+	ID, Symbol, Name, Role, Frame   string
+	Status, StatusLabel, FlightMode string
+	Location, Origin, Destination   string
+	Fuel, Cargo                     gaugeView
+	FuelLow                         bool
+	InTransit                       bool
+	Departure, Arrival              string // RFC3339
+	TravelPct                       int
+	Cooling                         bool
+	CooldownEnd                     string // RFC3339
+	CooldownTotal                   int
+	CooldownPct                     int
+}
+
+func shipCard(s fleet.Ship, now time.Time) shipCardView {
+	v := shipCardView{
+		ID: "ship-" + s.Symbol, Symbol: s.Symbol, Name: s.Name, Role: s.Role, Frame: s.Frame,
+		Status: s.Nav.Status, StatusLabel: strings.ReplaceAll(s.Nav.Status, "_", " "), FlightMode: s.Nav.FlightMode, Location: s.Nav.Waypoint,
+		Origin: s.Nav.Origin, Destination: s.Nav.Destination,
+		Fuel: gauge(s.Fuel), Cargo: gauge(s.Cargo),
+	}
+	v.FuelLow = !v.Fuel.Empty && v.Fuel.Pct < lowFuelPct
+	if s.Nav.Status == "IN_TRANSIT" {
+		v.InTransit = true
+		v.Departure = s.Nav.Departure.UTC().Format(time.RFC3339)
+		v.Arrival = s.Nav.Arrival.UTC().Format(time.RFC3339)
+		if total := s.Nav.Arrival.Sub(s.Nav.Departure); total > 0 {
+			v.TravelPct = clampPct(int(now.Sub(s.Nav.Departure) * 100 / total))
+		}
+	}
+	if c := s.Cooldown; c != nil && c.Expires.After(now) {
+		v.Cooling = true
+		v.CooldownEnd = c.Expires.UTC().Format(time.RFC3339)
+		v.CooldownTotal = c.Total
+		if c.Total > 0 {
+			left := c.Expires.Sub(now).Seconds()
+			v.CooldownPct = clampPct(int((float64(c.Total) - left) * 100 / float64(c.Total)))
+		}
+	}
+	return v
+}
+
+// capLabel keeps the label consistent with the capped bar: over-fulfilled shows 100%.
+func capLabel(g gaugeView) string {
+	if g.Empty || g.Pct <= 100 {
+		return g.Label
+	}
+	return "100%"
+}
+
+func clampPct(p int) int { return max(0, min(100, p)) }
+
+type deliveryView struct {
+	Good, Destination string
+	Required, Done    int
+	Pct               int
+	Label             string
+	Complete, Empty   bool
+}
+
+type contractCardView struct {
+	ID, Faction, Type   string
+	Accepted, Fulfilled bool
+	Deadline, AcceptBy  string // RFC3339, empty when unset
+	OnAccepted          int64
+	OnFulfilled         int64
+	Deliver             []deliveryView
+	Expired             bool
+}
+
+func rfc(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339)
+}
+
+func contractCard(c fleet.Contract) contractCardView {
+	v := contractCardView{
+		ID: "contract-" + c.ID, Faction: c.Faction, Type: c.Type,
+		Accepted: c.Accepted, Fulfilled: c.Fulfilled,
+		Deadline: rfc(c.Deadline), AcceptBy: rfc(c.AcceptBy),
+		OnAccepted: c.OnAccepted, OnFulfilled: c.OnFulfilled,
+	}
+	for _, d := range c.Deliver {
+		g := gauge(fleet.Gauge{Current: d.Fulfilled, Capacity: d.Required})
+		v.Deliver = append(v.Deliver, deliveryView{
+			Good: d.Good, Destination: d.Destination, Required: d.Required, Done: d.Fulfilled,
+			Pct: min(g.Pct, 100), Label: capLabel(g), Empty: g.Empty,
+			Complete: !g.Empty && g.Pct >= 100,
+		})
+	}
+	return v
+}
+
+type leaderView struct {
+	Rank    int
+	Symbol  string
+	Credits int64
+	You     bool
+}
+
+type statusView struct {
+	Loaded          bool
+	Status          string
+	Version         string
+	NextReset       string // RFC3339, empty when unknown
+	Leaders         []leaderView
+	Ranked          bool
+	Rank            int
+	Agents, Ships   int
+	APICalls        int64
+	APICallsUnknown bool
+}
+
+const leaderRows = 5
+
+func statusStrip(s fleet.Status, a fleet.Agent, apiCalls int64) statusView {
+	v := statusView{
+		Loaded: s.Status != "" || s.Version != "" || len(s.Leaders) > 0,
+		Status: s.Status, Version: s.Version, NextReset: rfc(s.NextReset),
+		Agents: s.Agents, Ships: s.Ships, APICalls: apiCalls,
+	}
+	for i, l := range s.Leaders {
+		you := a.Symbol != "" && l.Symbol == a.Symbol
+		if you && !v.Ranked {
+			v.Ranked, v.Rank = true, i+1
+		}
+		if i < leaderRows {
+			v.Leaders = append(v.Leaders, leaderView{Rank: i + 1, Symbol: l.Symbol, Credits: l.Credits, You: you})
+		}
+	}
+	return v
+}
+
+type entryView struct {
+	ID         int64
+	Time, Full string
+	Kind, Ship string
+	Message    string
+}
+
+func chronicleRow(e history.Entry) entryView {
+	return entryView{
+		ID: e.ID, Time: e.At.UTC().Format("15:04:05"), Full: e.At.UTC().Format(time.RFC3339),
+		Kind: e.Kind, Ship: e.Ship, Message: e.Message,
+	}
+}

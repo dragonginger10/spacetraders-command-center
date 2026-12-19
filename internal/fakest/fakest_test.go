@@ -157,3 +157,147 @@ func TestFakeCallsCopyAndConcurrency(t *testing.T) {
 	}
 	assert.True(t, found)
 }
+
+func register(t *testing.T, s *fakest.Server, c *stapi.ClientWithResponses, sym string) string {
+	t.Helper()
+	reg, err := c.RegisterWithResponse(context.Background(),
+		stapi.RegisterJSONRequestBody{Symbol: sym, Faction: "COSMIC"}, bearer(s.AccountToken))
+	require.NoError(t, err)
+	require.Equal(t, http.StatusCreated, reg.StatusCode())
+	return reg.JSON201.Data.Token
+}
+
+func TestFakeShipsPaged(t *testing.T) {
+	s := fakest.New(t)
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	s.Now = func() time.Time { return now }
+	c := newClient(t, s)
+	tok := register(t, s, c, "BADGER")
+	s.PutShip("BADGER", fakest.Ship{Symbol: "BADGER-3", Role: "HAULER", Status: "DOCKED", Waypoint: "X1-TEST-A1"})
+	ctx := context.Background()
+
+	limit, p1, p2 := 2, 1, 2
+	r1, err := c.GetMyShipsWithResponse(ctx, &stapi.GetMyShipsParams{Page: &p1, Limit: &limit}, bearer(tok))
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, r1.StatusCode())
+	assert.Len(t, r1.JSON200.Data, 2)
+	assert.Equal(t, 3, r1.JSON200.Meta.Total)
+	assert.Equal(t, 1, r1.JSON200.Meta.Page)
+	assert.Equal(t, 2, r1.JSON200.Meta.Limit)
+	r2, err := c.GetMyShipsWithResponse(ctx, &stapi.GetMyShipsParams{Page: &p2, Limit: &limit}, bearer(tok))
+	require.NoError(t, err)
+	assert.Len(t, r2.JSON200.Data, 1)
+
+	def, err := c.GetMyShipsWithResponse(ctx, &stapi.GetMyShipsParams{}, bearer(tok))
+	require.NoError(t, err)
+	assert.Len(t, def.JSON200.Data, 3)
+	assert.Equal(t, 10, def.JSON200.Meta.Limit)
+
+	bad, err := c.GetMyShipsWithResponse(ctx, &stapi.GetMyShipsParams{}, bearer("nope"))
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusUnauthorized, bad.StatusCode())
+}
+
+func TestFakeShipBySymbol(t *testing.T) {
+	s := fakest.New(t)
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	s.Now = func() time.Time { return now }
+	c := newClient(t, s)
+	tok := register(t, s, c, "BADGER")
+	ctx := context.Background()
+
+	r, err := c.GetMyShipWithResponse(ctx, "BADGER-2", bearer(tok))
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, r.StatusCode())
+	sh := r.JSON200.Data
+	assert.Equal(t, "IN_TRANSIT", string(sh.Nav.Status))
+	assert.Equal(t, "X1-TEST-A1", sh.Nav.Route.Origin.Symbol)
+	assert.Equal(t, "X1-TEST-B2", sh.Nav.Route.Destination.Symbol)
+	assert.True(t, now.Add(-2*time.Minute).Equal(sh.Nav.Route.DepartureTime))
+	assert.True(t, now.Add(3*time.Minute).Equal(sh.Nav.Route.Arrival))
+	assert.Equal(t, 0, sh.Fuel.Capacity)
+
+	cmd, err := c.GetMyShipWithResponse(ctx, "BADGER-1", bearer(tok))
+	require.NoError(t, err)
+	assert.Equal(t, 400, cmd.JSON200.Data.Fuel.Current)
+	assert.Equal(t, 12, cmd.JSON200.Data.Cargo.Units)
+	assert.Equal(t, 40, cmd.JSON200.Data.Cargo.Capacity)
+
+	missing, err := c.GetMyShipWithResponse(ctx, "NOPE-9", bearer(tok))
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusNotFound, missing.StatusCode())
+}
+
+func TestFakeContracts(t *testing.T) {
+	s := fakest.New(t)
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	s.Now = func() time.Time { return now }
+	c := newClient(t, s)
+	tok := register(t, s, c, "BADGER")
+
+	r, err := c.GetContractsWithResponse(context.Background(), &stapi.GetContractsParams{}, bearer(tok))
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, r.StatusCode())
+	require.Len(t, r.JSON200.Data, 1)
+	assert.Equal(t, 1, r.JSON200.Meta.Total)
+	k := r.JSON200.Data[0]
+	assert.Equal(t, "COSMIC", k.FactionSymbol)
+	assert.True(t, k.Accepted)
+	assert.True(t, now.Add(6*24*time.Hour).Equal(k.Terms.Deadline))
+	assert.Equal(t, 10000, k.Terms.Payment.OnAccepted)
+	assert.Equal(t, 50000, k.Terms.Payment.OnFulfilled)
+	require.NotNil(t, k.Terms.Deliver)
+	d := (*k.Terms.Deliver)[0]
+	assert.Equal(t, "IRON_ORE", d.TradeSymbol)
+	assert.Equal(t, 100, d.UnitsRequired)
+	assert.Equal(t, 30, d.UnitsFulfilled)
+
+	s.PutContract("BADGER", fakest.Contract{ID: k.Id, Faction: "COSMIC", Type: "PROCUREMENT", UnitsRequired: 100, UnitsDone: 60, Deadline: now})
+	r, err = c.GetContractsWithResponse(context.Background(), &stapi.GetContractsParams{}, bearer(tok))
+	require.NoError(t, err)
+	require.Len(t, r.JSON200.Data, 1)
+}
+
+func TestFakeStatusLeaderboard(t *testing.T) {
+	s := fakest.New(t)
+	c := newClient(t, s)
+	r, err := c.GetStatusWithResponse(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, r.StatusCode())
+	lb := r.JSON200.Leaderboards.MostCredits
+	require.Len(t, lb, 5)
+	var names []string
+	for _, e := range lb {
+		names = append(names, e.AgentSymbol)
+	}
+	assert.Contains(t, names, "<script>alert(1)</script>")
+	assert.Equal(t, "2026-12-27T00:00:00.000Z", r.JSON200.ServerResets.Next)
+
+	s.SetLeaderboard([]fakest.Entry{{AgentSymbol: "X", Credits: 5}})
+	s.SetNextReset(time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC))
+	r, err = c.GetStatusWithResponse(context.Background())
+	require.NoError(t, err)
+	require.Len(t, r.JSON200.Leaderboards.MostCredits, 1)
+	assert.Equal(t, int64(5), r.JSON200.Leaderboards.MostCredits[0].Credits)
+	assert.Equal(t, "2027-01-02T03:04:05.000Z", r.JSON200.ServerResets.Next)
+}
+
+func TestFakeMutations(t *testing.T) {
+	s := fakest.New(t)
+	c := newClient(t, s)
+	tok := register(t, s, c, "BADGER")
+	ctx := context.Background()
+
+	s.SetCredits("BADGER", 999)
+	me, err := c.GetMyAgentWithResponse(ctx, bearer(tok))
+	require.NoError(t, err)
+	assert.Equal(t, int64(999), me.JSON200.Data.Credits)
+
+	s.PutShip("BADGER", fakest.Ship{Symbol: "BADGER-1", Role: "COMMAND", Status: "IN_ORBIT", Waypoint: "X1-TEST-A1", FuelMax: 7, FuelCurrent: 7})
+	r, err := c.GetMyShipWithResponse(ctx, "BADGER-1", bearer(tok))
+	require.NoError(t, err)
+	assert.Equal(t, "IN_ORBIT", string(r.JSON200.Data.Nav.Status))
+	list, err := c.GetMyShipsWithResponse(ctx, &stapi.GetMyShipsParams{}, bearer(tok))
+	require.NoError(t, err)
+	assert.Len(t, list.JSON200.Data, 2)
+}

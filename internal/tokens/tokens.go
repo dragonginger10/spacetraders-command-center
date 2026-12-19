@@ -105,10 +105,19 @@ func (t *Store) Wipe(ctx context.Context) error {
 	return nil
 }
 
-// Ready reports whether an agent token can be read. It returns false on any error.
-func (t *Store) Ready(ctx context.Context) bool {
+// Ready reports whether an agent token can be read. A missing token, a locked
+// store or a token the key cannot open is (false, nil); only an unexpected
+// database error is returned.
+func (t *Store) Ready(ctx context.Context) (bool, error) {
 	_, err := t.Get(ctx, Agent)
-	return err == nil
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, ErrNotFound), errors.Is(err, ErrLocked), errors.Is(err, vault.ErrDecrypt):
+		return false, nil
+	default:
+		return false, err
+	}
 }
 
 // Undecryptable reports whether a stored token exists that the current key

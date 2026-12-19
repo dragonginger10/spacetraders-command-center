@@ -1,0 +1,4 @@
+{"status":"SpaceTraders is currently online","version":"v2.3.0","resetDate":"2026-12-13","description":"x",
+"stats":{"agents":12,"ships":34,"systems":1,"waypoints":1},
+"leaderboards":{"mostCredits":[{"agentSymbol":"ALPHA","credits":9000},{"agentSymbol":"<b>X</b>","credits":10}],"mostSubmittedCharts":[]},
+"serverResets":{"next":"2026-12-27T00:00:00.000Z","frequency":"fortnightly"}}

@@ -1,10 +1,10 @@
 # SpaceTraders Command Center
 
-A self-hosted dashboard and automation server for [SpaceTraders](https://spacetraders.io), written in Go. It is one binary (`stcc`) with an embedded web interface. Status: early development. This release covers first-run setup and showing your agent's callsign and credits.
+A self-hosted dashboard and automation server for [SpaceTraders](https://spacetraders.io), written in Go. It is one binary (`stcc`) with an embedded web interface. Status: early development. It covers first-run setup and a live dashboard of your agent, fleet and contracts.
 
 ## How it works
 
-On first visit you paste your SpaceTraders account token. The server registers a new agent (or adopts an existing one if you also paste its agent token) and then shows the agent's callsign and credits. Every call to the SpaceTraders API goes through one rate-limited dispatcher (2 requests per second, burst 2, by default).
+On first visit you paste your SpaceTraders account token. The server registers a new agent (or adopts an existing one if you also paste its agent token) and then shows a live dashboard for it. Every call to the SpaceTraders API goes through one rate-limited dispatcher (2 requests per second, burst 2, by default).
 
 ## Token model
 
@@ -21,12 +21,39 @@ On first visit you paste your SpaceTraders account token. The server registers a
 nix develop            # dev shell with Go, sqlc, golangci-lint, just
 just run               # runs with --auth-disabled, data in ./data
 just test              # go test ./...
+just dev               # fake API plus stcc, to try the dashboard without a real token
 just lint              # golangci-lint run ./...
 nix flake check -L     # tests and lint, as CI runs them
 nix build              # ./result/bin/stcc
 ```
 
 `just run` serves on `http://127.0.0.1:8080`. `--auth-disabled` trusts every request, so use it only for local development.
+
+## Pages
+
+- **The Sanctum** (`/`, the overview): your credits (live, with credits per hour and a chart), the fleet as ship cards (status, flight mode, location, fuel and cargo bars, a travel progress bar and countdown while in transit, cooldowns), open contracts, and the galaxy leaderboard from the server status.
+- **Pacts** (`/contracts`): every contract with its terms, deliveries, deadline and payments.
+- **The Chronicle** (`/log`): a log of events such as arrivals and contract changes. New entries appear at the top live, older pages load on request, and it can be searched.
+- **Settings** (`/settings`): replace the stored tokens, set the default callsign and faction for the next registration, and wipe the stored tokens (this stops polling and returns to setup; credit history and the Chronicle are kept).
+
+The pages update live over a server-sent event stream, so you do not need to reload.
+
+## Refresh and API budget
+
+The server polls the SpaceTraders API in the background. All of these calls use Background priority behind the rate-limited dispatcher, so they never starve other requests.
+
+| Data | Interval |
+| --- | --- |
+| Agent (credits) | 30 s |
+| Ships | 60 s |
+| Contracts | 5 min |
+| Server status and leaderboard | 10 min |
+
+Each ship arrival also triggers one extra re-fetch of that ship. In steady state, with up to 20 ships and 20 contracts (one page each), this is about 3 to 4 requests per minute, far below the default limit of 2 requests per second. Credits per hour needs 5 minutes of credit samples before it shows a value.
+
+## Trying it without a token
+
+`just dev` builds and starts a fake SpaceTraders API (`stcc-fake`, on `127.0.0.1:8090`) and runs `stcc` against it with data in `./data-dev`. The fake prints its account token on startup. Open `http://127.0.0.1:8080`, paste that token on the setup page and use any callsign. Stopping `just dev` stops both processes.
 
 ## Configuration
 

@@ -1,0 +1,245 @@
+package web
+
+import (
+	"context"
+	"fmt"
+	"net/url"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
+	"github.com/dragonginger10/spacetraders-command-center/internal/history"
+)
+
+func TestContractsPage(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	now := time.Now()
+	e.state.SetContracts([]fleet.Contract{
+		{ID: "EXPIRED", Faction: "COSMIC", Type: "PROCUREMENT", Accepted: true, Deadline: now.Add(-time.Hour), OnAccepted: 100, OnFulfilled: 900},
+		{ID: "DONE", Faction: "COSMIC", Type: "PROCUREMENT", Accepted: true, Fulfilled: true, Deadline: now.Add(time.Hour), OnFulfilled: 5000},
+		{ID: "LATE", Faction: "COSMIC", Type: "PROCUREMENT", Accepted: true, Deadline: now.Add(48 * time.Hour), OnAccepted: 1000, OnFulfilled: 20000},
+		{ID: "SOON", Faction: "COSMIC", Type: "PROCUREMENT", Deadline: now.Add(24 * time.Hour), AcceptBy: now.Add(time.Hour), OnAccepted: 2000, OnFulfilled: 3000},
+	})
+	w := e.do("GET", "/contracts", nil, nil)
+	require.Equal(t, 200, w.Code, w.Body.String())
+	body := w.Body.String()
+	var pos []int
+	for _, id := range []string{"SOON", "LATE", "DONE", "EXPIRED"} {
+		i := strings.Index(body, fmt.Sprintf(`id="contract-%s"`, id))
+		require.GreaterOrEqual(t, i, 0, id)
+		pos = append(pos, i)
+	}
+	assert.IsIncreasing(t, pos)
+	assert.Contains(t, body, "<title>Pacts")
+	assert.Contains(t, body, `aria-current="page">Pacts`)
+	// SOON: 2,000 + 3,000; LATE: 20,000 (already accepted). Expired is not open.
+	assert.Contains(t, body, `data-open-count="2"`)
+	assert.Contains(t, body, `data-to-earn="25000"`)
+	assert.Contains(t, body, "25,000")
+	assert.NotContains(t, body, "No pacts are sealed.")
+}
+
+func TestContractsEmpty(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	w := e.do("GET", "/contracts", nil, nil)
+	require.Equal(t, 200, w.Code)
+	assert.Contains(t, w.Body.String(), "No pacts are sealed.")
+	assert.Contains(t, w.Body.String(), `data-open-count="0"`)
+}
+
+func TestContractsRedirectsBeforeSetup(t *testing.T) {
+	e := newEnv(t)
+	assert.Equal(t, 303, e.do("GET", "/contracts", nil, nil).Code)
+	assert.Equal(t, 303, e.do("GET", "/log", nil, nil).Code)
+}
+
+func (e *env) record(t *testing.T, kind, ship, msg string) {
+	t.Helper()
+	_, err := e.hist.Record(context.Background(), kind, ship, msg)
+	require.NoError(t, err)
+}
+
+func TestLogEmpty(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	w := e.do("GET", "/log", nil, nil)
+	require.Equal(t, 200, w.Code)
+	body := w.Body.String()
+	assert.Contains(t, body, "The chronicle is empty.")
+	assert.Contains(t, body, `id="chronicle-live"`)
+	assert.NotContains(t, body, "data-filtered")
+	assert.NotContains(t, body, "Older")
+}
+
+func TestLogPage(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	e.record(t, "engine", "", "first thing")
+	e.record(t, "arrival", "BADGER-1", "second thing")
+	e.record(t, "credits", "BADGER-2", "third thing")
+	w := e.do("GET", "/log", nil, nil)
+	require.Equal(t, 200, w.Code)
+	body := w.Body.String()
+	assert.Less(t, strings.Index(body, "third thing"), strings.Index(body, "second thing"))
+	assert.Less(t, strings.Index(body, "second thing"), strings.Index(body, "first thing"))
+	assert.Contains(t, body, `<option value="BADGER-1"`)
+	assert.Contains(t, body, `<option value="BADGER-2"`)
+	for _, k := range []string{"engine", "credits", "arrival", "contract", "error"} {
+		assert.Contains(t, body, `<option value="`+k+`"`)
+	}
+	assert.Contains(t, body, `hx-get="/log/rows"`)
+	assert.Contains(t, body, "input changed delay:300ms")
+	assert.Contains(t, body, "<title>The Chronicle")
+	assert.NotContains(t, body, "data-filtered")
+	assert.NotContains(t, body, "The chronicle is empty.")
+}
+
+func TestLogRowsFilter(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	e.record(t, "arrival", "BADGER-1", "reached the Maw")
+	e.record(t, "arrival", "BADGER-2", "reached the Maw")
+	e.record(t, "credits", "BADGER-1", "reached riches")
+	e.record(t, "arrival", "BADGER-1", "left the Gate")
+	w := e.do("GET", "/log/rows?q=maw&kind=arrival&ship=BADGER-1", nil, nil)
+	require.Equal(t, 200, w.Code)
+	body := w.Body.String()
+	assert.Equal(t, 1, strings.Count(body, `class="chron"`), body)
+	assert.Contains(t, body, "reached the Maw")
+	assert.NotContains(t, body, "<html")
+	assert.Contains(t, body, `id="chronicle-live"`)
+	assert.Contains(t, body, "data-filtered")
+
+	none := e.do("GET", "/log/rows?q=nothing-matches", nil, nil).Body.String()
+	assert.Contains(t, none, "The chronicle is empty.")
+	assert.Contains(t, none, "data-filtered")
+}
+
+func TestLogPaging(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	for i := 1; i <= 55; i++ {
+		e.record(t, "engine", "", fmt.Sprintf("entry-%02d", i))
+	}
+	body := e.do("GET", "/log?kind=engine", nil, nil).Body.String()
+	assert.Equal(t, 50, strings.Count(body, `class="chron"`))
+	assert.Contains(t, body, "entry-55")
+	assert.NotContains(t, body, "entry-05<")
+	m := regexpFind(t, `href="/log\?before=(\d+)&amp;kind=engine"`, body)
+	assert.Equal(t, "6", m, "older link keeps filters and uses the last id")
+
+	page2 := e.do("GET", "/log?kind=engine&before="+m, nil, nil).Body.String()
+	assert.Equal(t, 5, strings.Count(page2, `class="chron"`))
+	assert.Contains(t, page2, "entry-05<")
+	assert.NotContains(t, page2, "entry-06<")
+	assert.NotContains(t, page2, "Older")
+}
+
+func TestLogSearchEscapes(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	const q = `"><script>alert(1)</script>`
+	for _, p := range []string{"/log?q=", "/log/rows?q="} {
+		w := e.do("GET", p+urlQ(q), nil, nil)
+		require.Equal(t, 200, w.Code)
+		assert.NotContains(t, w.Body.String(), "<script>alert(1)")
+	}
+	body := e.do("GET", "/log?q="+urlQ(q), nil, nil).Body.String()
+	assert.Contains(t, body, `value="&#34;&gt;&lt;script&gt;alert(1)&lt;/script&gt;"`)
+}
+
+func urlQ(s string) string { return url.QueryEscape(s) }
+
+func regexpFind(t *testing.T, re, s string) string {
+	t.Helper()
+	m := regexp.MustCompile(re).FindStringSubmatch(s)
+	require.Len(t, m, 2, "no match for %s", re)
+	return m[1]
+}
+
+func TestOverviewExcludesExpiredPacts(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	now := time.Now()
+	e.state.SetContracts([]fleet.Contract{
+		{ID: "LIVE", Accepted: true, Deadline: now.Add(time.Hour)},
+		{ID: "OLD", Accepted: true, Deadline: now.Add(-time.Hour)},
+		{ID: "NEVER", AcceptBy: now.Add(-time.Minute), Deadline: now.Add(time.Hour)},
+	})
+	body := e.overviewBody(t)
+	assert.Contains(t, body, `id="contract-LIVE"`)
+	assert.NotContains(t, body, `id="contract-OLD"`)
+	assert.NotContains(t, body, `id="contract-NEVER"`)
+
+	page := e.do("GET", "/contracts", nil, nil).Body.String()
+	assert.Equal(t, 2, strings.Count(page, `>Expired</span>`))
+}
+
+func TestLogOlderPagesAreFiltered(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	e.record(t, "engine", "", "one")
+	e.record(t, "engine", "", "two")
+	assert.Contains(t, e.do("GET", "/log?before=2", nil, nil).Body.String(), "data-filtered")
+	assert.Contains(t, e.do("GET", "/log/rows?before=2", nil, nil).Body.String(), "data-filtered")
+}
+
+func TestLogInvalidBefore(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	e.record(t, "engine", "", "one")
+	for _, b := range []string{"abc", "-5"} {
+		w := e.do("GET", "/log?before="+b, nil, nil)
+		require.Equal(t, 200, w.Code, b)
+		assert.Contains(t, w.Body.String(), "one", b)
+	}
+}
+
+func TestLogExactPageHasNoOlder(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	for i := 1; i <= 50; i++ {
+		e.record(t, "engine", "", fmt.Sprintf("entry-%02d", i))
+	}
+	body := e.do("GET", "/log", nil, nil).Body.String()
+	assert.Equal(t, 50, strings.Count(body, `class="chron"`))
+	assert.NotContains(t, body, "Older")
+}
+
+func TestLogSearchFailureIsNotEmptyState(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	_, err := e.st.DB.Exec("DROP TABLE events")
+	require.NoError(t, err)
+	for _, p := range []string{"/log", "/log/rows"} {
+		w := e.do("GET", p, nil, nil)
+		assert.Equal(t, 500, w.Code, p)
+		assert.Contains(t, e.logs.String(), "chronicle: search failed")
+		assert.NotContains(t, w.Body.String(), "The chronicle is empty.")
+	}
+}
+
+func TestLogRowsNotReadyRedirect(t *testing.T) {
+	e := newEnv(t)
+	w := e.do("GET", "/log/rows", nil, nil)
+	assert.Equal(t, 303, w.Code)
+	assert.Equal(t, "/setup", w.Header().Get("Location"))
+
+	w = e.do("GET", "/log/rows", nil, map[string]string{"HX-Request": "true"})
+	assert.Equal(t, 200, w.Code)
+	assert.Equal(t, "/setup", w.Header().Get("HX-Redirect"))
+	assert.Empty(t, w.Body.String())
+}
+
+func TestChronicleTimeIsUTC(t *testing.T) {
+	v := chronicleRow(history.Entry{At: time.Date(2026, 12, 18, 13, 4, 5, 0, time.FixedZone("X", 5*3600))})
+	assert.Equal(t, "08:04:05", v.Time)
+	assert.Equal(t, "2026-12-18T08:04:05Z", v.Full)
+}

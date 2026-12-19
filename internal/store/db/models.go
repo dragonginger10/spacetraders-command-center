@@ -22,6 +22,19 @@ type ApiCall struct {
 	Count int64
 }
 
+type CreditSample struct {
+	At      time.Time
+	Credits int64
+}
+
+type Event struct {
+	ID      int64
+	At      time.Time
+	Kind    string
+	Ship    string
+	Message string
+}
+
 type Setting struct {
 	Key   string
 	Value string

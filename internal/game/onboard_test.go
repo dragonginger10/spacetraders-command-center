@@ -283,7 +283,38 @@ func TestWipe(t *testing.T) {
 	_, err := e.o.Onboard(ctx, OnboardInput{AccountToken: e.fake.AccountToken, Callsign: "dragon"})
 	require.NoError(t, err)
 	require.NoError(t, e.o.Wipe(ctx))
-	assert.False(t, e.tok.Ready(ctx))
+	requireReady(t, e.tok, ctx, false)
 	_, err = e.tok.Get(ctx, tokens.Account)
 	assert.ErrorIs(t, err, tokens.ErrNotFound)
+}
+
+func requireReady(t *testing.T, ts *tokens.Store, ctx context.Context, want bool) {
+	t.Helper()
+	got, err := ts.Ready(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+}
+
+func TestOnboardReadyError(t *testing.T) {
+	e := newEnv(t)
+	require.NoError(t, e.st.Close())
+	_, err := e.o.Onboard(context.Background(), OnboardInput{AccountToken: e.fake.AccountToken, Callsign: "dragon"})
+	require.Error(t, err)
+	var fe *FormError
+	assert.False(t, errors.As(err, &fe))
+	assert.NotErrorIs(t, err, ErrAlreadyOnboarded)
+	assert.Zero(t, e.count("/register"))
+}
+
+func TestValidateDefaults(t *testing.T) {
+	cs, f, err := ValidateDefaults(" dragon ", "")
+	require.Nil(t, err)
+	assert.Equal(t, "DRAGON", cs)
+	assert.Equal(t, "COSMIC", f)
+	_, _, err = ValidateDefaults("dragon", "nope")
+	require.NotNil(t, err)
+	assert.Equal(t, "faction", err.Field)
+	_, _, err = ValidateDefaults("ab", "void")
+	require.NotNil(t, err)
+	assert.Equal(t, &FormError{Field: "callsign", Message: "Callsign must be 3 to 14 characters."}, err)
 }

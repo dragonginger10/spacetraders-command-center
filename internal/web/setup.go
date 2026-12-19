@@ -9,8 +9,6 @@ import (
 	"github.com/dragonginger10/spacetraders-command-center/internal/game"
 )
 
-var factions = []string{"COSMIC", "VOID", "GALACTIC", "QUANTUM", "DOMINION"}
-
 type setupData struct {
 	Locked bool
 	// Undecryptable means saved tokens exist that the current key cannot open.
@@ -36,16 +34,22 @@ func (s *server) setupPage(r *http.Request, callsign, faction string) setupData 
 	}
 	return setupData{
 		Locked: s.Tokens.Locked(), Undecryptable: s.Tokens.Undecryptable(ctx), KeyFile: s.Config.KeyFile, Errors: map[string]string{},
-		Callsign: callsign, Faction: faction, Factions: factions,
+		Callsign: callsign, Faction: faction, Factions: game.Factions,
 	}
 }
 
 func (s *server) setupGet(w http.ResponseWriter, r *http.Request) {
-	if s.Tokens.Ready(r.Context()) {
+	ready, err := s.Tokens.Ready(r.Context())
+	if err != nil {
+		s.Logger.Error("setup check failed", "err", err)
+		http.Error(w, "Something went wrong.", http.StatusInternalServerError)
+		return
+	}
+	if ready {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
-	s.render(w, r, "setup", "Bind Your Sigil", s.setupPage(r, "", ""))
+	s.render(w, r, "setup", "Bind Your Sigil", "", s.setupPage(r, "", ""))
 }
 
 func (s *server) setupPost(w http.ResponseWriter, r *http.Request) {
@@ -55,7 +59,7 @@ func (s *server) setupPost(w http.ResponseWriter, r *http.Request) {
 	}
 	data := s.setupPage(r, r.PostFormValue("callsign"), r.PostFormValue("faction"))
 	if data.Locked {
-		s.render(w, r, "setup", "Bind Your Sigil", data)
+		s.render(w, r, "setup", "Bind Your Sigil", "", data)
 		return
 	}
 	ctx, cancel := detached(r)
@@ -75,11 +79,11 @@ func (s *server) setupPost(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 	case errors.As(err, &fe):
 		data.Errors[fe.Field] = fe.Message
-		s.render(w, r, "setup", "Bind Your Sigil", data)
+		s.render(w, r, "setup", "Bind Your Sigil", "", data)
 	default:
 		s.Logger.Error("setup failed", "err", err)
 		data.General = genericError
-		s.render(w, r, "setup", "Bind Your Sigil", data)
+		s.render(w, r, "setup", "Bind Your Sigil", "", data)
 	}
 }
 
