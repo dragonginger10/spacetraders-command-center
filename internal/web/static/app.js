@@ -50,6 +50,10 @@
 //                                        by htmx out-of-band swaps (action answers and
 //                                        the panels refresh); SSE swaps only the Hold's
 //                                        inner "cargo-SYMBOL".
+//   <button data-ready-at="RFC3339" disabled>
+//                                        a control a cooldown gates (also a select). Each
+//                                        tick, once the time has passed, "disabled" and
+//                                        data-ready-at are removed. No request is made.
 //
 // SSE events (GET /events): swap {id, html}, credits {credits, perHour, t},
 // log {html, kind, ship}, remove {id}. remove deletes the element and, for a
@@ -100,6 +104,12 @@
       if (end === null) return;
       const left = Math.max(0, (end - now) / 1000);
       setBar(el, total > 0 ? (total - left) / total * 100 : 100, left);
+    });
+    document.querySelectorAll("[data-ready-at]").forEach((el) => {
+      const at = ms(el.dataset.readyAt);
+      if (at === null || at > now) return;
+      el.disabled = false;
+      el.removeAttribute("data-ready-at");
     });
   }
 

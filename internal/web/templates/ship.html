@@ -60,11 +60,11 @@
   {{if .AtGate}}<form class="act" method="post" action="/ships/{{$sym}}/act/jump" hx-post="/ships/{{$sym}}/act/jump" hx-target="#action-result" hx-swap="outerHTML">
     <label for="jump-{{$sym}}">Jump to</label>
     {{if .GateErr}}<p class="error">{{.GateErr}}</p>{{end}}
-    <select id="jump-{{$sym}}" name="waypoint"{{if or .InTransit .Cooling}} disabled{{end}}>
+    <select id="jump-{{$sym}}" name="waypoint"{{if .InTransit}} disabled{{else if .Cooling}} disabled data-ready-at="{{.CooldownEnd}}"{{end}}>
       {{range .Connections}}<option value="{{.}}">{{.}}</option>
       {{end}}
     </select>
-    <button type="submit"{{if or .InTransit .Cooling (not .Connections)}} disabled{{end}}>Jump</button>
+    <button type="submit"{{if or .InTransit (not .Connections)}} disabled{{else if .Cooling}} disabled data-ready-at="{{.CooldownEnd}}"{{end}}>Jump</button>
   </form>{{end}}
 
   <form class="act" method="post" action="/ships/{{$sym}}/act/warp" hx-post="/ships/{{$sym}}/act/warp" hx-target="#action-result" hx-swap="outerHTML">
@@ -90,16 +90,16 @@
       {{range .Surveys}}<option value="{{.Signature}}">{{.Label}}</option>
       {{end}}
     </select>
-    <button type="submit">Extract</button>
+    <button type="submit"{{if .Cooling}} disabled data-ready-at="{{.CooldownEnd}}"{{end}}>Extract</button>
   </form>
   {{- if .Survey}}
   <form class="act" method="post" action="/ships/{{$sym}}/act/survey" hx-post="/ships/{{$sym}}/act/survey" hx-target="#action-result" hx-swap="outerHTML">
-    <button type="submit">Survey</button>
+    <button type="submit"{{if .Cooling}} disabled data-ready-at="{{.CooldownEnd}}"{{end}}>Survey</button>
   </form>
   {{- end}}
   {{- if .Siphon}}
   <form class="act" method="post" action="/ships/{{$sym}}/act/siphon" hx-post="/ships/{{$sym}}/act/siphon" hx-target="#action-result" hx-swap="outerHTML">
-    <button type="submit">Siphon</button>
+    <button type="submit"{{if .Cooling}} disabled data-ready-at="{{.CooldownEnd}}"{{end}}>Siphon</button>
   </form>
   {{- end}}
   {{- if .Refine}}
@@ -109,7 +109,7 @@
       {{range .Produce}}<option value="{{.}}">{{.}}</option>
       {{end}}
     </select>
-    <button type="submit">Refine</button>
+    <button type="submit"{{if .Cooling}} disabled data-ready-at="{{.CooldownEnd}}"{{end}}>Refine</button>
   </form>
   {{- end}}
 </section>{{end}}
@@ -128,7 +128,7 @@
       {{range .ScanKinds}}<option value="{{.}}">{{.}}</option>
       {{end}}
     </select>
-    <button type="submit">Scan</button>
+    <button type="submit"{{if .Cooling}} disabled data-ready-at="{{.CooldownEnd}}"{{end}}>Scan</button>
   </form>
 </section>{{end}}
 

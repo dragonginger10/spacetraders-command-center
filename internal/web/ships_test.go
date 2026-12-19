@@ -709,3 +709,61 @@ func TestShipCardNavData(t *testing.T) {
 	assert.Contains(t, card, `data-nav-status="DOCKED"`)
 	assert.Contains(t, card, `data-waypoint="X1-TEST-A1"`)
 }
+
+// submit returns the submit button of form f.
+func submit(t *testing.T, f string) string {
+	t.Helper()
+	i := strings.Index(f, `<button type="submit"`)
+	require.GreaterOrEqual(t, i, 0, "no submit button in %s", f)
+	return f[i : i+strings.Index(f[i:], ">")+1]
+}
+
+func TestCooldownDisablesGatedControls(t *testing.T) {
+	e := shipEnv(t, orbiting("X1-TEST-E5")) // at the gate
+	sh := orbiting("X1-TEST-E5")
+	sh.Mounts = []string{"MOUNT_MINING_LASER_I", "MOUNT_SURVEYOR_I", "MOUNT_GAS_SIPHON_I"}
+	sh.Modules = []string{"MODULE_ORE_REFINERY_I"}
+	e.fake.PutShip("BADGER", sh)
+	e.loadFleet(t)
+	gated := []string{"extract", "survey", "siphon", "refine", "scan", "jump"}
+
+	body := e.page(t, "BADGER-1")
+	for _, a := range gated {
+		f := forms(body, "/ships/BADGER-1/act/"+a)
+		require.Len(t, f, 1, a)
+		assert.NotContains(t, submit(t, f[0]), "disabled", a)
+		assert.NotContains(t, f[0], "data-ready-at", a)
+	}
+
+	end := time.Now().Add(70 * time.Second).UTC().Truncate(time.Second)
+	e.state.UpdateShip("BADGER-1", time.Now(), func(sh *fleet.Ship) {
+		sh.Cooldown = &fleet.Cooldown{Total: 70, Remaining: 70, Expires: end}
+	})
+	ready := `disabled data-ready-at="` + end.Format(time.RFC3339) + `"`
+	body = e.page(t, "BADGER-1")
+	for _, a := range gated {
+		f := forms(body, "/ships/BADGER-1/act/"+a)
+		require.Len(t, f, 1, a)
+		assert.Contains(t, submit(t, f[0]), ready, a)
+	}
+	// Controls without a cooldown stay open.
+	assert.NotContains(t, submit(t, forms(body, "/ships/BADGER-1/act/navigate")[0]), "disabled")
+
+	// An expired cooldown gates nothing.
+	e.state.UpdateShip("BADGER-1", time.Now(), func(sh *fleet.Ship) {
+		sh.Cooldown = &fleet.Cooldown{Total: 70, Expires: time.Now().Add(-time.Second)}
+	})
+	body = e.page(t, "BADGER-1")
+	for _, a := range gated {
+		assert.NotContains(t, forms(body, "/ships/BADGER-1/act/"+a)[0], "data-ready-at", a)
+	}
+}
+
+// TestAppJSReenablesReadyControls checks app.js honours the data-ready-at
+// markup contract: its tick enables such controls once the time passes.
+func TestAppJSReenablesReadyControls(t *testing.T) {
+	js, err := staticFS.ReadFile("static/app.js")
+	require.NoError(t, err)
+	assert.True(t, strings.Contains(string(js), `<button data-ready-at="RFC3339" disabled>`), "documented in the markup contract")
+	assert.True(t, strings.Contains(string(js), `querySelectorAll("[data-ready-at]")`), "tick re-enables")
+}

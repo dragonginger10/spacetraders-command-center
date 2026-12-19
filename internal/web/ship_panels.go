@@ -63,8 +63,9 @@ type surveyOption struct{ Signature, Label string }
 
 // deepView is The Deep: extract, survey, siphon, refine.
 type deepView struct {
-	Symbol                 string
-	OOB                    bool
+	Symbol string
+	OOB    bool
+	coolView
 	Surveys                []surveyOption
 	SurveysErr             string
 	Survey, Siphon, Refine bool
@@ -73,8 +74,9 @@ type deepView struct {
 
 // sightView is Sight: chart and scan.
 type sightView struct {
-	Symbol    string
-	OOB       bool
+	Symbol string
+	OOB    bool
+	coolView
 	Chart     bool
 	ScanKinds []string
 }
@@ -148,8 +150,8 @@ func (s *server) panels(ctx context.Context, sh fleet.Ship) shipPanels {
 	p := shipPanels{
 		Helm:  s.helm(ctx, sh, wps, wpErr, here, found),
 		Hold:  holdOf(sh, market, contracts, ships, now),
-		Deep:  s.deep(ctx, sh),
-		Sight: sightView{Symbol: sh.Symbol, Chart: found && !here.Charted, ScanKinds: scanKinds},
+		Deep:  s.deep(ctx, sh, now),
+		Sight: sightView{Symbol: sh.Symbol, coolView: coolingOf(sh, now), Chart: found && !here.Charted, ScanKinds: scanKinds},
 		Wright: wrightView{
 			Symbol: sh.Symbol, Waypoint: sh.Nav.Waypoint, Mounts: sh.Mounts,
 		},
@@ -267,13 +269,14 @@ func hasPrefix[T any](list []T, symbol func(T) string, prefix string) bool {
 }
 
 // deep builds The Deep. Surveys are read from SQLite only.
-func (s *server) deep(ctx context.Context, sh fleet.Ship) deepView {
+func (s *server) deep(ctx context.Context, sh fleet.Ship, now time.Time) deepView {
 	d := deepView{
-		Symbol:  sh.Symbol,
-		Survey:  hasPrefix(sh.Mounts, func(m fleet.Mount) string { return m.Symbol }, "MOUNT_SURVEYOR_"),
-		Siphon:  hasPrefix(sh.Mounts, func(m fleet.Mount) string { return m.Symbol }, "MOUNT_GAS_SIPHON_"),
-		Refine:  hasPrefix(sh.Modules, func(m fleet.Module) string { return m.Symbol }, "MODULE_ORE_REFINERY_"),
-		Produce: refineProduce,
+		Symbol:   sh.Symbol,
+		coolView: coolingOf(sh, now),
+		Survey:   hasPrefix(sh.Mounts, func(m fleet.Mount) string { return m.Symbol }, "MOUNT_SURVEYOR_"),
+		Siphon:   hasPrefix(sh.Mounts, func(m fleet.Mount) string { return m.Symbol }, "MOUNT_GAS_SIPHON_"),
+		Refine:   hasPrefix(sh.Modules, func(m fleet.Module) string { return m.Symbol }, "MODULE_ORE_REFINERY_"),
+		Produce:  refineProduce,
 	}
 	if sh.Nav.Waypoint == "" {
 		return d

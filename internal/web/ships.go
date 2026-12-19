@@ -33,14 +33,30 @@ type helmView struct {
 	Symbol            string
 	OOB               bool // the panel is an htmx out-of-band swap
 	InTransit, Docked bool
-	Cooling           bool
-	FlightMode        string
-	FlightModes       []string
-	Destinations      []destView
-	WaypointsErr      string
-	AtGate            bool
-	Connections       []string
-	GateErr           string
+	coolView
+	FlightMode   string
+	FlightModes  []string
+	Destinations []destView
+	WaypointsErr string
+	AtGate       bool
+	Connections  []string
+	GateErr      string
+}
+
+// coolView says whether a ship is cooling down. Controls the cooldown
+// gates render disabled with data-ready-at="CooldownEnd" (RFC3339), and
+// app.js enables them again once that time has passed.
+type coolView struct {
+	Cooling     bool
+	CooldownEnd string
+}
+
+// coolingOf reads a ship's cooldown at now.
+func coolingOf(sh fleet.Ship, now time.Time) coolView {
+	if sh.Cooldown == nil || !sh.Cooldown.Expires.After(now) {
+		return coolView{}
+	}
+	return coolView{Cooling: true, CooldownEnd: rfc(sh.Cooldown.Expires)}
 }
 
 // resultView is the "action-result" fragment. Class is "", "ok" or "error".
@@ -117,7 +133,7 @@ func (s *server) helm(ctx context.Context, sh fleet.Ship, wps []world.Waypoint, 
 	h := helmView{
 		Symbol: sh.Symbol, FlightMode: sh.Nav.FlightMode, FlightModes: flightModes,
 		InTransit: sh.Nav.Status == "IN_TRANSIT", Docked: sh.Nav.Status == "DOCKED",
-		Cooling: sh.Cooldown != nil && sh.Cooldown.Expires.After(time.Now()),
+		coolView: coolingOf(sh, time.Now()),
 	}
 	if wpErr != nil {
 		h.WaypointsErr = genericError
