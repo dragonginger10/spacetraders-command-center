@@ -261,6 +261,8 @@ button.red:hover:not(:disabled) { background: var(--red); color: var(--bg-dark);
 .ship__name a:hover { color: var(--pink); }
 .ship__control { margin: 0 0 .25rem; }
 .ship__role { color: var(--fg); }
+.ship__state { margin: 0 0 .25rem; color: var(--cyan); }
+.ship__state:empty { display: none; }
 .control form, form.act { margin-top: .75rem; }
 .control form + form, form.act + form.act { border-top: 1px solid var(--bg-hl); padding-top: .75rem; }
 .control button, form.act button { margin-top: .25rem; }

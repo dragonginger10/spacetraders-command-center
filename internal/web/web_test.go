@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/actions"
+	"github.com/dragonginger10/spacetraders-command-center/internal/automation"
 	"github.com/dragonginger10/spacetraders-command-center/internal/bus"
 	"github.com/dragonginger10/spacetraders-command-center/internal/clock"
 	"github.com/dragonginger10/spacetraders-command-center/internal/config"
@@ -29,9 +30,11 @@ import (
 	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
 	"github.com/dragonginger10/spacetraders-command-center/internal/game"
 	"github.com/dragonginger10/spacetraders-command-center/internal/history"
+	"github.com/dragonginger10/spacetraders-command-center/internal/notify"
 	"github.com/dragonginger10/spacetraders-command-center/internal/stapi"
 	"github.com/dragonginger10/spacetraders-command-center/internal/store"
 	"github.com/dragonginger10/spacetraders-command-center/internal/tokens"
+	"github.com/dragonginger10/spacetraders-command-center/internal/tunables"
 	"github.com/dragonginger10/spacetraders-command-center/internal/vault"
 	"github.com/dragonginger10/spacetraders-command-center/internal/world"
 )
@@ -80,6 +83,8 @@ type env struct {
 	client *stapi.ClientWithResponses
 	world  *world.World
 	ctl    *control.Control
+	tune   *tunables.Store
+	auto   *automation.Engine
 	failed sync.Map // path -> status code the proxy injects
 	after  sync.Map // path -> func() the proxy runs after forwarding
 }
@@ -141,19 +146,27 @@ func newEnv(t *testing.T, o ...setupOpts) *env {
 		Client: client, State: e.state, World: e.world, Control: e.ctl, History: e.hist,
 		Clock: clock.Real{}, Logger: logger,
 	})
+	e.tune = tunables.New(st)
+	e.auto = automation.New(automation.Options{
+		Actions: acts, State: e.state, World: e.world, Control: e.ctl, History: e.hist, Tunables: e.tune,
+		Store: st, Bus: e.bus, Notifier: notify.Log{Logger: logger}, Clock: clock.Real{}, Logger: logger,
+	})
+	t.Cleanup(func() { _ = e.auto.Stop(context.Background()) })
 	e.h = New(Deps{
-		Config:    config.Config{AuthHeader: "Remote-User", AuthDisabled: opt.authDisabled, KeyFile: "/data/secret.key"},
-		Onboarder: game.NewOnboarder(client, tok, st, logger),
-		Tokens:    tok,
-		Store:     st,
-		Engine:    e.eng,
-		Logger:    logger,
-		State:     e.state,
-		Bus:       e.bus,
-		History:   e.hist,
-		Actions:   acts,
-		World:     e.world,
-		Control:   e.ctl,
+		Config:     config.Config{AuthHeader: "Remote-User", AuthDisabled: opt.authDisabled, KeyFile: "/data/secret.key"},
+		Onboarder:  game.NewOnboarder(client, tok, st, logger),
+		Tokens:     tok,
+		Store:      st,
+		Engine:     e.eng,
+		Logger:     logger,
+		State:      e.state,
+		Bus:        e.bus,
+		History:    e.hist,
+		Actions:    acts,
+		World:      e.world,
+		Control:    e.ctl,
+		Automation: e.auto,
+		Tunables:   e.tune,
 	})
 	return e
 }
@@ -413,14 +426,27 @@ func TestNoTokenInOutput(t *testing.T) {
 	grab(e.do("POST", "/ships/BADGER-1/act/navigate", url.Values{"waypoint": {"X1-TEST-B2"}}, htmx))
 	grab(e.do("POST", "/ships/BADGER-1/act/orbit", url.Values{}, htmx))
 	grab(e.do("POST", "/ships/BADGER-1/act/dock", url.Values{}, nil))
+	// The Fleet's Will: a valid and an invalid save, and Bind the Unbound
+	// while automation is not running.
+	grab(e.do("POST", "/settings/automation", tuneForm(), nil))
+	badTune := tuneForm()
+	badTune.Set("sell_at", "0")
+	grab(e.do("POST", "/settings/automation", badTune, htmx))
+	grab(e.do("POST", "/fleet/assign", url.Values{}, htmx))
+	grab(e.do("POST", "/fleet/assign", url.Values{}, nil))
 	srv := httptest.NewServer(e.h)
 	t.Cleanup(srv.Close)
 	c := e.openSSE(t, srv)
 	waitSubs(t, e.bus, 1)
 	e.bus.Publish(bus.Event{Type: fleet.EventAgent, Payload: fleet.Agent{Symbol: "BADGER", Credits: 2}})
 	e.bus.Publish(bus.Event{Type: fleet.EventShip, Payload: fleet.Ship{Symbol: "BADGER-1", Name: "Badger"}})
-	for i := 0; i < 3; i++ {
-		bodies = append(bodies, c.next(t).data)
+	e.bus.Publish(bus.Event{Type: automation.EventRunner, Payload: automation.Status{Ship: "BADGER-1", Step: "extract", Detail: "Mining at X1-TEST-A1."}})
+	for {
+		data := c.next(t).data
+		bodies = append(bodies, data)
+		if strings.Contains(data, "Mining at X1-TEST-A1.") {
+			break
+		}
 	}
 	e.failed.Store("/my/agent", 401)
 	grab(e.do("GET", "/", nil, nil))

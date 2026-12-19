@@ -112,7 +112,7 @@ func (s *server) renderShip(w http.ResponseWriter, r *http.Request, symbol strin
 	ctx := r.Context()
 	set := s.setting(ctx, symbol)
 	d := shipPageData{
-		Card:       shipCard(sh, set, time.Now()),
+		Card:       shipCard(sh, set, s.runnerState(ctx, symbol), time.Now()),
 		Control:    shipControl(set),
 		shipPanels: s.panels(dispatch.WithPriority(ctx, dispatch.Manual), sh),
 		Result:     res,

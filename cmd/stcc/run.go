@@ -124,8 +124,6 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 	ref := refresher.New(refresher.Options{
 		Client: client, State: state, History: hist, Clock: clock.Real{}, Logger: log,
 	})
-	// tune and auto are for web.Deps (Task 10: the tunables page and the
-	// Bind the Unbound button).
 	tune := tunables.New(st)
 	auto := automation.New(automation.Options{
 		Actions: acts, State: state, World: wld, Control: ctl, History: hist, Tunables: tune,
@@ -150,6 +148,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 		Tokens: tok, Store: st, Engine: eng, Logger: log,
 		State: state, Bus: events, History: hist,
 		Actions: acts, World: wld, Control: ctl,
+		Automation: auto, Tunables: tune,
 	})
 
 	ln, err := net.Listen("tcp", cfg.Listen)

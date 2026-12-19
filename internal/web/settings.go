@@ -17,6 +17,12 @@ type settingsData struct {
 	Errors                          map[string]string
 	Done                            map[string]string
 	General                         string
+	// Will is the Fleet's Will form; nil means load it from the store.
+	Will *willView
+	// WillMissing replaces the form when there are no tunables to edit.
+	WillMissing string
+	// Bind is the Bind the Unbound result.
+	Bind resultView
 }
 
 func newSettingsData() settingsData {
@@ -37,6 +43,12 @@ func (s *server) renderSettings(w http.ResponseWriter, r *http.Request, d settin
 	}
 	if d.DefaultFaction == "" {
 		d.DefaultFaction = game.Factions[0]
+	}
+	switch {
+	case s.Tunables == nil:
+		d.Will, d.WillMissing = nil, msgWillMissing
+	case d.Will == nil:
+		d.Will = s.loadWill(ctx)
 	}
 	s.render(w, r, "settings", "Settings", "settings", d)
 }
