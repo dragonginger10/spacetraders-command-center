@@ -295,6 +295,14 @@ var shipRoutes = map[string]shipHandler{
 	"POST scan/systems":   (*Server).scanSystems,
 	"POST scan/waypoints": (*Server).scanWaypoints,
 	"POST scan/ships":     (*Server).scanShips,
+
+	"POST negotiate/contract": (*Server).negotiate,
+	"GET repair":              (*Server).repairQuote,
+	"POST repair":             (*Server).repair,
+	"GET scrap":               (*Server).scrapQuote,
+	"POST scrap":              (*Server).scrap,
+	"POST mounts/install":     (*Server).installMount,
+	"POST mounts/remove":      (*Server).removeMount,
 }
 
 // shipAction serves POST and PATCH /my/ships/{s}/{action}.
@@ -384,6 +392,12 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && r.URL.Path == "/my/contracts":
 		s.myList(w, r, auth, func(a string) ([]any, bool) { return toAny(s.contracts[a]), true })
 	case (r.Method == http.MethodPost || r.Method == http.MethodPatch) && strings.HasPrefix(r.URL.Path, "/my/ships/"):
+		s.shipAction(w, r, auth)
+	case r.Method == http.MethodPost && r.URL.Path == "/my/ships":
+		s.agentAction(w, r, auth, (*Server).purchaseShip)
+	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/my/contracts/"):
+		s.agentAction(w, r, auth, (*Server).contractAction)
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/my/ships/") && (strings.HasSuffix(r.URL.Path, "/repair") || strings.HasSuffix(r.URL.Path, "/scrap")):
 		s.shipAction(w, r, auth)
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/my/ships/"):
 		s.myShip(w, auth, strings.TrimPrefix(r.URL.Path, "/my/ships/"))

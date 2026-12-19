@@ -47,12 +47,14 @@ type Item struct {
 
 // Contract is a fake contract. It marshals to the spec's Contract JSON shape.
 type Contract struct {
-	ID            string
-	Faction       string
-	Type          string
-	Accepted      bool
-	Fulfilled     bool
-	Deadline      time.Time
+	ID        string
+	Faction   string
+	Type      string
+	Accepted  bool
+	Fulfilled bool
+	Deadline  time.Time
+	// AcceptBy is the deadline to accept; zero means the Deadline.
+	AcceptBy      time.Time
 	TradeSymbol   string
 	Destination   string
 	UnitsRequired int
@@ -226,6 +228,10 @@ func (s Ship) MarshalJSON() ([]byte, error) {
 
 // MarshalJSON renders the spec's Contract shape.
 func (c Contract) MarshalJSON() ([]byte, error) {
+	accept := c.AcceptBy
+	if accept.IsZero() {
+		accept = c.Deadline
+	}
 	return json.Marshal(map[string]any{
 		"id": c.ID, "factionSymbol": c.Faction, "type": c.Type,
 		"terms": map[string]any{
@@ -237,7 +243,7 @@ func (c Contract) MarshalJSON() ([]byte, error) {
 			}},
 		},
 		"accepted": c.Accepted, "fulfilled": c.Fulfilled,
-		"expiration": ts(c.Deadline),
+		"expiration": ts(c.Deadline), "deadlineToAccept": ts(accept),
 	})
 }
 

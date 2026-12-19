@@ -402,7 +402,7 @@ func Test502PausesQueue(t *testing.T) {
 	assert.Equal(t, []string{"POST /my/ships"}, e.calls())
 	e.clk.Advance(time.Millisecond)
 
-	assert.Equal(t, 404, waitResult(t, post).code, "the retried POST reaches the server")
+	assert.Equal(t, 401, waitResult(t, post).code, "the retried POST reaches the server (the fake refuses the account token)")
 	assert.Equal(t, 200, waitResult(t, get).code)
 	// Both are granted at once (burst 2), so their arrival order may vary.
 	calls := e.calls()
