@@ -1,0 +1,11 @@
+{{define "content"}}{{with .Data}}
+<section class="grid">
+  <div class="panel"><h2>Callsign</h2><p class="big cyan">{{.Callsign}}</p></div>
+  <div class="panel"><h2>Faction</h2><p class="big purple">{{.Faction}}</p></div>
+  <div class="panel"><h2>Headquarters</h2><p class="big">{{.Headquarters}}</p></div>
+  <div class="panel"><h2>Credits</h2>
+    {{if .Live}}<p class="big green">{{commas .Credits}}</p>{{else}}<p class="muted">Live data unavailable.</p>{{end}}
+  </div>
+  <div class="panel"><h2>API calls this reset</h2><p class="big">{{commas .APICalls}}</p></div>
+</section>
+{{end}}{{end}}

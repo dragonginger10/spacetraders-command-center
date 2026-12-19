@@ -1,0 +1,57 @@
+/* Eldritch palette. htmx 2.0.11 is vendored in htmx.min.js (from the htmx.org npm package). */
+:root {
+  --bg: #212337;
+  --bg-dark: #171928;
+  --bg-hl: #292e42;
+  --fg: #ebfafa;
+  --muted: #7081d0;
+  --green: #37f499;
+  --cyan: #04d1f9;
+  --purple: #a48cf2;
+  --pink: #f265b5;
+  --red: #f16c75;
+  --yellow: #f1fc79;
+  --orange: #f7c67f;
+  --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; min-height: 100vh; background: var(--bg); color: var(--fg);
+  font-family: var(--mono); display: grid; grid-template-rows: auto 1fr;
+}
+a { color: var(--cyan); text-decoration: none; }
+a:hover { color: var(--pink); }
+.top {
+  display: grid; grid-template-columns: auto 1fr auto; gap: 1.5rem; align-items: center;
+  padding: .75rem 1.5rem; background: var(--bg-dark); border-bottom: 1px solid var(--bg-hl);
+}
+.brand { color: var(--purple); font-weight: bold; }
+nav { display: flex; gap: 1rem; }
+.user { color: var(--muted); }
+main { padding: 1.5rem; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 1rem; }
+.panel { background: var(--bg-hl); border: 1px solid var(--bg-dark); border-radius: 6px; padding: 1rem 1.25rem; }
+.panel.narrow { max-width: 34rem; margin: 2rem auto; }
+h1, h2 { margin: 0 0 .75rem; color: var(--purple); }
+h2 { font-size: .9rem; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+.big { font-size: 1.5rem; margin: 0; }
+.muted { color: var(--muted); }
+.cyan { color: var(--cyan); } .green { color: var(--green); } .purple { color: var(--purple); }
+form { display: grid; gap: .5rem; margin-top: 1rem; }
+label { color: var(--fg); margin-top: .5rem; }
+input, select {
+  background: var(--bg-dark); color: var(--fg); border: 1px solid var(--muted);
+  border-radius: 4px; padding: .5rem; font: inherit;
+}
+input:focus, select:focus { outline: 2px solid var(--cyan); }
+button {
+  margin-top: 1rem; background: var(--purple); color: var(--bg-dark); border: 0; border-radius: 4px;
+  padding: .6rem 1rem; font: inherit; font-weight: bold; cursor: pointer;
+}
+button:hover:not(:disabled) { background: var(--pink); }
+button:disabled, input:disabled, select:disabled { opacity: .5; cursor: not-allowed; }
+button.red { background: var(--red); }
+.error { color: var(--red); margin: 0; }
+.ok { color: var(--green); margin: 0; }
+.banner { background: var(--bg-dark); border-left: 4px solid var(--orange); color: var(--orange); padding: .75rem 1rem; margin: 0 0 1rem; }
+.danger { border-top: 1px solid var(--bg-dark); margin-top: 2rem; padding-top: 1rem; }

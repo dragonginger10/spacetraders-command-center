@@ -1,0 +1,5 @@
+package: stapi
+output: stapi.gen.go
+generate:
+  models: true
+  client: true

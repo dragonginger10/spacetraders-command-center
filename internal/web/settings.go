@@ -1,0 +1,104 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"net/http"
+
+	"github.com/dragonginger10/spacetraders-command-center/internal/game"
+)
+
+type settingsData struct {
+	Callsign string
+	Errors   map[string]string
+	Done     map[string]string
+	General  string
+}
+
+func newSettingsData() settingsData {
+	return settingsData{Errors: map[string]string{}, Done: map[string]string{}}
+}
+
+func (s *server) renderSettings(w http.ResponseWriter, r *http.Request, d settingsData) {
+	if row, err := s.Store.Q.GetAgent(r.Context()); err == nil {
+		d.Callsign = row.Symbol
+	}
+	s.render(w, r, "settings", "Settings", d)
+}
+
+func (s *server) settingsGet(w http.ResponseWriter, r *http.Request) {
+	if !s.ready(w, r) {
+		return
+	}
+	s.renderSettings(w, r, newSettingsData())
+}
+
+// settingsTokens replaces the account and/or agent token. Empty fields are skipped.
+func (s *server) settingsTokens(w http.ResponseWriter, r *http.Request) {
+	if !s.ready(w, r) {
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Bad form.", http.StatusBadRequest)
+		return
+	}
+	ctx, cancel := detached(r)
+	defer cancel()
+	d := newSettingsData()
+	account, agent := r.PostFormValue("account_token"), r.PostFormValue("agent_token")
+	if account == "" && agent == "" {
+		d.General = "Paste a token to replace."
+	}
+	if account != "" {
+		s.apply(ctx, &d, "account_token", "Account token replaced.", func(ctx context.Context) error {
+			return s.Onboarder.ReplaceAccountToken(ctx, account)
+		})
+	}
+	if agent != "" {
+		s.apply(ctx, &d, "agent_token", "Agent token replaced.", func(ctx context.Context) error {
+			_, err := s.Onboarder.ReplaceAgentToken(ctx, agent)
+			return err
+		})
+	}
+	s.renderSettings(w, r, d)
+}
+
+func (s *server) apply(ctx context.Context, d *settingsData, field, okMsg string, fn func(context.Context) error) {
+	err := fn(ctx)
+	var fe *game.FormError
+	switch {
+	case err == nil:
+		d.Done[field] = okMsg
+	case errors.As(err, &fe):
+		d.Errors[fe.Field] = fe.Message
+	default:
+		s.Logger.Error("replace token failed", "field", field, "err", err)
+		d.Errors[field] = genericError
+	}
+}
+
+// settingsWipe stops the engine, deletes the tokens and agent row, and returns
+// to setup. It needs the confirm box ticked.
+func (s *server) settingsWipe(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Bad form.", http.StatusBadRequest)
+		return
+	}
+	if r.PostFormValue("confirm") != "yes" {
+		d := newSettingsData()
+		d.Errors["confirm"] = "Tick the box to confirm."
+		s.renderSettings(w, r, d)
+		return
+	}
+	ctx := context.WithoutCancel(r.Context())
+	// Stop first so nothing runs against tokens that are about to vanish.
+	if err := s.Engine.Stop(ctx); err != nil {
+		s.Logger.Error("engine stop failed", "err", err)
+	}
+	if err := s.Onboarder.Wipe(ctx); err != nil {
+		s.Logger.Error("wipe failed", "err", err)
+		http.Error(w, "Could not wipe the stored tokens.", http.StatusInternalServerError)
+		return
+	}
+	http.Redirect(w, r, "/setup", http.StatusSeeOther)
+}
