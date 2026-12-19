@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -41,27 +42,165 @@ type Server struct {
 	nextN    int
 	agents   map[string]string // agent token -> symbol
 	seq      int
+
+	credits   map[string]int64 // agent symbol -> credits
+	ships     map[string][]Ship
+	contracts map[string][]Contract
+	seeded    map[string]bool
+	leaderbrd []Entry
+	nextReset time.Time
 }
 
 // New starts a fake server that is closed when the test ends.
 func New(t testing.TB) *Server {
 	t.Helper()
+	s := NewServer()
+	t.Cleanup(s.Close)
+	return s
+}
+
+// NewServer starts a fake server. The caller must Close it.
+func NewServer() *Server {
+	s := NewUnstarted()
+	s.ts = httptest.NewServer(s.Handler())
+	return s
+}
+
+// NewUnstarted builds a fake without a listener; serve Handler yourself.
+func NewUnstarted() *Server {
 	s := &Server{
 		AccountToken:       "fake-account-token",
 		ExistingAgentToken: "fake-existing-agent-token",
 		TakenSymbols:       map[string]bool{},
 		Now:                time.Now,
 		agents:             map[string]string{},
+		credits:            map[string]int64{},
+		ships:              map[string][]Ship{},
+		contracts:          map[string][]Contract{},
+		seeded:             map[string]bool{},
+		leaderbrd:          fixtureLeaderboard(),
+		nextReset:          time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC),
 	}
 	s.agents[s.ExistingAgentToken] = "EXISTING"
 	s.TakenSymbols["EXISTING"] = true
-	s.ts = httptest.NewServer(http.HandlerFunc(s.handle))
-	t.Cleanup(s.ts.Close)
 	return s
+}
+
+// Handler is the fake's HTTP handler.
+func (s *Server) Handler() http.Handler { return http.HandlerFunc(s.handle) }
+
+// Close stops the listener started by NewServer.
+func (s *Server) Close() {
+	if s.ts != nil {
+		s.ts.Close()
+	}
 }
 
 // URL is the base URL of the fake.
 func (s *Server) URL() string { return s.ts.URL }
+
+// Agents returns the symbols of all known agents.
+func (s *Server) Agents() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []string
+	for _, sym := range s.agents {
+		out = append(out, sym)
+	}
+	return out
+}
+
+// Credits returns an agent's credits.
+func (s *Server) Credits(symbol string) int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.creditsLocked(symbol)
+}
+
+// SetCredits sets an agent's credits.
+func (s *Server) SetCredits(symbol string, credits int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.credits[symbol] = credits
+}
+
+// Ships returns a copy of an agent's ships.
+func (s *Server) Ships(agent string) []Ship {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.seedLocked(agent)
+	return append([]Ship(nil), s.ships[agent]...)
+}
+
+// Contracts returns a copy of an agent's contracts.
+func (s *Server) Contracts(agent string) []Contract {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.seedLocked(agent)
+	return append([]Contract(nil), s.contracts[agent]...)
+}
+
+// PutShip adds a ship, or replaces the one with the same symbol.
+func (s *Server) PutShip(agent string, ship Ship) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.seedLocked(agent)
+	list := s.ships[agent]
+	for i := range list {
+		if list[i].Symbol == ship.Symbol {
+			list[i] = ship
+			return
+		}
+	}
+	s.ships[agent] = append(list, ship)
+}
+
+// PutContract adds a contract, or replaces the one with the same ID.
+func (s *Server) PutContract(agent string, c Contract) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.seedLocked(agent)
+	list := s.contracts[agent]
+	for i := range list {
+		if list[i].ID == c.ID {
+			list[i] = c
+			return
+		}
+	}
+	s.contracts[agent] = append(list, c)
+}
+
+// SetLeaderboard replaces the most-credits leaderboard.
+func (s *Server) SetLeaderboard(e []Entry) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.leaderbrd = append([]Entry(nil), e...)
+}
+
+// SetNextReset sets the reported next server reset.
+func (s *Server) SetNextReset(t time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.nextReset = t
+}
+
+func (s *Server) creditsLocked(symbol string) int64 {
+	if c, ok := s.credits[symbol]; ok {
+		return c
+	}
+	return 175000
+}
+
+// seedLocked gives an agent the fixture ships and contract, once.
+func (s *Server) seedLocked(agent string) {
+	if s.seeded[agent] {
+		return
+	}
+	s.seeded[agent] = true
+	now := s.Now()
+	s.ships[agent] = fixtureShips(agent, now)
+	s.contracts[agent] = fixtureContracts(agent, now)
+}
 
 // Calls returns a copy of the requests received so far.
 func (s *Server) Calls() []Call {
@@ -111,12 +250,25 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		s.register(w, r, auth)
 	case r.Method == http.MethodGet && r.URL.Path == "/my/agent":
 		s.myAgent(w, auth)
+	case r.Method == http.MethodGet && r.URL.Path == "/my/ships":
+		s.myList(w, r, auth, func(a string) ([]any, bool) { return toAny(s.ships[a]), true })
+	case r.Method == http.MethodGet && r.URL.Path == "/my/contracts":
+		s.myList(w, r, auth, func(a string) ([]any, bool) { return toAny(s.contracts[a]), true })
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/my/ships/"):
+		s.myShip(w, auth, strings.TrimPrefix(r.URL.Path, "/my/ships/"))
 	default:
 		writeError(w, http.StatusNotFound, http.StatusNotFound, "Not found.")
 	}
 }
 
 func (s *Server) status(w http.ResponseWriter) {
+	s.mu.Lock()
+	lb := make([]any, 0, len(s.leaderbrd))
+	for _, e := range s.leaderbrd {
+		lb = append(lb, map[string]any{"agentSymbol": e.AgentSymbol, "credits": e.Credits})
+	}
+	next := ts(s.nextReset)
+	s.mu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":      "SpaceTraders is currently online and available to play",
 		"version":     "v2.3.0",
@@ -124,9 +276,9 @@ func (s *Server) status(w http.ResponseWriter) {
 		"description": "fake",
 		"stats":       map[string]any{"agents": 1, "ships": 1, "systems": 1, "waypoints": 1},
 		"leaderboards": map[string]any{
-			"mostCredits": []any{}, "mostSubmittedCharts": []any{},
+			"mostCredits": lb, "mostSubmittedCharts": []any{},
 		},
-		"serverResets": map[string]any{"next": "2026-12-27T00:00:00.000Z", "frequency": "fortnightly"},
+		"serverResets": map[string]any{"next": next, "frequency": "fortnightly"},
 	})
 }
 
@@ -153,37 +305,108 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request, auth string) {
 	s.seq++
 	tok := fmt.Sprintf("fake-agent-token-%d", s.seq)
 	s.agents[tok] = body.Symbol
+	s.seedLocked(body.Symbol)
+	credits := s.creditsLocked(body.Symbol)
+	count := len(s.ships[body.Symbol])
 	s.mu.Unlock()
 
 	writeJSON(w, http.StatusCreated, map[string]any{"data": map[string]any{
 		"token":    tok,
-		"agent":    agent(body.Symbol, body.Faction),
+		"agent":    agent(body.Symbol, body.Faction, credits, count),
 		"ships":    []any{},
 		"contract": map[string]any{},
 		"faction":  map[string]any{"symbol": body.Faction},
 	}})
 }
 
-func (s *Server) myAgent(w http.ResponseWriter, auth string) {
+// authAgent resolves the bearer token to an agent symbol, or replies 401.
+func (s *Server) authAgent(w http.ResponseWriter, auth string) (string, bool) {
 	tok, ok := strings.CutPrefix(auth, "Bearer ")
 	s.mu.Lock()
 	sym, known := s.agents[tok]
 	s.mu.Unlock()
 	if !ok || !known {
 		writeError(w, http.StatusUnauthorized, 401, "Token is missing or invalid.")
-		return
+		return "", false
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"data": agent(sym, "COSMIC")})
+	return sym, true
 }
 
-func agent(symbol, faction string) map[string]any {
+func (s *Server) myAgent(w http.ResponseWriter, auth string) {
+	sym, ok := s.authAgent(w, auth)
+	if !ok {
+		return
+	}
+	s.mu.Lock()
+	s.seedLocked(sym)
+	credits, count := s.creditsLocked(sym), len(s.ships[sym])
+	s.mu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]any{"data": agent(sym, "COSMIC", credits, count)})
+}
+
+func toAny[T any](in []T) []any {
+	out := make([]any, len(in))
+	for i, v := range in {
+		out[i] = v
+	}
+	return out
+}
+
+// myList serves a paged list: limit defaults to 10 and is capped at 20.
+func (s *Server) myList(w http.ResponseWriter, r *http.Request, auth string, get func(agent string) ([]any, bool)) {
+	sym, ok := s.authAgent(w, auth)
+	if !ok {
+		return
+	}
+	limit, page := 10, 1
+	if v, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && v > 0 {
+		limit = min(v, 20)
+	}
+	if v, err := strconv.Atoi(r.URL.Query().Get("page")); err == nil && v > 0 {
+		page = v
+	}
+	s.mu.Lock()
+	s.seedLocked(sym)
+	all, _ := get(sym)
+	s.mu.Unlock()
+	start := min((page-1)*limit, len(all))
+	end := min(start+limit, len(all))
+	writeJSON(w, http.StatusOK, map[string]any{
+		"data": all[start:end],
+		"meta": map[string]any{"total": len(all), "page": page, "limit": limit},
+	})
+}
+
+func (s *Server) myShip(w http.ResponseWriter, auth, symbol string) {
+	sym, ok := s.authAgent(w, auth)
+	if !ok {
+		return
+	}
+	s.mu.Lock()
+	s.seedLocked(sym)
+	var found *Ship
+	for _, sh := range s.ships[sym] {
+		if sh.Symbol == symbol {
+			found = &sh
+			break
+		}
+	}
+	s.mu.Unlock()
+	if found == nil {
+		writeError(w, http.StatusNotFound, 3000, "Ship not found.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": found})
+}
+
+func agent(symbol, faction string, credits int64, ships int) map[string]any {
 	return map[string]any{
 		"accountId":       "fake-account-id",
 		"symbol":          symbol,
 		"headquarters":    "X1-TEST-A1",
-		"credits":         175000,
+		"credits":         credits,
 		"startingFaction": faction,
-		"shipCount":       2,
+		"shipCount":       ships,
 	}
 }
 
