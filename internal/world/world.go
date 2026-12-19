@@ -15,7 +15,6 @@ import (
 	"net/http"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/clock"
@@ -119,8 +118,9 @@ type Options struct {
 // World reads and writes the cached game world.
 type World struct {
 	o Options
-	// mu serialises check-then-fetch so concurrent callers share one fetch.
-	mu sync.Mutex
+	// locks serialises check-then-fetch per key so concurrent callers of one
+	// key share one fetch while different keys fetch side by side.
+	locks keyLocks
 }
 
 // New returns a World.
@@ -229,8 +229,7 @@ func (w *World) upsertWaypoint(ctx context.Context, q *db.Queries, wp Waypoint) 
 // Waypoints returns every waypoint of a system sorted by symbol, fetching
 // all pages the first time and serving SQLite afterwards.
 func (w *World) Waypoints(ctx context.Context, system string) ([]Waypoint, error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
+	defer w.locks.lock("system:" + system)()
 	if _, err := w.q().GetSystemFetch(ctx, system); errors.Is(err, sql.ErrNoRows) {
 		if err := w.fetchWaypoints(ctx, system); err != nil {
 			return nil, err
@@ -321,8 +320,7 @@ func toGood(r db.MarketGood) Good {
 // again when one of our ships is there and the copy is over PriceTTL old.
 // Prices are stored only when the response carries them.
 func (w *World) Market(ctx context.Context, waypoint string) (Market, error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
+	defer w.locks.lock("market:" + waypoint)()
 	var fetched sql.NullTime
 	switch at, err := w.q().GetMarketFetch(ctx, waypoint); {
 	case errors.Is(err, sql.ErrNoRows):
@@ -396,7 +394,7 @@ func (w *World) fetchMarket(ctx context.Context, waypoint string) error {
 // fetches. ok is false when it was never fetched. Live page updates use it,
 // so they cost no API calls.
 //
-// It does not take mu, which is held across network fetches: every open
+// It does not take the market lock, which is held across a network fetch: every open
 // page's live updates read here, and must not wait for a page load's
 // fetch. It only reads SQLite, and the read runs in one transaction while
 // fetchMarket writes in one, so it never sees half a market.
@@ -444,8 +442,7 @@ func loadMarket(ctx context.Context, q *db.Queries, waypoint string) (Market, er
 // Shipyard returns a waypoint's shipyard, with the same fetch rules as
 // Market.
 func (w *World) Shipyard(ctx context.Context, waypoint string) (Shipyard, error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
+	defer w.locks.lock("shipyard:" + waypoint)()
 	var fetched sql.NullTime
 	switch at, err := w.q().GetShipyardFetch(ctx, waypoint); {
 	case errors.Is(err, sql.ErrNoRows):
@@ -469,11 +466,38 @@ func (w *World) Shipyard(ctx context.Context, waypoint string) (Shipyard, error)
 			return Shipyard{}, err
 		}
 	}
-	at, err := w.q().GetShipyardFetch(ctx, waypoint)
+	return loadShipyard(ctx, w.q(), waypoint)
+}
+
+// CachedShipyard returns the stored copy of a waypoint's shipyard and never
+// fetches. ok is false when it was never fetched. Like CachedMarket it takes
+// no fetch lock and reads in one transaction, so it never sees half a copy.
+func (w *World) CachedShipyard(ctx context.Context, waypoint string) (Shipyard, bool, error) {
+	var y Shipyard
+	ok := false
+	err := w.tx(ctx, func(q *db.Queries) error {
+		if _, err := q.GetShipyardFetch(ctx, waypoint); errors.Is(err, sql.ErrNoRows) {
+			return nil
+		} else if err != nil {
+			return fmt.Errorf("shipyard fetch: %w", err)
+		}
+		var err error
+		y, err = loadShipyard(ctx, q, waypoint)
+		ok = err == nil
+		return err
+	})
+	if err != nil {
+		return Shipyard{}, false, err
+	}
+	return y, ok, nil
+}
+
+func loadShipyard(ctx context.Context, q *db.Queries, waypoint string) (Shipyard, error) {
+	at, err := q.GetShipyardFetch(ctx, waypoint)
 	if err != nil {
 		return Shipyard{}, fmt.Errorf("shipyard fetch: %w", err)
 	}
-	rows, err := w.q().ShipyardShips(ctx, waypoint)
+	rows, err := q.ShipyardShips(ctx, waypoint)
 	if err != nil {
 		return Shipyard{}, fmt.Errorf("shipyard ships: %w", err)
 	}
@@ -529,8 +553,7 @@ func (w *World) fetchShipyard(ctx context.Context, waypoint string) error {
 
 // JumpGate returns the waypoints a gate connects to, fetched once.
 func (w *World) JumpGate(ctx context.Context, waypoint string) ([]string, error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
+	defer w.locks.lock("gate:" + waypoint)()
 	raw, err := w.q().GetJumpGate(ctx, waypoint)
 	if err == nil {
 		return splitList(raw), nil
@@ -649,5 +672,34 @@ func (w *World) Transactions(ctx context.Context, limit int) ([]fleet.Transactio
 			PricePerUnit: r.PricePerUnit, Total: r.Total, At: r.At.UTC(),
 		}
 	}
+	return out, nil
+}
+
+// Markets returns the market of every MARKETPLACE waypoint of a system,
+// sorted by waypoint. A market never fetched is fetched once; a cached one is
+// served as it is, even with a ship present, so listing costs no price
+// refetch.
+func (w *World) Markets(ctx context.Context, system string) ([]Market, error) {
+	wps, err := w.Waypoints(ctx, system)
+	if err != nil {
+		return nil, err
+	}
+	var out []Market
+	for _, wp := range wps {
+		if !wp.Has("MARKETPLACE") {
+			continue
+		}
+		m, ok, err := w.CachedMarket(ctx, wp.Symbol)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			if m, err = w.Market(ctx, wp.Symbol); err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, m)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Waypoint < out[j].Waypoint })
 	return out, nil
 }
