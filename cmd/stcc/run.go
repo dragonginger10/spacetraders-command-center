@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/actions"
+	"github.com/dragonginger10/spacetraders-command-center/internal/automation"
 	"github.com/dragonginger10/spacetraders-command-center/internal/bus"
 	"github.com/dragonginger10/spacetraders-command-center/internal/clock"
 	"github.com/dragonginger10/spacetraders-command-center/internal/config"
@@ -22,10 +23,12 @@ import (
 	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
 	"github.com/dragonginger10/spacetraders-command-center/internal/game"
 	"github.com/dragonginger10/spacetraders-command-center/internal/history"
+	"github.com/dragonginger10/spacetraders-command-center/internal/notify"
 	"github.com/dragonginger10/spacetraders-command-center/internal/refresher"
 	"github.com/dragonginger10/spacetraders-command-center/internal/stapi"
 	"github.com/dragonginger10/spacetraders-command-center/internal/store"
 	"github.com/dragonginger10/spacetraders-command-center/internal/tokens"
+	"github.com/dragonginger10/spacetraders-command-center/internal/tunables"
 	"github.com/dragonginger10/spacetraders-command-center/internal/vault"
 	"github.com/dragonginger10/spacetraders-command-center/internal/web"
 	"github.com/dragonginger10/spacetraders-command-center/internal/world"
@@ -118,9 +121,17 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 	acts := actions.New(actions.Options{
 		Client: client, State: state, World: wld, Control: ctl, History: hist, Clock: clock.Real{}, Logger: log,
 	})
-	var eng engine.Engine = refresher.New(refresher.Options{
+	ref := refresher.New(refresher.Options{
 		Client: client, State: state, History: hist, Clock: clock.Real{}, Logger: log,
 	})
+	// tune and auto are for web.Deps (Task 10: the tunables page and the
+	// Bind the Unbound button).
+	tune := tunables.New(st)
+	auto := automation.New(automation.Options{
+		Actions: acts, State: state, World: wld, Control: ctl, History: hist, Tunables: tune,
+		Store: st, Bus: events, Notifier: notify.Log{Logger: log}, Clock: clock.Real{}, Logger: log,
+	})
+	eng := engine.Group(ref, auto)
 	// Stop on every return path, including when onboarding started the engine after boot.
 	defer func() { stopEngine(ctx, eng, log) }()
 	ready, err := tok.Ready(ctx)

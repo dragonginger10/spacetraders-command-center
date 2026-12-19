@@ -86,6 +86,7 @@ type renv struct {
 	client *stapi.ClientWithResponses
 
 	failPOST atomic.Int32 // POSTs the transport fails before reaching the fake
+	inflight atomic.Int32 // requests the transport is serving
 
 	mu    sync.Mutex
 	calls []call
@@ -117,6 +118,15 @@ func newRenv(t *testing.T, sh fakest.Ship, role string) *renv {
 // changes the fake before State is loaded from it.
 func newEnv(t *testing.T, prepare func(*fakest.Server)) *renv {
 	t.Helper()
+	e := newBareEnv(t, prepare, nil)
+	e.load(e.client)
+	return e
+}
+
+// newBareEnv is newEnv with State left empty. onPost, when set, sees every
+// POST before it is served.
+func newBareEnv(t *testing.T, prepare func(*fakest.Server), onPost func(*renv, *http.Request)) *renv {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 
@@ -137,6 +147,11 @@ func newEnv(t *testing.T, prepare func(*fakest.Server)) *renv {
 		e.mu.Lock()
 		e.calls = append(e.calls, call{clk.Now(), r.Method, r.URL.Path})
 		e.mu.Unlock()
+		e.inflight.Add(1)
+		defer e.inflight.Add(-1)
+		if r.Method == http.MethodPost && onPost != nil {
+			onPost(e, r)
+		}
 		if r.Method == http.MethodPost && e.failPOST.Load() > 0 {
 			e.failPOST.Add(-1)
 			return nil, errors.New("connection refused")
@@ -167,7 +182,6 @@ func newEnv(t *testing.T, prepare func(*fakest.Server)) *renv {
 		Milestones: notify.NewMilestones(st, hist, e.notes), Clock: clk, Logger: log, Bus: b,
 	}
 	e.client = client
-	e.load(client)
 	return e
 }
 

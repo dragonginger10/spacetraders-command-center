@@ -4,9 +4,6 @@ import (
 	"net/http"
 )
 
-// tradeVolume is the most units one purchase or sale may move.
-const tradeVolume = 20
-
 // refineCooldown is the cooldown after a refine, in seconds.
 const refineCooldown = 60
 
@@ -58,9 +55,10 @@ func (s *Server) trade(q *shipReq, b tradeBody) (Good, *apiErr) {
 		if g.Symbol != b.Symbol {
 			continue
 		}
-		if b.Units > tradeVolume {
+		// As in the real API, the advertised tradeVolume caps one transaction.
+		if g.Volume > 0 && b.Units > g.Volume {
 			return Good{}, fail(http.StatusBadRequest, 4604,
-				"Market transaction failed. Trade good %s has a trade volume of %d. Cannot trade %d units.", b.Symbol, tradeVolume, b.Units)
+				"Market transaction failed. Trade good %s has a trade volume of %d. Cannot trade %d units.", b.Symbol, g.Volume, b.Units)
 		}
 		return g, nil
 	}
