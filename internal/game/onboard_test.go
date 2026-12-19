@@ -177,9 +177,21 @@ func TestOnboardSerialized(t *testing.T) {
 		}
 	}
 	require.Len(t, failed, 1)
-	fe := formErr(t, failed[0])
-	assert.Equal(t, "callsign", fe.Field)
-	assert.Equal(t, "Agent symbol has already been claimed.", fe.Message)
+	assert.ErrorIs(t, failed[0], ErrAlreadyOnboarded)
+}
+
+func TestOnboardAfterWipeCanRegisterAgain(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	_, err := e.o.Onboard(ctx, OnboardInput{AccountToken: e.fake.AccountToken, Callsign: "dragon"})
+	require.NoError(t, err)
+	_, err = e.o.Onboard(ctx, OnboardInput{AccountToken: e.fake.AccountToken, Callsign: "other"})
+	assert.ErrorIs(t, err, ErrAlreadyOnboarded)
+	require.NoError(t, e.tok.Wipe(ctx))
+	info, err := e.o.Onboard(ctx, OnboardInput{AccountToken: e.fake.AccountToken, Callsign: "newname"})
+	require.NoError(t, err)
+	assert.Equal(t, "NEWNAME", info.Symbol)
+	assert.Equal(t, 2, e.count("/register"))
 }
 
 func TestReplaceAgentToken(t *testing.T) {
@@ -204,6 +216,9 @@ func TestReplaceAgentToken(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "EXISTING", row.Symbol)
 	assert.Equal(t, "2026-12-13", row.ResetDate)
+
+	_, err = e.o.ReplaceAgentToken(ctx, "  ")
+	assert.Equal(t, &FormError{Field: "agent_token", Message: "Paste your agent token."}, formErr(t, err))
 
 	_, err = e.o.ReplaceAgentToken(ctx, "two words")
 	assert.Equal(t, "agent_token", formErr(t, err).Field)

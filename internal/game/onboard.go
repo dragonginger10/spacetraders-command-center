@@ -4,6 +4,7 @@ package game
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -37,6 +38,9 @@ type AgentInfo struct {
 	Credits                       int64
 }
 
+// ErrAlreadyOnboarded is returned by Onboard when an agent token is already stored.
+var ErrAlreadyOnboarded = errors.New("setup is already complete")
+
 // FormError is a user-fixable problem tied to a form field. Its message never
 // contains token text.
 type FormError struct {
@@ -65,6 +69,11 @@ func NewOnboarder(c *stapi.ClientWithResponses, t *tokens.Store, s *store.Store)
 func (o *Onboarder) Onboard(ctx context.Context, in OnboardInput) (AgentInfo, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+
+	// A concurrent or repeated submit finds setup already done.
+	if o.t.Ready(ctx) {
+		return AgentInfo{}, ErrAlreadyOnboarded
+	}
 
 	account, err := tokens.Normalize(in.AccountToken)
 	if err != nil {
@@ -99,11 +108,6 @@ func (o *Onboarder) Onboard(ctx context.Context, in OnboardInput) (AgentInfo, er
 			return AgentInfo{}, err
 		}
 	} else {
-		// A concurrent submit may have just registered this callsign; do not
-		// spend a second /register call on it.
-		if row, gerr := o.s.Q.GetAgent(ctx); gerr == nil && row.Symbol == callsign {
-			return AgentInfo{}, &FormError{Field: "callsign", Message: "Agent symbol has already been claimed."}
-		}
 		if info, agentTok, err = o.register(ctx, account, callsign, faction); err != nil {
 			return AgentInfo{}, err
 		}
@@ -134,6 +138,9 @@ func (o *Onboarder) ReplaceAgentToken(ctx context.Context, raw string) (AgentInf
 
 	tok, err := tokens.Normalize(raw)
 	if err != nil {
+		if strings.TrimSpace(raw) == "" {
+			return AgentInfo{}, &FormError{Field: "agent_token", Message: "Paste your agent token."}
+		}
 		return AgentInfo{}, malformed("agent_token")
 	}
 	info, err := o.fetchAgent(ctx, tok)
