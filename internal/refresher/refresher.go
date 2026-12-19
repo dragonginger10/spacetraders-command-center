@@ -271,9 +271,9 @@ func (l *loop) refreshAgent() error {
 	if old, ok := l.o.State.Agent(); l.haveAgent && ok && old.Credits != a.Credits {
 		l.record(KindCredits, "", creditChange(a.Credits-old.Credits))
 	}
+	l.sample(a.Credits) // before SetAgent: SSE's per-hour query reads this row
 	l.o.State.SetAgent(a)
 	l.haveAgent = true
-	l.sample(a.Credits)
 	return nil
 }
 

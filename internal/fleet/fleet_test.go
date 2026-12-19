@@ -255,3 +255,31 @@ func TestStateNormalizesTimes(t *testing.T) {
 	st.PutShip(Ship{Symbol: "S", Nav: Nav{Arrival: utc.In(loc)}})
 	require.Len(t, drain(ch), 1)
 }
+
+func TestStateReset(t *testing.T) {
+	b := bus.New(nil)
+	st := NewState(b)
+	st.SetAgent(Agent{Symbol: "A", Credits: 5})
+	st.SetShips([]Ship{{Symbol: "S1"}})
+	st.SetContracts([]Contract{{ID: "c1"}})
+	st.SetStatus(Status{})
+	ch, cancel := b.Subscribe(8)
+	defer cancel()
+
+	st.Reset()
+
+	_, ok := st.Agent()
+	require.False(t, ok)
+	require.Empty(t, st.Ships())
+	require.Empty(t, st.Contracts())
+	_, ok = st.Status()
+	require.False(t, ok)
+	require.False(t, st.Loaded())
+	select {
+	case ev := <-ch:
+		t.Fatalf("Reset published %v", ev)
+	default:
+	}
+	st.SetAgent(Agent{Symbol: "A", Credits: 5}) // publishes again: have flag was cleared
+	require.NotEmpty(t, ch)
+}

@@ -21,6 +21,8 @@
 //     <div class="chart__plot" id="credit-chart"></div>
 //   </div>
 //   <script type="application/json" id="credit-series">[[unix, credits], ...]</script>
+//   <time class="chron__time" datetime="RFC3339">  text is rewritten to HH:MM:SS in browser
+//                                        local time (server text is UTC, the no-JS fallback).
 //   <ol id="chronicle-live">…</ol>       live log target; add data-filtered to pause it.
 //                                        A direct child with class "empty" is removed
 //                                        when the first live row arrives.
@@ -79,6 +81,17 @@
       if (end === null) return;
       const left = Math.max(0, (end - now) / 1000);
       setBar(el, total > 0 ? (total - left) / total * 100 : 100, left);
+    });
+  }
+
+  // Chronicle times are rendered in UTC by the server; show browser local time.
+  function localTimes(root) {
+    const pad = (v) => String(v).padStart(2, "0");
+    root.querySelectorAll("time.chron__time[datetime]").forEach((el) => {
+      const t = ms(el.getAttribute("datetime"));
+      if (t === null) return;
+      const d = new Date(t);
+      el.textContent = pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds());
     });
   }
 
@@ -210,6 +223,7 @@
     if (!list || list.hasAttribute("data-filtered")) return;
     list.querySelectorAll(":scope > .empty").forEach((e) => e.remove());
     list.insertAdjacentHTML("afterbegin", d.html);
+    localTimes(list);
     tick();
   }
 
@@ -259,6 +273,10 @@
       try { points = series ? JSON.parse(series.textContent) : []; } catch { points = []; }
       mainChart = chart(plot, Array.isArray(points) ? points : []);
     }
+    localTimes(document);
+    document.body.addEventListener("htmx:afterSwap", (ev) => {
+      localTimes(ev.detail && ev.detail.target instanceof Element ? ev.detail.target : document);
+    });
     tick();
     setInterval(tick, 1000);
     listen();

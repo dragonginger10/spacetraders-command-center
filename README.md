@@ -34,7 +34,7 @@ nix build              # ./result/bin/stcc
 - **The Sanctum** (`/`, the overview): your credits (live, with credits per hour and a chart), the fleet as ship cards (status, flight mode, location, fuel and cargo bars, a travel progress bar and countdown while in transit, cooldowns), open contracts, and the galaxy leaderboard from the server status.
 - **Pacts** (`/contracts`): every contract with its terms, deliveries, deadline and payments.
 - **The Chronicle** (`/log`): a log of events such as arrivals and contract changes. New entries appear at the top live, older pages load on request, and it can be searched.
-- **Settings** (`/settings`): replace the stored tokens, set the default callsign and faction for the next registration, and wipe the stored data.
+- **Settings** (`/settings`): replace the stored tokens, set the default callsign and faction for the next registration, and wipe the stored tokens (this stops polling and returns to setup; credit history and the Chronicle are kept).
 
 The pages update live over a server-sent event stream, so you do not need to reload.
 
@@ -49,7 +49,7 @@ The server polls the SpaceTraders API in the background. All of these calls use 
 | Contracts | 5 min |
 | Server status and leaderboard | 10 min |
 
-Each ship arrival also triggers one extra re-fetch of that ship. In steady state this is about 3 to 4 requests per minute, far below the default limit of 2 requests per second. Credits per hour needs 5 minutes of credit samples before it shows a value.
+Each ship arrival also triggers one extra re-fetch of that ship. In steady state, with up to 20 ships and 20 contracts (one page each), this is about 3 to 4 requests per minute, far below the default limit of 2 requests per second. Credits per hour needs 5 minutes of credit samples before it shows a value.
 
 ## Trying it without a token
 

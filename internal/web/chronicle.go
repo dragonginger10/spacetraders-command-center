@@ -69,6 +69,13 @@ func (s *server) logPage(w http.ResponseWriter, r *http.Request) {
 
 // logRows serves the list fragment that htmx swaps in when a filter changes.
 func (s *server) logRows(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("HX-Request") == "true" {
+		// htmx would swap the redirected setup page into the list.
+		if ready, err := s.Tokens.Ready(r.Context()); err == nil && !ready {
+			w.Header().Set("HX-Redirect", "/setup")
+			return
+		}
+	}
 	if !s.ready(w, r) {
 		return
 	}

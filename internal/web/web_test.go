@@ -323,6 +323,26 @@ func TestWipeReturnsToSetup(t *testing.T) {
 	assert.Equal(t, "/setup", w.Header().Get("Location"))
 }
 
+func TestWipeClearsCachedState(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	e.state.SetAgent(fleet.Agent{Symbol: "OLDAGENT", Credits: 4242})
+	e.state.SetShips([]fleet.Ship{{Symbol: "OLDAGENT-1", Name: "Old", Nav: fleet.Nav{Status: "DOCKED", Waypoint: "X1-T-A1"}}})
+	e.state.SetContracts([]fleet.Contract{{ID: "oldpact", Faction: "COSMIC", Accepted: true}})
+	w := e.do("POST", "/settings/wipe", url.Values{"confirm": {"yes"}}, nil)
+	require.Equal(t, http.StatusSeeOther, w.Code)
+	_, ok := e.state.Agent()
+	assert.False(t, ok)
+	assert.Empty(t, e.state.Ships())
+	assert.Empty(t, e.state.Contracts())
+
+	w = e.do("POST", "/setup", e.setupForm("OTTER"), nil)
+	require.Equal(t, http.StatusSeeOther, w.Code, w.Body.String())
+	body := e.do("GET", "/", nil, nil).Body.String()
+	assert.NotContains(t, body, "OLDAGENT-1")
+	assert.NotContains(t, body, "oldpact")
+}
+
 func TestSettingsReplaceTokens(t *testing.T) {
 	e := newEnv(t)
 	e.onboard(t)
@@ -364,8 +384,21 @@ func TestNoTokenInOutput(t *testing.T) {
 	grab(e.do("POST", "/setup", bad, nil))
 	// Successful onboarding.
 	grab(e.do("POST", "/setup", e.setupForm("BADGER"), nil))
-	for _, p := range []string{"/", "/setup", "/settings"} {
+	e.state.SetAgent(fleet.Agent{Symbol: "BADGER", Credits: 1})
+	e.state.SetShips([]fleet.Ship{{Symbol: "BADGER-1", Name: "Badger"}})
+	e.state.SetContracts([]fleet.Contract{{ID: "c1", Faction: "COSMIC"}})
+	e.record(t, "arrival", "BADGER-1", "arrived")
+	for _, p := range []string{"/", "/setup", "/settings", "/contracts", "/log", "/log/rows"} {
 		grab(e.do("GET", p, nil, nil))
+	}
+	srv := httptest.NewServer(e.h)
+	t.Cleanup(srv.Close)
+	c := e.openSSE(t, srv)
+	waitSubs(t, e.bus, 1)
+	e.bus.Publish(bus.Event{Type: fleet.EventAgent, Payload: fleet.Agent{Symbol: "BADGER", Credits: 2}})
+	e.bus.Publish(bus.Event{Type: fleet.EventShip, Payload: fleet.Ship{Symbol: "BADGER-1", Name: "Badger"}})
+	for i := 0; i < 3; i++ {
+		bodies = append(bodies, c.next(t).data)
 	}
 	e.failed.Store("/my/agent", 401)
 	grab(e.do("GET", "/", nil, nil))

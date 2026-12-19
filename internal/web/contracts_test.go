@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
+	"github.com/dragonginger10/spacetraders-command-center/internal/history"
 )
 
 func TestContractsPage(t *testing.T) {
@@ -223,4 +224,22 @@ func TestLogSearchFailureIsNotEmptyState(t *testing.T) {
 		assert.Contains(t, e.logs.String(), "chronicle: search failed")
 		assert.NotContains(t, w.Body.String(), "The chronicle is empty.")
 	}
+}
+
+func TestLogRowsNotReadyRedirect(t *testing.T) {
+	e := newEnv(t)
+	w := e.do("GET", "/log/rows", nil, nil)
+	assert.Equal(t, 303, w.Code)
+	assert.Equal(t, "/setup", w.Header().Get("Location"))
+
+	w = e.do("GET", "/log/rows", nil, map[string]string{"HX-Request": "true"})
+	assert.Equal(t, 200, w.Code)
+	assert.Equal(t, "/setup", w.Header().Get("HX-Redirect"))
+	assert.Empty(t, w.Body.String())
+}
+
+func TestChronicleTimeIsUTC(t *testing.T) {
+	v := chronicleRow(history.Entry{At: time.Date(2026, 12, 18, 13, 4, 5, 0, time.FixedZone("X", 5*3600))})
+	assert.Equal(t, "08:04:05", v.Time)
+	assert.Equal(t, "2026-12-18T08:04:05Z", v.Full)
 }

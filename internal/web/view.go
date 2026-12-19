@@ -175,7 +175,7 @@ type entryView struct {
 
 func chronicleRow(e history.Entry) entryView {
 	return entryView{
-		ID: e.ID, Time: e.At.Local().Format("15:04:05"), Full: e.At.UTC().Format(time.RFC3339),
+		ID: e.ID, Time: e.At.UTC().Format("15:04:05"), Full: e.At.UTC().Format(time.RFC3339),
 		Kind: e.Kind, Ship: e.Ship, Message: e.Message,
 	}
 }

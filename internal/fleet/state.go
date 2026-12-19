@@ -179,3 +179,13 @@ func (s *State) Loaded() bool {
 	defer s.mu.RUnlock()
 	return s.haveAgent && s.haveShips
 }
+
+// Reset clears everything the State holds, publishing nothing.
+func (s *State) Reset() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.agent, s.haveAgent = Agent{}, false
+	s.ships, s.haveShips = map[string]Ship{}, false
+	s.contracts = map[string]Contract{}
+	s.status, s.haveStatus = Status{}, false
+}

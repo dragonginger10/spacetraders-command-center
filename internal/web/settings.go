@@ -140,6 +140,9 @@ func (s *server) settingsWipe(w http.ResponseWriter, r *http.Request) {
 	// Stop first so nothing runs against tokens that are about to vanish.
 	if err := s.Engine.Stop(ctx); err != nil {
 		s.Logger.Error("engine stop failed", "err", err)
+	} else {
+		// Drop the old agent's cache so a new registration starts clean.
+		s.State.Reset()
 	}
 	if err := s.Onboarder.Wipe(ctx); err != nil {
 		s.Logger.Error("wipe failed", "err", err)
