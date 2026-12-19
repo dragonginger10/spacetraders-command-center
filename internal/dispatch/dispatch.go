@@ -40,6 +40,9 @@ const (
 	maxServerErrAttempts  = 5
 )
 
+// ErrStopped is returned by Do when Run has exited.
+var ErrStopped = errors.New("dispatch: stopped")
+
 // badGatewayPauses are how long the whole queue pauses after the 1st, 2nd and
 // 3rd 502 a request receives.
 var badGatewayPauses = []time.Duration{30 * time.Second, 60 * time.Second, 120 * time.Second}
@@ -109,7 +112,9 @@ type Dispatcher struct {
 	log     *slog.Logger
 	bucket  *bucket // used only by Run
 
-	wake chan struct{}
+	wake     chan struct{}
+	stopped  chan struct{} // closed when Run returns
+	stopOnce sync.Once
 
 	mu          sync.Mutex
 	queue       [numPriorities][]*waiter
@@ -141,13 +146,16 @@ func New(opts Options) *Dispatcher {
 		log:     opts.Logger,
 		bucket:  newBucket(opts.Clock, opts.Rate, opts.Burst),
 		wake:    make(chan struct{}, 1),
+		stopped: make(chan struct{}),
 	}
 }
 
 // Run grants send slots to waiting requests, one at a time, lowest priority
 // first and FIFO within a priority, each after taking a bucket token. It
-// returns when ctx is done.
+// returns when ctx is done. After it returns, waiting and later requests fail
+// with ErrStopped. Run must be called only once.
 func (d *Dispatcher) Run(ctx context.Context) {
+	defer d.stopOnce.Do(func() { close(d.stopped) })
 	for {
 		d.mu.Lock()
 		w, wait := d.next()
@@ -224,6 +232,14 @@ func (d *Dispatcher) acquire(ctx context.Context, p Priority, front bool) error 
 			d.remove(p, w)
 		}
 		return ctx.Err()
+	case <-d.stopped:
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		if w.granted { // granted just before Run exited: use the slot
+			return ctx.Err()
+		}
+		d.remove(p, w)
+		return ErrStopped
 	}
 }
 
@@ -265,7 +281,11 @@ func (d *Dispatcher) pause(dur time.Duration) {
 }
 
 // Do sends req through the queue with the right token, retrying rate limits,
-// 502s, and (for GET only) other 5xx and network errors.
+// 502s, and (for GET only) other 5xx and network errors. It returns
+// ErrStopped once Run has exited.
+//
+// The returned response's resp.Request is the clone that carries the
+// Authorization header: never log or expose resp.Request or its headers.
 func (d *Dispatcher) Do(req *http.Request) (*http.Response, error) {
 	ctx := req.Context()
 	tok, err := d.token(ctx, req.URL.Path)
@@ -291,7 +311,7 @@ func (d *Dispatcher) Do(req *http.Request) (*http.Response, error) {
 		var wait time.Duration
 		switch {
 		case err != nil:
-			if ctx.Err() != nil || !isGet || attempt >= maxServerErrAttempts {
+			if ctx.Err() != nil || !isGet || !replayable || attempt >= maxServerErrAttempts {
 				return nil, err
 			}
 			d.log.Warn("spacetraders request failed, retrying",
@@ -319,7 +339,7 @@ func (d *Dispatcher) Do(req *http.Request) (*http.Response, error) {
 			d.pause(dur)
 
 		case resp.StatusCode >= 500 && isGet:
-			if attempt >= maxServerErrAttempts {
+			if !replayable || attempt >= maxServerErrAttempts {
 				return resp, nil
 			}
 			d.logRetry(slog.LevelWarn, req, resp, attempt)
@@ -401,6 +421,8 @@ func (d *Dispatcher) sleep(ctx context.Context, dur time.Duration) error {
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
+	case <-d.stopped:
+		return ErrStopped
 	}
 }
 

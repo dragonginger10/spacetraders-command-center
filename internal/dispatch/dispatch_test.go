@@ -78,6 +78,7 @@ type env struct {
 	clk     *clock.Fake
 	tokens  *fakeTokens
 	counter *fakeCounter
+	stop    func() // cancels Run and waits for it to return
 }
 
 // newEnv starts a fake server and a running dispatcher with the default
@@ -106,10 +107,11 @@ func newEnv(t *testing.T, rt http.RoundTripper) *env {
 		e.d.Run(ctx)
 		close(done)
 	}()
-	t.Cleanup(func() {
+	e.stop = func() {
 		cancel()
 		<-done
-	})
+	}
+	t.Cleanup(e.stop)
 	return e
 }
 
@@ -474,4 +476,43 @@ func TestCancelWhileQueued(t *testing.T) {
 
 	e.clk.Advance(time.Second)
 	assert.Equal(t, []string{"GET /", "GET /"}, e.calls())
+}
+
+func TestQueuedWaiterStoppedWhenRunExits(t *testing.T) {
+	e := newEnv(t, nil)
+	bg := context.Background()
+	require.Equal(t, 200, e.send(bg, http.MethodGet, "/", "").code)
+	require.Equal(t, 200, e.send(bg, http.MethodGet, "/", "").code)
+
+	ch := e.sendAsync(bg, http.MethodGet, "/my/agent", "")
+	waitQueued(t, e.d, 1)
+	e.clk.BlockUntil(1) // Run waits for a bucket token
+	e.stop()
+
+	require.ErrorIs(t, waitResult(t, ch).err, ErrStopped)
+	assert.Zero(t, e.d.queued())
+	assert.Len(t, e.calls(), 2)
+}
+
+func TestDoAfterRunExitedReturnsStopped(t *testing.T) {
+	e := newEnv(t, nil)
+	e.stop()
+
+	r := waitResult(t, e.sendAsync(context.Background(), http.MethodGet, "/", ""))
+	require.ErrorIs(t, r.err, ErrStopped)
+	assert.Zero(t, e.d.queued())
+	assert.Empty(t, e.calls())
+	assert.Zero(t, e.counter.n.Load())
+}
+
+func TestRetryWaitStoppedWhenRunExits(t *testing.T) {
+	e := newEnv(t, nil)
+	e.fake.SetNext429(1)
+
+	ch := e.sendAsync(context.Background(), http.MethodGet, "/", "")
+	e.clk.BlockUntil(1) // caller waits for x-ratelimit-reset
+	e.stop()
+
+	require.ErrorIs(t, waitResult(t, ch).err, ErrStopped)
+	assert.Len(t, e.calls(), 1)
 }
