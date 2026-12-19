@@ -10,40 +10,108 @@ type wireWaypoint struct {
 	Symbol string `json:"symbol"`
 }
 
+type wireNav struct {
+	SystemSymbol   string `json:"systemSymbol"`
+	WaypointSymbol string `json:"waypointSymbol"`
+	Status         string `json:"status"`
+	FlightMode     string `json:"flightMode"`
+	Route          struct {
+		Origin        wireWaypoint `json:"origin"`
+		Destination   wireWaypoint `json:"destination"`
+		DepartureTime time.Time    `json:"departureTime"`
+		Arrival       time.Time    `json:"arrival"`
+	} `json:"route"`
+}
+
+func (n wireNav) nav() Nav {
+	return Nav{
+		System:      n.SystemSymbol,
+		Waypoint:    n.WaypointSymbol,
+		Status:      n.Status,
+		FlightMode:  n.FlightMode,
+		Origin:      n.Route.Origin.Symbol,
+		Destination: n.Route.Destination.Symbol,
+		Departure:   norm(n.Route.DepartureTime),
+		Arrival:     norm(n.Route.Arrival),
+	}
+}
+
+type wireGauge struct {
+	Current  int `json:"current"`
+	Capacity int `json:"capacity"`
+}
+
+type wireCargoItem struct {
+	Symbol string `json:"symbol"`
+	Name   string `json:"name"`
+	Units  int    `json:"units"`
+}
+
+type wireCargo struct {
+	Units     int             `json:"units"`
+	Capacity  int             `json:"capacity"`
+	Inventory []wireCargoItem `json:"inventory"`
+}
+
+func (c wireCargo) cargo() Cargo {
+	out := Cargo{Gauge: Gauge{Current: c.Units, Capacity: c.Capacity}}
+	for _, i := range c.Inventory {
+		out.Items = append(out.Items, CargoItem(i))
+	}
+	return out
+}
+
+type wireMount struct {
+	Symbol   string `json:"symbol"`
+	Name     string `json:"name"`
+	Strength int    `json:"strength"`
+}
+
+type wireModule struct {
+	Symbol string `json:"symbol"`
+	Name   string `json:"name"`
+}
+
+type wireCooldown struct {
+	TotalSeconds     int       `json:"totalSeconds"`
+	RemainingSeconds int       `json:"remainingSeconds"`
+	Expiration       time.Time `json:"expiration"`
+}
+
+// cooldown returns nil when the cooldown is absent or cleared.
+func (c *wireCooldown) cooldown() *Cooldown {
+	if c == nil || c.RemainingSeconds <= 0 {
+		return nil
+	}
+	return &Cooldown{Total: c.TotalSeconds, Remaining: c.RemainingSeconds, Expires: norm(c.Expiration)}
+}
+
+func mounts(in []wireMount) []Mount {
+	var out []Mount
+	for _, m := range in {
+		out = append(out, Mount(m))
+	}
+	return out
+}
+
 type wireShip struct {
 	Symbol       string `json:"symbol"`
 	Registration struct {
 		Name string `json:"name"`
 		Role string `json:"role"`
 	} `json:"registration"`
-	Nav struct {
-		SystemSymbol   string `json:"systemSymbol"`
-		WaypointSymbol string `json:"waypointSymbol"`
-		Status         string `json:"status"`
-		FlightMode     string `json:"flightMode"`
-		Route          struct {
-			Origin        wireWaypoint `json:"origin"`
-			Destination   wireWaypoint `json:"destination"`
-			DepartureTime time.Time    `json:"departureTime"`
-			Arrival       time.Time    `json:"arrival"`
-		} `json:"route"`
-	} `json:"nav"`
+	Nav   wireNav `json:"nav"`
 	Frame struct {
 		Name string `json:"name"`
 	} `json:"frame"`
-	Fuel struct {
-		Current  int `json:"current"`
-		Capacity int `json:"capacity"`
-	} `json:"fuel"`
-	Cargo struct {
-		Units    int `json:"units"`
-		Capacity int `json:"capacity"`
-	} `json:"cargo"`
-	Cooldown *struct {
-		TotalSeconds     int       `json:"totalSeconds"`
-		RemainingSeconds int       `json:"remainingSeconds"`
-		Expiration       time.Time `json:"expiration"`
-	} `json:"cooldown"`
+	Fuel     wireGauge     `json:"fuel"`
+	Cargo    wireCargo     `json:"cargo"`
+	Cooldown *wireCooldown `json:"cooldown"`
+	Engine   struct {
+		Speed int `json:"speed"`
+	} `json:"engine"`
+	Mounts  []wireMount  `json:"mounts"`
+	Modules []wireModule `json:"modules"`
 }
 
 // norm makes times compare stably: UTC, no monotonic reading.
@@ -55,26 +123,22 @@ func norm(t time.Time) time.Time {
 }
 
 func (w wireShip) ship() Ship {
+	c := w.Cargo.cargo()
 	s := Ship{
-		Symbol: w.Symbol,
-		Name:   w.Registration.Name,
-		Role:   w.Registration.Role,
-		Frame:  w.Frame.Name,
-		Nav: Nav{
-			System:      w.Nav.SystemSymbol,
-			Waypoint:    w.Nav.WaypointSymbol,
-			Status:      w.Nav.Status,
-			FlightMode:  w.Nav.FlightMode,
-			Origin:      w.Nav.Route.Origin.Symbol,
-			Destination: w.Nav.Route.Destination.Symbol,
-			Departure:   norm(w.Nav.Route.DepartureTime),
-			Arrival:     norm(w.Nav.Route.Arrival),
-		},
-		Fuel:  Gauge{Current: w.Fuel.Current, Capacity: w.Fuel.Capacity},
-		Cargo: Gauge{Current: w.Cargo.Units, Capacity: w.Cargo.Capacity},
+		Symbol:   w.Symbol,
+		Name:     w.Registration.Name,
+		Role:     w.Registration.Role,
+		Frame:    w.Frame.Name,
+		Nav:      w.Nav.nav(),
+		Fuel:     Gauge(w.Fuel),
+		Cargo:    c.Gauge,
+		Items:    c.Items,
+		Speed:    w.Engine.Speed,
+		Mounts:   mounts(w.Mounts),
+		Cooldown: w.Cooldown.cooldown(),
 	}
-	if c := w.Cooldown; c != nil && c.RemainingSeconds > 0 {
-		s.Cooldown = &Cooldown{Total: c.TotalSeconds, Remaining: c.RemainingSeconds, Expires: norm(c.Expiration)}
+	for _, m := range w.Modules {
+		s.Modules = append(s.Modules, Module(m))
 	}
 	return s
 }
@@ -92,22 +156,27 @@ func decode(body []byte, v any, what string) error {
 	return nil
 }
 
+type wireAgent struct {
+	Symbol          string `json:"symbol"`
+	Headquarters    string `json:"headquarters"`
+	Credits         int64  `json:"credits"`
+	StartingFaction string `json:"startingFaction"`
+	ShipCount       int    `json:"shipCount"`
+}
+
+func (d wireAgent) agent() Agent {
+	return Agent{Symbol: d.Symbol, Headquarters: d.Headquarters, Faction: d.StartingFaction, Credits: d.Credits, ShipCount: d.ShipCount}
+}
+
 // DecodeAgent decodes a {"data": agent} body.
 func DecodeAgent(body []byte) (Agent, error) {
 	var w struct {
-		Data struct {
-			Symbol          string `json:"symbol"`
-			Headquarters    string `json:"headquarters"`
-			Credits         int64  `json:"credits"`
-			StartingFaction string `json:"startingFaction"`
-			ShipCount       int    `json:"shipCount"`
-		} `json:"data"`
+		Data wireAgent `json:"data"`
 	}
 	if err := decode(body, &w, "agent"); err != nil {
 		return Agent{}, err
 	}
-	d := w.Data
-	return Agent{Symbol: d.Symbol, Headquarters: d.Headquarters, Faction: d.StartingFaction, Credits: d.Credits, ShipCount: d.ShipCount}, nil
+	return w.Data.agent(), nil
 }
 
 // DecodeShip decodes a {"data": ship} body.
@@ -137,53 +206,59 @@ func DecodeShipPage(body []byte) ([]Ship, Meta, error) {
 	return out, Meta(w.Meta), nil
 }
 
+type wireContract struct {
+	ID      string `json:"id"`
+	Faction string `json:"factionSymbol"`
+	Type    string `json:"type"`
+	Terms   struct {
+		Deadline time.Time `json:"deadline"`
+		Payment  struct {
+			OnAccepted  int64 `json:"onAccepted"`
+			OnFulfilled int64 `json:"onFulfilled"`
+		} `json:"payment"`
+		Deliver []struct {
+			TradeSymbol       string `json:"tradeSymbol"`
+			DestinationSymbol string `json:"destinationSymbol"`
+			UnitsRequired     int    `json:"unitsRequired"`
+			UnitsFulfilled    int    `json:"unitsFulfilled"`
+		} `json:"deliver"`
+	} `json:"terms"`
+	Accepted         bool      `json:"accepted"`
+	Fulfilled        bool      `json:"fulfilled"`
+	Expiration       time.Time `json:"expiration"`
+	DeadlineToAccept time.Time `json:"deadlineToAccept"`
+}
+
+func (d wireContract) contract() Contract {
+	c := Contract{
+		ID: d.ID, Faction: d.Faction, Type: d.Type,
+		Accepted: d.Accepted, Fulfilled: d.Fulfilled,
+		Deadline:    norm(d.Terms.Deadline),
+		AcceptBy:    norm(d.DeadlineToAccept),
+		OnAccepted:  d.Terms.Payment.OnAccepted,
+		OnFulfilled: d.Terms.Payment.OnFulfilled,
+	}
+	if c.AcceptBy.IsZero() {
+		c.AcceptBy = norm(d.Expiration)
+	}
+	for _, g := range d.Terms.Deliver {
+		c.Deliver = append(c.Deliver, Delivery{Good: g.TradeSymbol, Destination: g.DestinationSymbol, Required: g.UnitsRequired, Fulfilled: g.UnitsFulfilled})
+	}
+	return c
+}
+
 // DecodeContractPage decodes a paged contract list.
 func DecodeContractPage(body []byte) ([]Contract, Meta, error) {
 	var w struct {
-		Data []struct {
-			ID      string `json:"id"`
-			Faction string `json:"factionSymbol"`
-			Type    string `json:"type"`
-			Terms   struct {
-				Deadline time.Time `json:"deadline"`
-				Payment  struct {
-					OnAccepted  int64 `json:"onAccepted"`
-					OnFulfilled int64 `json:"onFulfilled"`
-				} `json:"payment"`
-				Deliver []struct {
-					TradeSymbol       string `json:"tradeSymbol"`
-					DestinationSymbol string `json:"destinationSymbol"`
-					UnitsRequired     int    `json:"unitsRequired"`
-					UnitsFulfilled    int    `json:"unitsFulfilled"`
-				} `json:"deliver"`
-			} `json:"terms"`
-			Accepted         bool      `json:"accepted"`
-			Fulfilled        bool      `json:"fulfilled"`
-			Expiration       time.Time `json:"expiration"`
-			DeadlineToAccept time.Time `json:"deadlineToAccept"`
-		} `json:"data"`
-		Meta wireMeta `json:"meta"`
+		Data []wireContract `json:"data"`
+		Meta wireMeta       `json:"meta"`
 	}
 	if err := decode(body, &w, "contracts"); err != nil {
 		return nil, Meta{}, err
 	}
 	out := make([]Contract, 0, len(w.Data))
 	for _, d := range w.Data {
-		c := Contract{
-			ID: d.ID, Faction: d.Faction, Type: d.Type,
-			Accepted: d.Accepted, Fulfilled: d.Fulfilled,
-			Deadline:    norm(d.Terms.Deadline),
-			AcceptBy:    norm(d.DeadlineToAccept),
-			OnAccepted:  d.Terms.Payment.OnAccepted,
-			OnFulfilled: d.Terms.Payment.OnFulfilled,
-		}
-		if c.AcceptBy.IsZero() {
-			c.AcceptBy = norm(d.Expiration)
-		}
-		for _, g := range d.Terms.Deliver {
-			c.Deliver = append(c.Deliver, Delivery{Good: g.TradeSymbol, Destination: g.DestinationSymbol, Required: g.UnitsRequired, Fulfilled: g.UnitsFulfilled})
-		}
-		out = append(out, c)
+		out = append(out, d.contract())
 	}
 	return out, Meta(w.Meta), nil
 }

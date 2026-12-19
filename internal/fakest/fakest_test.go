@@ -222,6 +222,13 @@ func TestFakeShipBySymbol(t *testing.T) {
 	assert.Equal(t, 400, cmd.JSON200.Data.Fuel.Current)
 	assert.Equal(t, 12, cmd.JSON200.Data.Cargo.Units)
 	assert.Equal(t, 40, cmd.JSON200.Data.Cargo.Capacity)
+	require.Len(t, cmd.JSON200.Data.Cargo.Inventory, 1)
+	assert.Equal(t, "IRON_ORE", string(cmd.JSON200.Data.Cargo.Inventory[0].Symbol))
+	assert.Equal(t, 12, cmd.JSON200.Data.Cargo.Inventory[0].Units)
+	require.Len(t, cmd.JSON200.Data.Mounts, 2)
+	assert.Equal(t, "Mining Laser I", cmd.JSON200.Data.Mounts[0].Name)
+	require.Len(t, cmd.JSON200.Data.Modules, 1)
+	assert.Equal(t, 30, cmd.JSON200.Data.Engine.Speed)
 
 	missing, err := c.GetMyShipWithResponse(ctx, "NOPE-9", bearer(tok))
 	require.NoError(t, err)

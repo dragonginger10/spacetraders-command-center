@@ -22,10 +22,20 @@ type Ship struct {
 	Arrival     time.Time
 	FuelCurrent int
 	FuelMax     int
-	CargoUnits  int
+	CargoUnits  int // ignored when Items is non-empty
 	CargoMax    int
+	Speed       int // engine speed; 0 means 30
+	Items       []Item
+	Mounts      []string // mount symbols
+	Modules     []string // module symbols
 	// CooldownSeconds is the remaining cooldown; 0 means none.
 	CooldownSeconds int
+}
+
+// Item is one cargo hold entry.
+type Item struct {
+	Symbol string
+	Units  int
 }
 
 // Contract is a fake contract. It marshals to the spec's Contract JSON shape.
@@ -57,6 +67,22 @@ func system(waypoint string) string {
 		return waypoint[:i]
 	}
 	return waypoint
+}
+
+// niceName derives a display name from a symbol:
+// MOUNT_MINING_LASER_I -> Mining Laser I.
+func niceName(sym string) string {
+	words := strings.Split(sym, "_")
+	if len(words) > 1 && (words[0] == "MOUNT" || words[0] == "MODULE") {
+		words = words[1:]
+	}
+	for i, w := range words {
+		if strings.Trim(w, "IVX") == "" {
+			continue // roman numeral stays upper-case
+		}
+		words[i] = w[:1] + strings.ToLower(w[1:])
+	}
+	return strings.Join(words, " ")
 }
 
 func routeWaypoint(sym string) map[string]any {
@@ -91,7 +117,37 @@ func (s Ship) MarshalJSON() ([]byte, error) {
 	engine := part("ENGINE_IMPULSE_DRIVE_I", "Impulse Drive I")
 	frame["moduleSlots"], frame["mountingPoints"], frame["fuelCapacity"] = 0, 0, s.FuelMax
 	reactor["powerOutput"] = 1
-	engine["speed"] = 1
+	speed := s.Speed
+	if speed == 0 {
+		speed = 30
+	}
+	engine["speed"] = speed
+	units := s.CargoUnits
+	inventory := []any{}
+	if len(s.Items) > 0 {
+		units = 0
+		for _, it := range s.Items {
+			units += it.Units
+			inventory = append(inventory, map[string]any{
+				"symbol": it.Symbol, "name": niceName(it.Symbol),
+				"description": "", "units": it.Units,
+			})
+		}
+	}
+	mounts := []any{}
+	for _, m := range s.Mounts {
+		mounts = append(mounts, map[string]any{
+			"symbol": m, "name": niceName(m), "description": "",
+			"strength": 1, "requirements": map[string]any{},
+		})
+	}
+	modules := []any{}
+	for _, m := range s.Modules {
+		modules = append(modules, map[string]any{
+			"symbol": m, "name": niceName(m), "description": "",
+			"requirements": map[string]any{},
+		})
+	}
 	return json.Marshal(map[string]any{
 		"symbol": s.Symbol,
 		"registration": map[string]any{
@@ -115,9 +171,9 @@ func (s Ship) MarshalJSON() ([]byte, error) {
 			"rotation": "STRICT", "morale": 100, "wages": 0,
 		},
 		"frame": frame, "reactor": reactor, "engine": engine,
-		"modules": []any{}, "mounts": []any{},
+		"modules": modules, "mounts": mounts,
 		"cargo": map[string]any{
-			"capacity": s.CargoMax, "units": s.CargoUnits, "inventory": []any{},
+			"capacity": s.CargoMax, "units": units, "inventory": inventory,
 		},
 		"fuel": map[string]any{
 			"current": s.FuelCurrent, "capacity": s.FuelMax,
@@ -152,12 +208,16 @@ func fixtureShips(agent string, now time.Time) []Ship {
 		{
 			Symbol: agent + "-1", Role: "COMMAND", Status: "DOCKED", Waypoint: hq,
 			Departure: now, Arrival: now,
-			FuelCurrent: 400, FuelMax: 400, CargoUnits: 12, CargoMax: 40,
+			FuelCurrent: 400, FuelMax: 400, CargoMax: 40,
+			Items:   []Item{{Symbol: "IRON_ORE", Units: 12}},
+			Mounts:  []string{"MOUNT_MINING_LASER_I", "MOUNT_SURVEYOR_I"},
+			Modules: []string{"MODULE_ORE_REFINERY_I"},
 		},
 		{
 			Symbol: agent + "-2", Role: "SATELLITE", Status: "IN_TRANSIT",
 			Waypoint: destWP, Origin: hq,
 			Departure: now.Add(-2 * time.Minute), Arrival: now.Add(3 * time.Minute),
+			Mounts: []string{"MOUNT_SENSOR_ARRAY_I"},
 		},
 	}
 }

@@ -16,6 +16,31 @@ type Ship struct {
 	Nav                       Nav
 	Fuel, Cargo               Gauge
 	Cooldown                  *Cooldown
+	Speed                     int
+	Items                     []CargoItem
+	Mounts                    []Mount
+	Modules                   []Module
+}
+
+// CargoItem is one cargo hold entry.
+type CargoItem struct {
+	Symbol, Name string
+	Units        int
+}
+
+// Mount is an installed mount.
+type Mount struct {
+	Symbol, Name string
+	Strength     int
+}
+
+// Module is an installed module.
+type Module struct{ Symbol, Name string }
+
+// Cargo is a cargo hold: its gauge and contents.
+type Cargo struct {
+	Gauge
+	Items []CargoItem
 }
 
 // Nav is a ship's navigation state.
@@ -90,6 +115,9 @@ func (s Ship) clone() Ship {
 		c.Expires = norm(c.Expires)
 		s.Cooldown = &c
 	}
+	s.Items = append([]CargoItem(nil), s.Items...)
+	s.Mounts = append([]Mount(nil), s.Mounts...)
+	s.Modules = append([]Module(nil), s.Modules...)
 	return s
 }
 

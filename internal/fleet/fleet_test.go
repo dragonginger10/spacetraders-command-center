@@ -1,12 +1,14 @@
 package fleet
 
 import (
+	"encoding/json"
 	"os"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/bus"
+	"github.com/dragonginger10/spacetraders-command-center/internal/fakest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -448,4 +450,178 @@ func TestPublishOrderMatchesWrites(t *testing.T) {
 	sh, _ := st.Ship("S")
 	require.Equal(t, n, sh.Fuel.Current)
 	require.Equal(t, n, prev)
+}
+
+func fakeShipBody(t *testing.T) []byte {
+	t.Helper()
+	s := fakest.Ship{
+		Symbol: "AGENT-1", Role: "COMMAND", Status: "DOCKED", Waypoint: "X1-AB-A1",
+		FuelCurrent: 400, FuelMax: 400, CargoMax: 40, Speed: 30,
+		Items:   []fakest.Item{{Symbol: "IRON_ORE", Units: 12}},
+		Mounts:  []string{"MOUNT_MINING_LASER_I", "MOUNT_SURVEYOR_I"},
+		Modules: []string{"MODULE_ORE_REFINERY_I"},
+	}
+	b, err := json.Marshal(map[string]any{"data": s})
+	require.NoError(t, err)
+	return b
+}
+
+func TestDecodeShipExtras(t *testing.T) {
+	s, err := DecodeShip(fakeShipBody(t))
+	require.NoError(t, err)
+	require.Equal(t, 30, s.Speed)
+	require.Equal(t, Gauge{Current: 12, Capacity: 40}, s.Cargo)
+	require.Equal(t, []CargoItem{{Symbol: "IRON_ORE", Name: "Iron Ore", Units: 12}}, s.Items)
+	require.Len(t, s.Mounts, 2)
+	require.Equal(t, "MOUNT_MINING_LASER_I", s.Mounts[0].Symbol)
+	require.Equal(t, "Mining Laser I", s.Mounts[0].Name)
+	require.Equal(t, []Module{{Symbol: "MODULE_ORE_REFINERY_I", Name: "Ore Refinery I"}}, s.Modules)
+}
+
+func TestDecodeShipPageExtras(t *testing.T) {
+	body, err := json.Marshal(map[string]any{"data": []any{fakest.Ship{Symbol: "A-1", Speed: 9, Mounts: []string{"MOUNT_SENSOR_ARRAY_I"}}}, "meta": map[string]int{"total": 1, "page": 1, "limit": 20}})
+	require.NoError(t, err)
+	ships, _, err := DecodeShipPage(body)
+	require.NoError(t, err)
+	require.Equal(t, 9, ships[0].Speed)
+	require.Equal(t, "Sensor Array I", ships[0].Mounts[0].Name)
+}
+
+func TestDecodeActionNavigate(t *testing.T) {
+	a, err := DecodeAction(read(t, "action_navigate.json"))
+	require.NoError(t, err)
+	require.NotNil(t, a.Nav)
+	require.Equal(t, "IN_TRANSIT", a.Nav.Status)
+	require.Equal(t, "X1-AB-B2", a.Nav.Destination)
+	require.Equal(t, time.Date(2026, 12, 18, 10, 5, 0, 0, time.UTC), a.Nav.Arrival)
+	require.NotNil(t, a.Fuel)
+	require.Equal(t, Gauge{Current: 380, Capacity: 400}, *a.Fuel)
+	require.Nil(t, a.Cargo)
+	require.Nil(t, a.Agent)
+	require.False(t, a.HasCooldown)
+}
+
+func TestDecodeActionExtract(t *testing.T) {
+	a, err := DecodeAction(read(t, "action_extract.json"))
+	require.NoError(t, err)
+	require.NotNil(t, a.Cargo)
+	require.Equal(t, 17, a.Cargo.Current)
+	require.Equal(t, []CargoItem{{Symbol: "IRON_ORE", Name: "Iron Ore", Units: 17}}, a.Cargo.Items)
+	require.True(t, a.HasCooldown)
+	require.NotNil(t, a.Cooldown)
+	require.Equal(t, 70, a.Cooldown.Remaining)
+	require.Equal(t, &Yield{Good: "IRON_ORE", Units: 5}, a.Yield)
+}
+
+func TestDecodeActionSell(t *testing.T) {
+	a, err := DecodeAction(read(t, "action_sell.json"))
+	require.NoError(t, err)
+	require.NotNil(t, a.Agent)
+	require.EqualValues(t, 175900, a.Agent.Credits)
+	require.Equal(t, &Transaction{
+		Waypoint: "X1-AB-A1", Ship: "AGENT-1", Good: "IRON_ORE", Type: "SELL",
+		Units: 10, PricePerUnit: 90, Total: 900,
+		At: time.Date(2026, 12, 18, 10, 2, 0, 0, time.UTC),
+	}, a.Transaction)
+}
+
+func TestDecodeActionPurchaseShip(t *testing.T) {
+	a, err := DecodeAction(read(t, "action_purchase_ship.json"))
+	require.NoError(t, err)
+	require.NotNil(t, a.Ship)
+	require.Equal(t, "AGENT-3", a.Ship.Symbol)
+	require.Equal(t, 30, a.Ship.Speed)
+	require.NotNil(t, a.Agent)
+	require.EqualValues(t, 120000, a.Agent.Credits)
+	require.NotNil(t, a.Transaction)
+	require.EqualValues(t, 55000, a.Transaction.Total)
+	require.Equal(t, "SHIP_MINING_DRONE", a.Transaction.Good)
+}
+
+func TestDecodeActionDeliverAndSurvey(t *testing.T) {
+	a, err := DecodeAction(read(t, "action_deliver.json"))
+	require.NoError(t, err)
+	require.NotNil(t, a.Contract)
+	require.Equal(t, 40, a.Contract.Deliver[0].Fulfilled)
+	require.NotNil(t, a.Cargo)
+
+	a, err = DecodeAction(read(t, "action_survey.json"))
+	require.NoError(t, err)
+	require.Contains(t, string(a.Surveys), "X1-AB-C3-AAAA")
+	require.True(t, a.HasCooldown)
+}
+
+func TestDecodeActionCooldownCleared(t *testing.T) {
+	a, err := DecodeAction(read(t, "action_cooldown_cleared.json"))
+	require.NoError(t, err)
+	require.True(t, a.HasCooldown)
+	require.Nil(t, a.Cooldown)
+}
+
+func TestDecodeActionMountsAndRefine(t *testing.T) {
+	a, err := DecodeAction([]byte(`{"data":{"mounts":[{"symbol":"MOUNT_SURVEYOR_I","name":"Surveyor I","strength":1}],"produced":[{"tradeSymbol":"IRON","units":9}],"consumed":[{"tradeSymbol":"IRON_ORE","units":30}]}}`))
+	require.NoError(t, err)
+	require.True(t, a.HasMounts)
+	require.Equal(t, []Mount{{Symbol: "MOUNT_SURVEYOR_I", Name: "Surveyor I", Strength: 1}}, a.Mounts)
+	require.Equal(t, []Yield{{Good: "IRON", Units: 9}}, a.Produced)
+	require.Equal(t, []Yield{{Good: "IRON_ORE", Units: 30}}, a.Consumed)
+
+	a, err = DecodeAction([]byte(`{"data":{"mounts":[]}}`))
+	require.NoError(t, err)
+	require.True(t, a.HasMounts)
+	require.Empty(t, a.Mounts)
+}
+
+func TestDecodeActionError(t *testing.T) {
+	_, err := DecodeAction([]byte(`not json`))
+	require.Error(t, err)
+}
+
+func TestApplyLeavesAbsentParts(t *testing.T) {
+	base, err := DecodeShip(fakeShipBody(t))
+	require.NoError(t, err)
+	base.Cooldown = &Cooldown{Total: 5, Remaining: 5}
+	a, err := DecodeAction(read(t, "action_orbit.json"))
+	require.NoError(t, err)
+	got := base
+	got.Apply(a)
+	require.Equal(t, "IN_ORBIT", got.Nav.Status)
+	want := base
+	want.Nav = *a.Nav
+	require.Equal(t, want, got)
+}
+
+func TestApplyExtractAndClear(t *testing.T) {
+	s := Ship{Cargo: Gauge{Current: 12, Capacity: 40}, Items: []CargoItem{{Symbol: "IRON_ORE", Units: 12}}}
+	a, err := DecodeAction(read(t, "action_extract.json"))
+	require.NoError(t, err)
+	s.Apply(a)
+	require.Equal(t, Gauge{Current: 17, Capacity: 40}, s.Cargo)
+	require.Equal(t, 17, s.Items[0].Units)
+	require.NotNil(t, s.Cooldown)
+	a, err = DecodeAction(read(t, "action_cooldown_cleared.json"))
+	require.NoError(t, err)
+	s.Apply(a)
+	require.Nil(t, s.Cooldown)
+}
+
+func TestApplyMounts(t *testing.T) {
+	s := Ship{Mounts: []Mount{{Symbol: "X"}}}
+	s.Apply(Action{HasMounts: true, Mounts: []Mount{{Symbol: "Y"}}})
+	require.Equal(t, []Mount{{Symbol: "Y"}}, s.Mounts)
+}
+
+func TestCloneDeepCopiesSlices(t *testing.T) {
+	s := Ship{
+		Items:   []CargoItem{{Symbol: "A", Units: 1}},
+		Mounts:  []Mount{{Symbol: "M"}},
+		Modules: []Module{{Symbol: "D"}},
+	}
+	c := s.clone()
+	c.Items[0].Units = 99
+	c.Mounts[0].Symbol = "Z"
+	c.Modules[0].Symbol = "Z"
+	require.Equal(t, 1, s.Items[0].Units)
+	require.Equal(t, "M", s.Mounts[0].Symbol)
+	require.Equal(t, "D", s.Modules[0].Symbol)
 }

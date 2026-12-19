@@ -1,0 +1,1 @@
+{"data":{"cooldown":{"shipSymbol":"AGENT-1","totalSeconds":70,"remainingSeconds":70,"expiration":"2026-12-18T10:01:10.000Z"},"extraction":{"shipSymbol":"AGENT-1","yield":{"symbol":"IRON_ORE","units":5}},"cargo":{"capacity":40,"units":17,"inventory":[{"symbol":"IRON_ORE","name":"Iron Ore","description":"Raw iron.","units":17}]},"modifiers":[],"events":[]}}
