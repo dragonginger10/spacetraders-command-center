@@ -1,7 +1,10 @@
 package automation
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -16,7 +19,8 @@ import (
 	"github.com/dragonginger10/spacetraders-command-center/internal/refresher"
 )
 
-// manualPosts records ship POSTs made while that ship was Manual.
+// manualPosts records ship actions (POST or PATCH naming a ship in the
+// path, or a delivery naming it in the body) made while it was Manual.
 type manualPosts struct {
 	mu   sync.Mutex
 	seen []string
@@ -24,13 +28,34 @@ type manualPosts struct {
 
 func (m *manualPosts) check(e *renv, r *http.Request) {
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
-	if len(parts) < 4 || parts[0] != "my" || parts[1] != "ships" {
-		return // a purchase or a contract action: no ship to check
+	var ship string
+	switch {
+	case len(parts) >= 4 && parts[0] == "my" && parts[1] == "ships":
+		ship = parts[2]
+	case len(parts) == 4 && parts[0] == "my" && parts[1] == "contracts" && parts[3] == "deliver":
+		// The delivering ship is named in the body; put the body back.
+		if r.Body == nil {
+			return
+		}
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		var b struct {
+			ShipSymbol string `json:"shipSymbol"`
+		}
+		if json.Unmarshal(body, &b) != nil {
+			return
+		}
+		ship = b.ShipSymbol
+	default:
+		return // a purchase or another agent action: no ship to check
 	}
-	set, err := e.d.Control.Get(context.Background(), parts[2])
+	set, err := e.d.Control.Get(context.Background(), ship)
 	if err != nil || set.Mode == control.ModeManual {
 		m.mu.Lock()
-		m.seen = append(m.seen, r.URL.Path)
+		m.seen = append(m.seen, r.Method+" "+r.URL.Path+" ("+ship+")")
 		m.mu.Unlock()
 	}
 }
@@ -105,6 +130,42 @@ func TestEndToEnd(t *testing.T) {
 		accepted2, _ := e.contract(pact2)
 		miners := e.boughtMiners()
 		return fulfilled && accepted2 && len(miners) > 0 && e.sold(miners)
+	})
+
+	// JP takes the helm of a working miner, out of transit, for 20
+	// simulated minutes: no request may name it, then Resume Auto.
+	miner := e.boughtMiners()[0]
+	// Wait until State has it out of transit, so the refresher owes it no
+	// arrival re-fetch (a Background read by symbol).
+	e.runUntil(10*time.Minute, func() bool {
+		sh, ok := e.d.State.Ship(miner)
+		return ok && sh.Nav.Status != statusTransit
+	})
+	_, err := e.d.Control.SetMode(e.ctx, miner, control.ModeManual)
+	require.NoError(t, err)
+	e.settleAll()
+	from := len(e.allCalls())
+	stretchEnd := e.clk.Now().Add(20 * time.Minute)
+	for e.clk.Now().Before(stretchEnd) {
+		e.step(30 * time.Second)
+	}
+	for _, c := range e.allCalls()[from:] {
+		assert.NotContains(t, c.Path+"/", "/"+miner+"/", "%s %s at %s named a Manual ship", c.Method, c.Path, c.At.Sub(t0))
+	}
+	ms, ok, err := e.eng.Statuses().Get(e.ctx, miner)
+	require.NoError(t, err)
+	require.True(t, ok)
+	assert.Equal(t, detailManual, ms.Detail)
+	_, err = e.d.Control.SetMode(e.ctx, miner, control.ModeAuto)
+	require.NoError(t, err)
+	resumed := len(e.allCalls())
+	e.runUntil(10*time.Minute, func() bool {
+		for _, c := range e.allCalls()[resumed:] {
+			if c.Method != http.MethodGet && strings.HasPrefix(c.Path, "/my/ships/"+miner+"/") {
+				return true
+			}
+		}
+		return false
 	})
 
 	set, err := e.d.Control.Get(e.ctx, cmdShip)

@@ -85,8 +85,9 @@ type renv struct {
 	notes  *notes
 	client *stapi.ClientWithResponses
 
-	failPOST atomic.Int32 // POSTs the transport fails before reaching the fake
-	inflight atomic.Int32 // requests the transport is serving
+	failPOST   atomic.Int32 // POSTs the transport fails before reaching the fake
+	inflight   atomic.Int32 // requests the transport is serving
+	refusePOST atomic.Bool  // POSTs get an API refusal (400) without reaching the fake
 
 	mu    sync.Mutex
 	calls []call
@@ -124,7 +125,7 @@ func newEnv(t *testing.T, prepare func(*fakest.Server)) *renv {
 }
 
 // newBareEnv is newEnv with State left empty. onPost, when set, sees every
-// POST before it is served.
+// POST or PATCH before it is served.
 func newBareEnv(t *testing.T, prepare func(*fakest.Server), onPost func(*renv, *http.Request)) *renv {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -149,8 +150,13 @@ func newBareEnv(t *testing.T, prepare func(*fakest.Server), onPost func(*renv, *
 		e.mu.Unlock()
 		e.inflight.Add(1)
 		defer e.inflight.Add(-1)
-		if r.Method == http.MethodPost && onPost != nil {
+		if r.Method != http.MethodGet && onPost != nil {
 			onPost(e, r)
+		}
+		if r.Method == http.MethodPost && e.refusePOST.Load() {
+			body := `{"error":{"code":4604,"message":"Refused for the test."}}`
+			return &http.Response{StatusCode: http.StatusBadRequest, Header: http.Header{"Content-Type": {"application/json"}},
+				Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
 		}
 		if r.Method == http.MethodPost && e.failPOST.Load() > 0 {
 			e.failPOST.Add(-1)
@@ -635,4 +641,33 @@ func TestFailedSurveyExtractDropsSurvey(t *testing.T) {
 	e.until(time.Minute, func() bool { return len(e.postsTo("extract")) > 0 })
 	assert.Len(t, e.postsTo("extract/survey"), 1)
 	assert.Len(t, e.postsTo("extract"), 1, "the next extract goes without the survey")
+}
+
+// R12: a successful market read between refusals is not a successful step,
+// so a sell refused forever still backs off and goes stuck.
+func TestRefusalsWithMarketReadsBetweenStillStick(t *testing.T) {
+	sh := fakest.Ship{Status: "DOCKED", Waypoint: A1, FuelCurrent: 400, FuelMax: 400, CargoMax: 40,
+		Items: []fakest.Item{{Symbol: "IRON_ORE", Units: 40}}, Mounts: []string{"MOUNT_MINING_LASER_I"}}
+	e := newRenv(t, sh, control.RoleMiner)
+	e.warm()
+	e.refusePOST.Store(true)
+	e.start()
+	e.until(time.Hour, func() bool { return e.mode() == control.ModeManual })
+
+	sells := e.postsTo("sell")
+	require.Len(t, sells, stuckAfter)
+	for i, gap := range []time.Duration{30, 60, 120, 240} {
+		assert.GreaterOrEqual(t, sells[i+1].At.Sub(sells[i].At), gap*time.Second, "gap %d", i)
+	}
+	reads := 0
+	for _, c := range e.allCalls() {
+		if c.Method == http.MethodGet && strings.HasSuffix(c.Path, "/"+A1+"/market") &&
+			c.At.After(sells[0].At) && c.At.Before(sells[len(sells)-1].At) {
+			reads++
+		}
+	}
+	assert.Positive(t, reads, "the market was read again between refusals")
+	assert.Equal(t, 1, containing(e.chronicle("error"), runShip+" is stuck and waits for your hand: Refused for the test."))
+	e.advance(30 * time.Minute)
+	assert.Len(t, e.postsTo("sell"), stuckAfter, "no call after the ship is stuck")
 }

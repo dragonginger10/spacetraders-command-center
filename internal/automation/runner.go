@@ -330,7 +330,12 @@ func stopping(ctx context.Context, err error) bool {
 // runner must stop.
 func (r *runner) handle(ctx context.Context, mv Move, err error) bool {
 	if err == nil {
-		r.fails, r.counted, r.restUntil = 0, 0, time.Time{}
+		// Only a game action that worked clears the failures: a market
+		// read between refusals must not, or a step refused forever never
+		// goes stuck.
+		if mv.Op != OpMarket {
+			r.fails, r.counted, r.restUntil = 0, 0, time.Time{}
+		}
 		return true
 	}
 	if stopping(ctx, err) {
