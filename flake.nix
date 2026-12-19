@@ -19,7 +19,7 @@
           version = self.shortRev or "dirty";
           src = ./.;
           subPackages = [ "cmd/stcc" ];
-          vendorHash = "sha256-Akb3qsiMLMoPdRQenxaLf3Cywq/7NbuM1KnRYO+W5YA=";
+          vendorHash = "sha256-9BDbYR1cQsjAO9dd7iLoxkHsIsk8/ek7qzga4iamLq4=";
           env.CGO_ENABLED = 0;
           ldflags = [ "-s" "-w" ];
           # subPackages limits the default checkPhase to cmd/stcc, so run every test.
