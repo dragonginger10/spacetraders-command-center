@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/dragonginger10/spacetraders-command-center/internal/format"
 	"github.com/dragonginger10/spacetraders-command-center/internal/stapi"
 )
 
@@ -69,7 +70,7 @@ func (s *Service) Refuel(ctx context.Context, ship string, units int, fromCargo 
 	if a.Transaction != nil {
 		cost = a.Transaction.Total
 	}
-	msg := fmt.Sprintf("%s refueled %s for %s credits.", ship, commas(int64(added)), commas(cost))
+	msg := fmt.Sprintf("%s refueled %s for %s credits.", ship, format.Commas(int64(added)), format.Commas(cost))
 	return s.done(ctx, "action", ship, msg, nil), nil
 }
 

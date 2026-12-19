@@ -12,6 +12,7 @@ import (
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/bus"
 	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
+	"github.com/dragonginger10/spacetraders-command-center/internal/format"
 	"github.com/dragonginger10/spacetraders-command-center/internal/history"
 )
 
@@ -31,7 +32,7 @@ type barView struct {
 // templateFuncs are shared by every page and the SSE fragment set.
 func templateFuncs() template.FuncMap {
 	return template.FuncMap{
-		"commas":  commas,
+		"commas":  format.Commas,
 		"navItem": navItem,
 		"int64":   func(n int) int64 { return int64(n) },
 		"gaugeBar": func(class string, g gaugeView, low bool) barView {

@@ -11,7 +11,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/clock"
@@ -189,24 +188,4 @@ func (s *Service) waypointOf(ship string, a fleet.Action) string {
 	}
 	sh, _ := s.o.State.Ship(ship)
 	return sh.Nav.Waypoint
-}
-
-// commas formats n with thousands separators: 1234567 -> 1,234,567.
-func commas(n int64) string {
-	s := strconv.FormatInt(n, 10)
-	neg := s[0] == '-'
-	if neg {
-		s = s[1:]
-	}
-	out := make([]byte, 0, len(s)+len(s)/3)
-	for i := range len(s) {
-		if i > 0 && (len(s)-i)%3 == 0 {
-			out = append(out, ',')
-		}
-		out = append(out, s[i])
-	}
-	if neg {
-		return "-" + string(out)
-	}
-	return string(out)
 }

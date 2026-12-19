@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
+	"github.com/dragonginger10/spacetraders-command-center/internal/format"
 )
 
 func (e *env) overviewBody(t *testing.T) string {
@@ -175,7 +176,7 @@ func TestOverviewAPICalls(t *testing.T) {
 	require.NoError(t, err)
 	body := e.overviewBody(t)
 	assert.Contains(t, body, "API calls this reset")
-	assert.Regexp(t, `class="num">`+commas(n)+`</span>`, body)
+	assert.Regexp(t, `class="num">`+format.Commas(n)+`</span>`, body)
 }
 
 func TestShipCardSymbolOnlyWhenNameDiffers(t *testing.T) {

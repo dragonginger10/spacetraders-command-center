@@ -18,6 +18,7 @@ import (
 	"github.com/dragonginger10/spacetraders-command-center/internal/clock"
 	"github.com/dragonginger10/spacetraders-command-center/internal/dispatch"
 	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
+	"github.com/dragonginger10/spacetraders-command-center/internal/format"
 	"github.com/dragonginger10/spacetraders-command-center/internal/history"
 	"github.com/dragonginger10/spacetraders-command-center/internal/stapi"
 )
@@ -488,7 +489,7 @@ func (l *loop) refreshContracts() error {
 				l.record(KindContract, "", "Pact accepted.")
 			}
 			if !prev.Fulfilled && c.Fulfilled {
-				l.record(KindContract, "", "Pact fulfilled. +"+commas(c.OnFulfilled)+" credits.")
+				l.record(KindContract, "", "Pact fulfilled. +"+format.Commas(c.OnFulfilled)+" credits.")
 			}
 		}
 	}
@@ -499,26 +500,7 @@ func (l *loop) refreshContracts() error {
 // creditChange formats "+1,234 credits" or "−1,234 credits" (U+2212).
 func creditChange(d int64) string {
 	if d < 0 {
-		return "−" + commas(-d) + " credits"
+		return "−" + format.Commas(-d) + " credits"
 	}
-	return "+" + commas(d) + " credits"
-}
-
-func commas(n int64) string {
-	s := strconv.FormatInt(n, 10)
-	neg := s[0] == '-'
-	if neg {
-		s = s[1:]
-	}
-	out := make([]byte, 0, len(s)+len(s)/3)
-	for i := range len(s) {
-		if i > 0 && (len(s)-i)%3 == 0 {
-			out = append(out, ',')
-		}
-		out = append(out, s[i])
-	}
-	if neg {
-		return "-" + string(out)
-	}
-	return string(out)
+	return "+" + format.Commas(d) + " credits"
 }

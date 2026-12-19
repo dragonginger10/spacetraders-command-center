@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/dragonginger10/spacetraders-command-center/internal/format"
 )
 
 type overviewData struct {
@@ -74,7 +76,7 @@ func (s *server) perHourText(ctx context.Context) string {
 	if ph < 0 {
 		sign, ph = "−", -ph
 	}
-	return fmt.Sprintf("%s%s / hr", sign, commas(ph))
+	return fmt.Sprintf("%s%s / hr", sign, format.Commas(ph))
 }
 
 func (s *server) seriesJSON(ctx context.Context) template.JS {
