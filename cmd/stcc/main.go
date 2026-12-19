@@ -2,44 +2,23 @@
 package main
 
 import (
-	"errors"
+	"context"
 	"fmt"
-	"log/slog"
-	"net/http"
 	"os"
-	"time"
-
-	"github.com/dragonginger10/spacetraders-command-center/internal/config"
+	"os/signal"
+	"syscall"
 )
 
 func main() {
-	cfg, err := config.Load(os.Args[1:], os.Getenv)
-	if err != nil {
-		var help *config.HelpError
-		if errors.As(err, &help) {
-			_, _ = fmt.Fprint(os.Stdout, help.Usage)
-			return
-		}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx, os.Args[1:], os.Getenv, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, "stcc:", err)
-		os.Exit(2)
-	}
-
-	var level slog.Level
-	if err := level.UnmarshalText([]byte(cfg.LogLevel)); err != nil {
-		fmt.Fprintln(os.Stderr, "stcc: invalid log level:", cfg.LogLevel)
-		os.Exit(2)
-	}
-	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level}))
-
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	})
-
-	log.Info("starting", "listen", cfg.Listen)
-	srv := &http.Server{Addr: cfg.Listen, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
-	if err := srv.ListenAndServe(); err != nil {
-		log.Error("server stopped", "err", err)
+		if isConfigError(err) {
+			stop()
+			os.Exit(2)
+		}
+		stop()
 		os.Exit(1)
 	}
 }
