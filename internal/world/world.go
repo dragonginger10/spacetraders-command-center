@@ -29,6 +29,11 @@ import (
 // is served from the cache before it is fetched again.
 const PriceTTL = 60 * time.Second
 
+// UnpricedRetry is how old an unpriced cached market or shipyard must be before
+// it is fetched again once one of our ships is present, so a ship that has
+// just arrived sees prices without waiting out PriceTTL.
+const UnpricedRetry = 5 * time.Second
+
 const pageLimit = 20
 
 // Waypoint is a waypoint of a system.
@@ -186,13 +191,17 @@ func (w *World) shipPresent(waypoint string) bool {
 }
 
 // stale reports whether a cached copy fetched at fetched must be fetched
-// again: it is missing, or a ship is present and the copy is older than
-// PriceTTL.
-func (w *World) stale(fetched sql.NullTime, waypoint string) bool {
+// again: it is missing, or a ship is present and the copy is over PriceTTL
+// old, or over UnpricedRetry old while it has no prices.
+func (w *World) stale(fetched sql.NullTime, priced bool, waypoint string) bool {
 	if !fetched.Valid {
 		return true
 	}
-	return w.shipPresent(waypoint) && w.now().Sub(fetched.Time) > PriceTTL
+	if !w.shipPresent(waypoint) {
+		return false
+	}
+	age := w.now().Sub(fetched.Time)
+	return age > PriceTTL || (!priced && age > UnpricedRetry)
 }
 
 func toWaypoint(r db.Waypoint) Waypoint {
@@ -322,7 +331,17 @@ func (w *World) Market(ctx context.Context, waypoint string) (Market, error) {
 	default:
 		fetched = sql.NullTime{Time: at, Valid: true}
 	}
-	if w.stale(fetched, waypoint) {
+	priced := false
+	if fetched.Valid {
+		rows, err := w.q().MarketGoods(ctx, waypoint)
+		if err != nil {
+			return Market{}, fmt.Errorf("market goods: %w", err)
+		}
+		for _, r := range rows {
+			priced = priced || r.Purchase.Valid
+		}
+	}
+	if w.stale(fetched, priced, waypoint) {
 		if err := w.fetchMarket(ctx, waypoint); err != nil {
 			return Market{}, err
 		}
@@ -403,7 +422,17 @@ func (w *World) Shipyard(ctx context.Context, waypoint string) (Shipyard, error)
 	default:
 		fetched = sql.NullTime{Time: at, Valid: true}
 	}
-	if w.stale(fetched, waypoint) {
+	priced := false
+	if fetched.Valid {
+		rows, err := w.q().ShipyardShips(ctx, waypoint)
+		if err != nil {
+			return Shipyard{}, fmt.Errorf("shipyard ships: %w", err)
+		}
+		for _, r := range rows {
+			priced = priced || r.Price.Valid
+		}
+	}
+	if w.stale(fetched, priced, waypoint) {
 		if err := w.fetchShipyard(ctx, waypoint); err != nil {
 			return Shipyard{}, err
 		}

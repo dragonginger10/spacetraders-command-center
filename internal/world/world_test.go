@@ -397,3 +397,52 @@ func TestTravelZeroSpeed(t *testing.T) {
 func TestDistance(t *testing.T) {
 	assert.InDelta(t, 50, world.Distance(world.Waypoint{X: 0, Y: 0}, world.Waypoint{X: 30, Y: 40}), 1e-9)
 }
+
+func TestMarketRefetchedWhenUnpricedAndShipArrives(t *testing.T) {
+	e := newEnv(t)
+	m, err := e.w.Market(e.ctx, "X1-TEST-A1")
+	require.NoError(t, err)
+	require.False(t, m.Priced)
+	e.shipAt("X1-TEST-A1", "DOCKED")
+
+	e.clk.Advance(3 * time.Second)
+	m, err = e.w.Market(e.ctx, "X1-TEST-A1")
+	require.NoError(t, err)
+	assert.False(t, m.Priced)
+	assert.Equal(t, 1, e.count("/waypoints/X1-TEST-A1/market"), "within 5 s: no fetch")
+
+	e.clk.Advance(3 * time.Second)
+	m, err = e.w.Market(e.ctx, "X1-TEST-A1")
+	require.NoError(t, err)
+	assert.True(t, m.Priced)
+	assert.Equal(t, 2, e.count("/waypoints/X1-TEST-A1/market"))
+
+	e.clk.Advance(30 * time.Second)
+	_, err = e.w.Market(e.ctx, "X1-TEST-A1")
+	require.NoError(t, err)
+	assert.Equal(t, 2, e.count("/waypoints/X1-TEST-A1/market"), "priced copy keeps the 60 s TTL")
+}
+
+func TestShipyardRefetchedWhenUnpricedAndShipArrives(t *testing.T) {
+	e := newEnv(t)
+	y, err := e.w.Shipyard(e.ctx, "X1-TEST-A1")
+	require.NoError(t, err)
+	require.False(t, y.Offers[0].Priced)
+	e.shipAt("X1-TEST-A1", "DOCKED")
+
+	e.clk.Advance(3 * time.Second)
+	_, err = e.w.Shipyard(e.ctx, "X1-TEST-A1")
+	require.NoError(t, err)
+	assert.Equal(t, 1, e.count("/waypoints/X1-TEST-A1/shipyard"), "within 5 s: no fetch")
+
+	e.clk.Advance(3 * time.Second)
+	y, err = e.w.Shipyard(e.ctx, "X1-TEST-A1")
+	require.NoError(t, err)
+	assert.True(t, y.Offers[0].Priced)
+	assert.Equal(t, 2, e.count("/waypoints/X1-TEST-A1/shipyard"))
+
+	e.clk.Advance(30 * time.Second)
+	_, err = e.w.Shipyard(e.ctx, "X1-TEST-A1")
+	require.NoError(t, err)
+	assert.Equal(t, 2, e.count("/waypoints/X1-TEST-A1/shipyard"))
+}
