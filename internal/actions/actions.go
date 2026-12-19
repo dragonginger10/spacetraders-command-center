@@ -98,27 +98,36 @@ func (s *Service) take(ctx context.Context, ship string) error {
 	return nil
 }
 
-// call sends one request at Manual priority and decodes a 2xx answer. A
-// non-2xx answer becomes an *Error with the API's message.
-func (s *Service) call(ctx context.Context, do send) (fleet.Action, error) {
+// raw sends one request at Manual priority and returns a 2xx answer's body.
+// A non-2xx answer becomes an *Error with the API's message.
+func (s *Service) raw(ctx context.Context, do send) ([]byte, error) {
 	resp, err := do(dispatch.WithPriority(ctx, dispatch.Manual))
 	switch {
 	case errors.Is(err, dispatch.ErrStopped):
-		return fleet.Action{}, &Error{msgStopped}
+		return nil, &Error{msgStopped}
 	case err != nil && ctx.Err() != nil:
-		return fleet.Action{}, ctx.Err()
+		return nil, ctx.Err()
 	case err != nil:
 		s.o.Logger.Warn("spacetraders unreachable", "err", err)
-		return fleet.Action{}, &Error{msgNetwork}
+		return nil, &Error{msgNetwork}
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		s.o.Logger.Warn("read spacetraders answer", "err", err)
-		return fleet.Action{}, &Error{msgNetwork}
+		return nil, &Error{msgNetwork}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return fleet.Action{}, apiError(resp.StatusCode, body)
+		return nil, apiError(resp.StatusCode, body)
+	}
+	return body, nil
+}
+
+// call sends one request at Manual priority and decodes a 2xx answer.
+func (s *Service) call(ctx context.Context, do send) (fleet.Action, error) {
+	body, err := s.raw(ctx, do)
+	if err != nil {
+		return fleet.Action{}, err
 	}
 	a, err := fleet.DecodeAction(body)
 	if err != nil {

@@ -296,3 +296,14 @@ func DecodeStatus(body []byte) (Status, error) {
 	}
 	return s, nil
 }
+
+// DecodeCargo decodes the data object of GET /my/ships/{ship}/cargo.
+func DecodeCargo(body []byte) (Cargo, error) {
+	var w struct {
+		Data wireCargo `json:"data"`
+	}
+	if err := decode(body, &w, "cargo"); err != nil {
+		return Cargo{}, err
+	}
+	return w.Data.cargo(), nil
+}

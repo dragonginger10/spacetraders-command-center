@@ -279,6 +279,12 @@ var shipRoutes = map[string]shipHandler{
 	"PATCH nav":     (*Server).patchNav,
 	"POST jump":     (*Server).jump,
 	"POST warp":     (*Server).warp,
+
+	"POST purchase": (*Server).purchase,
+	"POST sell":     (*Server).sell,
+	"POST jettison": (*Server).jettison,
+	"POST transfer": (*Server).transfer,
+	"POST refine":   (*Server).refine,
 }
 
 // shipAction serves POST and PATCH /my/ships/{s}/{action}.
@@ -499,6 +505,7 @@ func (s *Server) myShip(w http.ResponseWriter, auth, symbol string) {
 	if !ok {
 		return
 	}
+	symbol, cargoOnly := strings.CutSuffix(symbol, "/cargo")
 	s.mu.Lock()
 	s.seedLocked(sym)
 	var found *Ship
@@ -511,6 +518,10 @@ func (s *Server) myShip(w http.ResponseWriter, auth, symbol string) {
 	s.mu.Unlock()
 	if found == nil {
 		writeError(w, http.StatusNotFound, 3000, "Ship not found.")
+		return
+	}
+	if cargoOnly {
+		writeJSON(w, http.StatusOK, map[string]any{"data": found.cargoJSON()})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": found})
