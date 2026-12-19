@@ -1,0 +1,40 @@
+package automation
+
+import (
+	"time"
+
+	"github.com/dragonginger10/spacetraders-command-center/internal/control"
+	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
+	"github.com/dragonginger10/spacetraders-command-center/internal/tunables"
+	"github.com/dragonginger10/spacetraders-command-center/internal/world"
+)
+
+// Snapshot is everything a planner may read. Ship and Fleet are already
+// settled; Waypoints and Markets cover the ship's system; Surveys are the
+// live surveys at the ship's waypoint; Prev is the last persisted move.
+type Snapshot struct {
+	Now       time.Time
+	Ship      fleet.Ship
+	Fleet     []fleet.Ship
+	Settings  map[string]control.Setting
+	Agent     fleet.Agent
+	Contracts []fleet.Contract
+	Waypoints []world.Waypoint
+	Markets   []world.Market
+	Surveys   []world.Survey
+	Tune      tunables.Tunables
+	Prev      Move
+}
+
+// Settle brings a cached ship up to now: a trip whose arrival has passed
+// ends in orbit at the destination, and an expired cooldown is dropped.
+func Settle(sh fleet.Ship, now time.Time) fleet.Ship {
+	if sh.Nav.Status == statusTransit && !sh.Nav.Arrival.After(now) {
+		sh.Nav.Status = statusOrbit
+		sh.Nav.Waypoint = sh.Nav.Destination
+	}
+	if sh.Cooldown != nil && !sh.Cooldown.Expires.After(now) {
+		sh.Cooldown = nil
+	}
+	return sh
+}
