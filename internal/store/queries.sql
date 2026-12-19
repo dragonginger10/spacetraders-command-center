@@ -174,3 +174,22 @@ ON CONFLICT (symbol) DO UPDATE SET mode = excluded.mode, updated_at = excluded.u
 -- name: PutShipRole :exec
 INSERT INTO ship_control (symbol, role, updated_at) VALUES (?, ?, ?)
 ON CONFLICT (symbol) DO UPDATE SET role = excluded.role, updated_at = excluded.updated_at;
+
+-- name: GetShipRunner :one
+SELECT symbol, step, detail, data, updated_at FROM ship_runner WHERE symbol = ?;
+
+-- name: ListShipRunners :many
+SELECT symbol, step, detail, data, updated_at FROM ship_runner ORDER BY symbol;
+
+-- name: PutShipRunner :exec
+INSERT INTO ship_runner (symbol, step, detail, data, updated_at) VALUES (?, ?, ?, ?, ?)
+ON CONFLICT (symbol) DO UPDATE SET
+    step = excluded.step, detail = excluded.detail, data = excluded.data, updated_at = excluded.updated_at;
+
+-- name: DeleteShipRunner :exec
+DELETE FROM ship_runner WHERE symbol = ?;
+
+-- name: PutShipRunnerStatus :exec
+INSERT INTO ship_runner (symbol, step, detail, updated_at) VALUES (?, ?, ?, ?)
+ON CONFLICT (symbol) DO UPDATE SET
+    step = excluded.step, detail = excluded.detail, updated_at = excluded.updated_at;

@@ -56,6 +56,15 @@ func (q *Queries) DeleteMarketGoods(ctx context.Context, waypoint string) error 
 	return err
 }
 
+const deleteShipRunner = `-- name: DeleteShipRunner :exec
+DELETE FROM ship_runner WHERE symbol = ?
+`
+
+func (q *Queries) DeleteShipRunner(ctx context.Context, symbol string) error {
+	_, err := q.db.ExecContext(ctx, deleteShipRunner, symbol)
+	return err
+}
+
 const deleteShipyardShips = `-- name: DeleteShipyardShips :exec
 DELETE FROM shipyard_ships WHERE waypoint = ?
 `
@@ -193,6 +202,23 @@ func (q *Queries) GetShipControl(ctx context.Context, symbol string) (GetShipCon
 	row := q.db.QueryRowContext(ctx, getShipControl, symbol)
 	var i GetShipControlRow
 	err := row.Scan(&i.Symbol, &i.Role, &i.Mode)
+	return i, err
+}
+
+const getShipRunner = `-- name: GetShipRunner :one
+SELECT symbol, step, detail, data, updated_at FROM ship_runner WHERE symbol = ?
+`
+
+func (q *Queries) GetShipRunner(ctx context.Context, symbol string) (ShipRunner, error) {
+	row := q.db.QueryRowContext(ctx, getShipRunner, symbol)
+	var i ShipRunner
+	err := row.Scan(
+		&i.Symbol,
+		&i.Step,
+		&i.Detail,
+		&i.Data,
+		&i.UpdatedAt,
+	)
 	return i, err
 }
 
@@ -365,6 +391,39 @@ func (q *Queries) ListShipControl(ctx context.Context) ([]ListShipControlRow, er
 	for rows.Next() {
 		var i ListShipControlRow
 		if err := rows.Scan(&i.Symbol, &i.Role, &i.Mode); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listShipRunners = `-- name: ListShipRunners :many
+SELECT symbol, step, detail, data, updated_at FROM ship_runner ORDER BY symbol
+`
+
+func (q *Queries) ListShipRunners(ctx context.Context) ([]ShipRunner, error) {
+	rows, err := q.db.QueryContext(ctx, listShipRunners)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ShipRunner
+	for rows.Next() {
+		var i ShipRunner
+		if err := rows.Scan(
+			&i.Symbol,
+			&i.Step,
+			&i.Detail,
+			&i.Data,
+			&i.UpdatedAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -561,6 +620,54 @@ type PutShipRoleParams struct {
 
 func (q *Queries) PutShipRole(ctx context.Context, arg PutShipRoleParams) error {
 	_, err := q.db.ExecContext(ctx, putShipRole, arg.Symbol, arg.Role, arg.UpdatedAt)
+	return err
+}
+
+const putShipRunner = `-- name: PutShipRunner :exec
+INSERT INTO ship_runner (symbol, step, detail, data, updated_at) VALUES (?, ?, ?, ?, ?)
+ON CONFLICT (symbol) DO UPDATE SET
+    step = excluded.step, detail = excluded.detail, data = excluded.data, updated_at = excluded.updated_at
+`
+
+type PutShipRunnerParams struct {
+	Symbol    string
+	Step      string
+	Detail    string
+	Data      string
+	UpdatedAt time.Time
+}
+
+func (q *Queries) PutShipRunner(ctx context.Context, arg PutShipRunnerParams) error {
+	_, err := q.db.ExecContext(ctx, putShipRunner,
+		arg.Symbol,
+		arg.Step,
+		arg.Detail,
+		arg.Data,
+		arg.UpdatedAt,
+	)
+	return err
+}
+
+const putShipRunnerStatus = `-- name: PutShipRunnerStatus :exec
+INSERT INTO ship_runner (symbol, step, detail, updated_at) VALUES (?, ?, ?, ?)
+ON CONFLICT (symbol) DO UPDATE SET
+    step = excluded.step, detail = excluded.detail, updated_at = excluded.updated_at
+`
+
+type PutShipRunnerStatusParams struct {
+	Symbol    string
+	Step      string
+	Detail    string
+	UpdatedAt time.Time
+}
+
+func (q *Queries) PutShipRunnerStatus(ctx context.Context, arg PutShipRunnerStatusParams) error {
+	_, err := q.db.ExecContext(ctx, putShipRunnerStatus,
+		arg.Symbol,
+		arg.Step,
+		arg.Detail,
+		arg.UpdatedAt,
+	)
 	return err
 }
 

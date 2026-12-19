@@ -89,3 +89,16 @@ func (s *Service) RefreshShip(ctx context.Context, ship string) error {
 	s.o.State.PutShip(sh, observed)
 	return nil
 }
+
+// IsNetwork reports whether err is the failure to reach SpaceTraders: the
+// request may never have arrived, so automation backs off without counting
+// it against the ship.
+func IsNetwork(err error) bool { return hasMessage(err, msgNetwork) }
+
+// IsStopped reports whether err says the dispatcher has stopped.
+func IsStopped(err error) bool { return hasMessage(err, msgStopped) }
+
+func hasMessage(err error, msg string) bool {
+	var ae *Error
+	return errors.As(err, &ae) && ae.Message == msg
+}
