@@ -59,7 +59,12 @@ func planContractor(s Snapshot) Move {
 		move.Op, move.Good, move.Contract, move.Units = OpDeliver, g, pact.ID, min(held, need)
 		return move
 	}
-	if sellsOtherHere(s, g) || full {
+	if sellableHere(s, g) {
+		if m, done := sellHere(s, g); !done {
+			return m
+		}
+	}
+	if full {
 		if m, done := sellHold(s, g); !done {
 			return m
 		}
@@ -124,22 +129,6 @@ func heldUnits(sh fleet.Ship, good string) int {
 
 func hasMiningLaser(sh fleet.Ship) bool {
 	return slices.ContainsFunc(sh.Mounts, func(m fleet.Mount) bool { return strings.HasPrefix(m.Symbol, "MOUNT_MINING_LASER") })
-}
-
-// sellsOtherHere reports whether the ship is docked at a market that buys
-// a held good other than keep.
-func sellsOtherHere(s Snapshot, keep string) bool {
-	if !isDocked(s) {
-		return false
-	}
-	m, ok := market(s, s.Ship.Nav.Waypoint)
-	if !ok {
-		return false
-	}
-	return slices.ContainsFunc(s.Ship.Items, func(it fleet.CargoItem) bool {
-		_, ok := buys(m, it.Symbol)
-		return ok && it.Units > 0 && it.Symbol != keep
-	})
 }
 
 // chooseSource picks the market to buy good at: priced, selling it, cheap

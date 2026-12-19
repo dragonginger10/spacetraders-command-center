@@ -15,7 +15,7 @@ func planHauler(s Snapshot) Move {
 	}
 	if isDocked(s) && cargo {
 		if _, ok := market(s, s.Ship.Nav.Waypoint); ok {
-			if m, done := sellHold(s, ""); !done {
+			if m, done := sellHere(s, ""); !done {
 				return m
 			}
 		}

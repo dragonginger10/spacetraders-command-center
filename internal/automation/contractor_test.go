@@ -195,3 +195,62 @@ func TestContractorNoSource(t *testing.T) {
 		t.Fatalf("no source: %+v", m)
 	}
 }
+
+// applyMove plays a move's effect on the ship, enough for the sequences below.
+func applyMove(sh fleet.Ship, m Move) fleet.Ship {
+	switch m.Op {
+	case OpDock:
+		sh.Nav.Status = "DOCKED"
+	case OpOrbit:
+		sh.Nav.Status = "IN_ORBIT"
+	case OpSell, OpJettison, OpDeliver:
+		var items []fleet.CargoItem
+		for _, it := range sh.Items {
+			if it.Symbol == m.Good {
+				it.Units -= m.Units
+			}
+			if it.Units > 0 {
+				items = append(items, it)
+			}
+		}
+		sh.Items = items
+		sh.Cargo.Current = 0
+		for _, it := range items {
+			sh.Cargo.Current += it.Units
+		}
+	}
+	return sh
+}
+
+func TestContractorSellsHereWithoutOrbitLoop(t *testing.T) {
+	mk := fixtureMarkets()
+	mk[1].Goods = append(mk[1].Goods, good("COPPER_ORE", "IMPORT", 20, 100)) // A1 pays 30
+	sh := ship(at(B2), docked(), hold(40, item("COPPER_ORE", 6)))
+	var ops []string
+	for i := 0; i < 4; i++ {
+		m := plan(snap(sh, contracts(aluminumPact(10)), credits(100000), markets(mk...)))
+		ops = append(ops, m.Op)
+		if i == 0 && (m.Op != OpSell || m.Good != "COPPER_ORE" || m.Waypoint != B2) {
+			t.Fatalf("first move: %+v", m)
+		}
+		if m.Op == OpOrbit || m.Op == OpDock || m.Op == OpNavigate {
+			t.Fatalf("moved away, ops %v", ops)
+		}
+		if m.Op == OpBuy {
+			return
+		}
+		sh = applyMove(sh, m)
+	}
+	t.Fatalf("never reached the buy: %v", ops)
+}
+
+func TestMinerSellsHereRatherThanOrbiting(t *testing.T) {
+	mk := fixtureMarkets()
+	mk[1].Goods[0].Sell = 10 // B2 pays 10 for IRON_ORE, A1 40
+	s := snap(ship(at(B2), docked(), hold(40, item("IRON_ORE", 5))), markets(mk...))
+	m := Plan(control.RoleMiner, s)
+	want(t, m, OpSell, B2)
+	// A docked hauler with cargo does the same.
+	s = snap(ship(at(B2), docked(), hold(60, item("IRON_ORE", 5))), markets(mk...), withMiner())
+	want(t, Plan(control.RoleHauler, s), OpSell, B2)
+}

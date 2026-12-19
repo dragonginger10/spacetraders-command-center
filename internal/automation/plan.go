@@ -388,9 +388,9 @@ func autoWithRole(s Snapshot, role string) []fleet.Ship {
 	return out
 }
 
-// sellableHere reports whether the ship is docked at a market that buys
-// something it holds.
-func sellableHere(s Snapshot) bool {
+// sellableHere reports whether the ship is docked at a market that buys a
+// held good other than keep.
+func sellableHere(s Snapshot, keep string) bool {
 	if !isDocked(s) {
 		return false
 	}
@@ -400,6 +400,13 @@ func sellableHere(s Snapshot) bool {
 	}
 	return slices.ContainsFunc(s.Ship.Items, func(it fleet.CargoItem) bool {
 		_, ok := buys(m, it.Symbol)
-		return ok && it.Units > 0
+		return ok && it.Units > 0 && it.Symbol != keep
 	})
+}
+
+// sellHere is sellHold for a ship docked at a market: the market it stands
+// at wins while it buys anything held, so it never leaves for a better one.
+func sellHere(s Snapshot, keep string) (Move, bool) {
+	s.Prev = Move{Step: "sell", Waypoint: s.Ship.Nav.Waypoint}
+	return sellHold(s, keep)
 }

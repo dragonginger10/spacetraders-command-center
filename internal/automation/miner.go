@@ -24,8 +24,8 @@ func planMiner(s Snapshot) Move {
 			return m
 		}
 	}
-	if sellableHere(s) {
-		if m, done := sellHold(s, ""); !done {
+	if sellableHere(s, "") {
+		if m, done := sellHere(s, ""); !done {
 			return m
 		}
 	}
