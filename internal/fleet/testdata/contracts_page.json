@@ -1,0 +1,2 @@
+{"data":[{"id":"c1","factionSymbol":"COSMIC","type":"PROCUREMENT","terms":{"deadline":"2026-12-25T00:00:00.000Z","payment":{"onAccepted":1000,"onFulfilled":5000},"deliver":[{"tradeSymbol":"IRON_ORE","destinationSymbol":"X1-AB-A1","unitsRequired":50,"unitsFulfilled":10}]},"accepted":true,"fulfilled":false,"expiration":"2026-12-20T00:00:00.000Z","deadlineToAccept":"2026-12-20T00:00:00.000Z"}],
+"meta":{"total":1,"page":1,"limit":20}}

@@ -1,0 +1,5 @@
+{"data":{"symbol":"AGENT-2","registration":{"name":"Miner","factionSymbol":"COSMIC","role":"EXCAVATOR"},
+"nav":{"systemSymbol":"X1-AB","waypointSymbol":"X1-AB-C3","route":{"origin":{"symbol":"X1-AB-C3"},"destination":{"symbol":"X1-AB-C3"},"departureTime":"2026-12-18T09:00:00Z","arrival":"2026-12-18T09:00:00Z"},"status":"IN_ORBIT","flightMode":"DRIFT"},
+"frame":{"symbol":"FRAME_MINER","name":"Miner Frame"},
+"cargo":{"capacity":0,"units":0,"inventory":[]},"fuel":{"current":0,"capacity":0},
+"cooldown":{"shipSymbol":"AGENT-2","totalSeconds":80,"remainingSeconds":42,"expiration":"2026-12-18T10:00:42Z"}}}
