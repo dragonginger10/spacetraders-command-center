@@ -66,10 +66,10 @@ type deepView struct {
 	Symbol string
 	OOB    bool
 	coolView
-	Surveys                []surveyOption
-	SurveysErr             string
-	Survey, Siphon, Refine bool
-	Produce                []string
+	Surveys                         []surveyOption
+	SurveysErr                      string
+	Extract, Survey, Siphon, Refine bool
+	Produce                         []string
 }
 
 // sightView is Sight: chart and scan.
@@ -273,6 +273,7 @@ func (s *server) deep(ctx context.Context, sh fleet.Ship, now time.Time) deepVie
 	d := deepView{
 		Symbol:   sh.Symbol,
 		coolView: coolingOf(sh, now),
+		Extract:  hasPrefix(sh.Mounts, func(m fleet.Mount) string { return m.Symbol }, "MOUNT_MINING_LASER_"),
 		Survey:   hasPrefix(sh.Mounts, func(m fleet.Mount) string { return m.Symbol }, "MOUNT_SURVEYOR_"),
 		Siphon:   hasPrefix(sh.Mounts, func(m fleet.Mount) string { return m.Symbol }, "MOUNT_GAS_SIPHON_"),
 		Refine:   hasPrefix(sh.Modules, func(m fleet.Module) string { return m.Symbol }, "MODULE_ORE_REFINERY_"),

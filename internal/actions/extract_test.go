@@ -1,6 +1,8 @@
 package actions_test
 
 import (
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -201,4 +203,17 @@ func TestScanKindValidated(t *testing.T) {
 	assert.Equal(t, "Unknown scan.", actionError(t, err))
 	assert.Empty(t, e.requests())
 	assert.Equal(t, control.ModeAuto, e.mode(t))
+}
+
+func TestUnverifiedSurveyDropped(t *testing.T) {
+	e := newEnv(t, minerAt(c3, "MOUNT_SURVEYOR_I", "MOUNT_MINING_LASER_I"))
+	found := e.survey(t)
+	var logs strings.Builder
+	refuse := `{"error":{"message":"Survey signature verification failed.","code":4220}}`
+	_, err := e.answering(t, http.StatusBadRequest, refuse, &logs).Extract(e.ctx, ship1, found[0].Signature)
+	assert.Equal(t, "Survey signature verification failed.", actionError(t, err))
+	stored, err := e.world.Surveys(e.ctx, c3)
+	require.NoError(t, err)
+	require.Len(t, stored, 1)
+	assert.NotEqual(t, found[0].Signature, stored[0].Signature)
 }

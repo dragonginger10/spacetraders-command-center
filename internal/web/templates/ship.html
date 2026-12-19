@@ -82,6 +82,7 @@
 {{define "deep-panel"}}<section class="panel shippanel" id="deep-{{.Symbol}}" aria-labelledby="deep-title"{{if .OOB}} hx-swap-oob="true"{{end}}>
   <h2 id="deep-title">The Deep</h2>
   {{$sym := .Symbol}}
+  {{- if .Extract}}
   <form class="act" method="post" action="/ships/{{$sym}}/act/extract" hx-post="/ships/{{$sym}}/act/extract" hx-target="#action-result" hx-swap="outerHTML">
     <label for="survey-{{$sym}}">Mine with survey</label>
     {{if .SurveysErr}}<p class="error">{{.SurveysErr}}</p>{{end}}
@@ -92,6 +93,7 @@
     </select>
     <button type="submit"{{if .Cooling}} disabled data-ready-at="{{.CooldownEnd}}"{{end}}>Extract</button>
   </form>
+  {{- end}}
   {{- if .Survey}}
   <form class="act" method="post" action="/ships/{{$sym}}/act/survey" hx-post="/ships/{{$sym}}/act/survey" hx-target="#action-result" hx-swap="outerHTML">
     <button type="submit"{{if .Cooling}} disabled data-ready-at="{{.CooldownEnd}}"{{end}}>Survey</button>
@@ -138,7 +140,7 @@
   {{- if .AtYard}}
   <h3>Shipyard</h3>
   {{if .YardErr}}<p class="error">{{.YardErr}}</p>{{end}}
-  {{range .Offers}}<form class="act" method="post" action="/ships/{{$sym}}/act/purchase-ship" hx-post="/ships/{{$sym}}/act/purchase-ship" hx-target="#action-result" hx-swap="outerHTML">
+  {{range .Offers}}<form class="act" method="post" action="/ships/{{$sym}}/act/purchase-ship" hx-post="/ships/{{$sym}}/act/purchase-ship" hx-target="#action-result" hx-swap="outerHTML" hx-confirm="Buy {{.Type}}{{if .Priced}} for {{commas .Price}} credits{{end}}?">
     <input type="hidden" name="type" value="{{.Type}}">
     <input type="hidden" name="waypoint" value="{{$wp}}">
     <button type="submit">Buy {{.Type}}{{if .Priced}} for {{commas .Price}}{{end}}</button>
@@ -151,6 +153,7 @@
   <form class="act" method="post" action="/ships/{{$sym}}/act/scrap-quote" hx-post="/ships/{{$sym}}/act/scrap-quote" hx-target="#action-result" hx-swap="outerHTML">
     <button type="submit" class="red">Scrap Quote</button>
   </form>
+  {{- if .AtYard}}
   <h3>Mounts</h3>
   {{range .Mounts}}<form class="act" method="post" action="/ships/{{$sym}}/act/remove-mount" hx-post="/ships/{{$sym}}/act/remove-mount" hx-target="#action-result" hx-swap="outerHTML">
     <input type="hidden" name="mount" value="{{.Symbol}}">
@@ -166,6 +169,7 @@
     </select>
     <button type="submit">Install</button>
   </form>
+  {{- end}}
   {{- end}}
 </section>{{end}}
 

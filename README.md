@@ -46,9 +46,9 @@ Each ship card on the Sanctum shows a role (Unbound, Contractor, Miner or Hauler
 - **Vessel**: the ship card, the Manual/Auto switch and the role.
 - **Helm**: navigate, dock, orbit, refuel, flight mode, jump and warp.
 - **Hold**: cargo (sell, transfer, jettison) and the market at the ship's waypoint (buy).
-- **The Deep**: extract, survey, siphon and refine.
+- **The Deep**: extract, survey, siphon and refine. Each control shows only when the ship has the mount or module for it. While the ship cools down, these controls and Scan and Jump are off. They come back when the cooldown ends.
 - **Sight**: chart and scan.
-- **Shipwright**: shipyard, repair, scrap and mounts.
+- **Shipwright**: shipyard, repair, scrap and mounts. The shipyard and mounts show only at a shipyard. Buying a ship asks you to confirm.
 - **Pacts**: deliver goods and negotiate a pact.
 
 Any action on a ship switches it to Manual first, and it stays Manual until you choose Resume Auto. A failed action shows the SpaceTraders error message. Jettison and scrap ask you to confirm.
@@ -59,9 +59,9 @@ The server saves the waypoints, markets, shipyards and surveys it sees, ready fo
 
 ### Fetch budget
 
-- A ship page load costs at most 2 API calls.
-- Waypoint lists and jump gates are fetched once, then read from the database.
-- Market and shipyard prices are fetched only while one of your ships is at that waypoint, and are cached for 60 seconds.
+- A ship page load costs at most 2 market or shipyard calls.
+- The waypoints of a system and the links of a jump gate are fetched one time only. After that, they come from the database.
+- Market and shipyard prices come only while one of your ships is at that waypoint. They are kept for 60 seconds. If a market has no prices yet and a ship is there, the server tries again after 5 seconds.
 
 ## Refresh and API budget
 

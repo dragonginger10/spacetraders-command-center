@@ -482,7 +482,7 @@ func TestDeepControlsFollowMounts(t *testing.T) {
 	e.fake.PutShip("BADGER", gas)
 	e.loadFleet(t)
 	deep = element(t, e.page(t, "BADGER-1"), "deep-BADGER-1")
-	assert.Contains(t, deep, "/ships/BADGER-1/act/extract")
+	assert.NotContains(t, deep, "/ships/BADGER-1/act/extract", "no mining laser")
 	assert.Contains(t, deep, "/ships/BADGER-1/act/siphon")
 	assert.NotContains(t, deep, "/ships/BADGER-1/act/survey")
 	assert.NotContains(t, deep, "/ships/BADGER-1/act/refine")
@@ -553,6 +553,12 @@ func TestShipwrightOffersAndPurchase(t *testing.T) {
 	buys := forms(wright, "/ships/BADGER-1/act/purchase-ship")
 	assert.ElementsMatch(t, []string{"SHIP_MINING_DRONE", "SHIP_PROBE", "SHIP_LIGHT_HAULER"}, fieldValues(buys, "type"))
 	assert.Equal(t, []string{"X1-TEST-A1", "X1-TEST-A1", "X1-TEST-A1"}, fieldValues(buys, "waypoint"))
+	for _, f := range buys {
+		if strings.Contains(f, `value="SHIP_PROBE"`) {
+			assert.Contains(t, f, `hx-confirm="Buy SHIP_PROBE for 20,000 credits?"`)
+		}
+		assert.Contains(t, f, "hx-confirm=")
+	}
 	assert.Contains(t, wright, "50,000")
 	assert.Contains(t, wright, "/ships/BADGER-1/act/repair-quote")
 	assert.Contains(t, wright, "/ships/BADGER-1/act/scrap-quote")
@@ -572,10 +578,14 @@ func TestShipwrightOffersAndPurchase(t *testing.T) {
 
 	// Away from a shipyard: no offers and no shipyard fetch.
 	before := e.calls(func(p string) bool { return strings.HasSuffix(p, "/shipyard") })
-	e.fake.PutShip("BADGER", orbiting("X1-TEST-B2"))
+	away := docked("X1-TEST-B2", fakest.Item{Symbol: "MOUNT_GAS_SIPHON_I", Units: 1})
+	away.Mounts = []string{"MOUNT_MINING_LASER_I"}
+	e.fake.PutShip("BADGER", away)
 	e.loadFleet(t)
 	wright = element(t, e.page(t, "BADGER-1"), "shipwright-BADGER-1")
 	assert.Empty(t, forms(wright, "/ships/BADGER-1/act/purchase-ship"))
+	assert.Empty(t, forms(wright, "/ships/BADGER-1/act/install-mount"), "mounts change only at a shipyard")
+	assert.Empty(t, forms(wright, "/ships/BADGER-1/act/remove-mount"))
 	assert.Equal(t, before, e.calls(func(p string) bool { return strings.HasSuffix(p, "/shipyard") }))
 }
 

@@ -14,10 +14,12 @@ import (
 	"github.com/dragonginger10/spacetraders-command-center/internal/world"
 )
 
-// The API's error codes for a survey that cannot be used any more.
+// The API's error codes for a survey that cannot be used any more:
+// signature verification failed, expired, exhausted.
 const (
-	codeSurveyExpired   = 4221
-	codeSurveyExhausted = 4224
+	codeSurveyUnverified = 4220
+	codeSurveyExpired    = 4221
+	codeSurveyExhausted  = 4224
 )
 
 // ScanRow is one result of a scan. Kind is the system type, waypoint type
@@ -68,7 +70,7 @@ func (s *Service) Extract(ctx context.Context, ship, survey string) (Result, err
 		return s.o.Client.ExtractResourcesWithSurveyWithBody(ctx, ship, "application/json", bytes.NewReader(raw))
 	})
 	var ae *Error
-	if errors.As(err, &ae) && (ae.code == codeSurveyExpired || ae.code == codeSurveyExhausted) {
+	if errors.As(err, &ae) && (ae.code == codeSurveyUnverified || ae.code == codeSurveyExpired || ae.code == codeSurveyExhausted) {
 		if derr := s.o.World.DropSurvey(context.WithoutCancel(ctx), survey); derr != nil {
 			s.o.Logger.Error("drop survey", "signature", survey, "err", derr)
 		}
