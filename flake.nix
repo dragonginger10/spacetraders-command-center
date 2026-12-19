@@ -7,14 +7,56 @@
 
   outputs = { self, nixpkgs }:
     let
-      systems = [ "x86_64-linux" "aarch64-linux" ];
-      forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
+      systems = [ "x86_64-linux" ];
+      forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system} system);
     in
     {
-      # packages.<system>.default (buildGoModule) and nixosModules.default
-      # get added once the Go module exists.
+      # nixosModules.default gets added in a later plan.
 
-      devShells = forAllSystems (pkgs: {
+      packages = forAllSystems (pkgs: _: {
+        default = pkgs.buildGoModule {
+          pname = "stcc";
+          version = self.shortRev or "dirty";
+          src = ./.;
+          subPackages = [ "cmd/stcc" ];
+          vendorHash = "sha256-qpdleQNbcjU1ZJoEAdRcMjXGXSVjMtsk7i/CyS/VVAg=";
+          env.CGO_ENABLED = 0;
+          ldflags = [ "-s" "-w" ];
+          # subPackages limits the default checkPhase to cmd/stcc, so run every test.
+          checkPhase = ''
+            runHook preCheck
+            go test ./...
+            runHook postCheck
+          '';
+          meta.mainProgram = "stcc";
+        };
+      });
+
+      checks = forAllSystems (pkgs: system: {
+        # Builds the package; its checkPhase runs `go test ./...`.
+        default = self.packages.${system}.default;
+
+        lint = pkgs.runCommand "stcc-lint"
+          {
+            nativeBuildInputs = [ pkgs.go pkgs.golangci-lint ];
+          }
+          ''
+            export HOME=$TMPDIR
+            export GOCACHE=$TMPDIR/go-cache
+            export GOLANGCI_LINT_CACHE=$TMPDIR/golangci-cache
+            export GOFLAGS=-mod=vendor
+            export CGO_ENABLED=0
+            cp -r ${./.} src
+            chmod -R u+w src
+            cd src
+            rm -rf vendor
+            cp -r ${self.packages.${system}.default.goModules} vendor
+            golangci-lint run ./...
+            touch $out
+          '';
+      });
+
+      devShells = forAllSystems (pkgs: _: {
         default = pkgs.mkShell {
           packages = with pkgs; [
             go
@@ -23,6 +65,7 @@
             golangci-lint
             delve
             sqlite
+            sqlc
             just
           ];
           shellHook = ''
@@ -32,6 +75,6 @@
         };
       });
 
-      formatter = forAllSystems (pkgs: pkgs.nixfmt-rfc-style);
+      formatter = forAllSystems (pkgs: _: pkgs.nixfmt-rfc-style);
     };
 }
