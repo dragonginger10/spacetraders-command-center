@@ -18,11 +18,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/dragonginger10/spacetraders-command-center/internal/bus"
 	"github.com/dragonginger10/spacetraders-command-center/internal/clock"
 	"github.com/dragonginger10/spacetraders-command-center/internal/config"
 	"github.com/dragonginger10/spacetraders-command-center/internal/dispatch"
 	"github.com/dragonginger10/spacetraders-command-center/internal/fakest"
+	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
 	"github.com/dragonginger10/spacetraders-command-center/internal/game"
+	"github.com/dragonginger10/spacetraders-command-center/internal/history"
 	"github.com/dragonginger10/spacetraders-command-center/internal/stapi"
 	"github.com/dragonginger10/spacetraders-command-center/internal/store"
 	"github.com/dragonginger10/spacetraders-command-center/internal/tokens"
@@ -67,6 +70,9 @@ type env struct {
 	eng    *countingEngine
 	logs   *syncBuf
 	h      http.Handler
+	bus    *bus.Bus
+	state  *fleet.State
+	hist   *history.History
 	failed sync.Map // path -> status code the proxy injects
 	after  sync.Map // path -> func() the proxy runs after forwarding
 }
@@ -118,6 +124,9 @@ func newEnv(t *testing.T, o ...setupOpts) *env {
 	client, err := stapi.NewClientWithResponses(front.URL, stapi.WithHTTPClient(d))
 	require.NoError(t, err)
 
+	e.bus = bus.New(logger)
+	e.state = fleet.NewState(e.bus)
+	e.hist = history.New(st, e.bus, clock.Real{})
 	e.h = New(Deps{
 		Config:    config.Config{AuthHeader: "Remote-User", AuthDisabled: opt.authDisabled, KeyFile: "/data/secret.key"},
 		Onboarder: game.NewOnboarder(client, tok, st, logger),
@@ -126,6 +135,9 @@ func newEnv(t *testing.T, o ...setupOpts) *env {
 		Store:     st,
 		Engine:    e.eng,
 		Logger:    logger,
+		State:     e.state,
+		Bus:       e.bus,
+		History:   e.hist,
 	})
 	return e
 }

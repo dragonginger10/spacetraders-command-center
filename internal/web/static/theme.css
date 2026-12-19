@@ -213,3 +213,16 @@ button.red:hover:not(:disabled) { background: var(--red); color: var(--bg-dark);
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Chronicle kind badges and live row bits. */
+.badge { display: inline-block; padding: 0 .5em; border: 1px solid var(--muted); border-radius: 2px; color: var(--muted); font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; }
+.badge--credits { color: var(--green); border-color: var(--green); }
+.badge--arrival { color: var(--cyan); border-color: var(--cyan); }
+.badge--contract { color: var(--yellow); border-color: var(--yellow); }
+.badge--engine { color: var(--purple); border-color: var(--purple); }
+.badge--error { color: var(--red); border-color: var(--red); }
+.chron { padding: .25rem 0; list-style: none; }
+.chron__time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.chron__ship { color: var(--cyan); }
+.strip__leaders { margin: .5rem 0; padding-left: 0; list-style: none; }
+.strip__leaders .you { color: var(--green); background: var(--bg-hl); }

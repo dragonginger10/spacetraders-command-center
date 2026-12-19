@@ -1,0 +1,160 @@
+package web
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"html/template"
+	"net/http"
+	"time"
+
+	"github.com/dragonginger10/spacetraders-command-center/internal/bus"
+	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
+	"github.com/dragonginger10/spacetraders-command-center/internal/history"
+)
+
+// pingInterval is how often an idle stream gets a comment line. A var so tests can shorten it.
+var pingInterval = 25 * time.Second
+
+const sseBuffer = 64
+
+type barView struct {
+	Class string
+	G     gaugeView
+}
+
+// templateFuncs are shared by every page and the SSE fragment set.
+func templateFuncs() template.FuncMap {
+	return template.FuncMap{
+		"commas":  commas,
+		"navItem": navItem,
+		"int64":   func(n int) int64 { return int64(n) },
+		"gaugeBar": func(class string, g gaugeView, low bool) barView {
+			g.Low = low
+			return barView{Class: class, G: g}
+		},
+	}
+}
+
+// sseMsg is one event to write: a name and a JSON payload.
+type sseMsg struct {
+	name string
+	data any
+}
+
+// events serves GET /events, turning bus events into HTML fragments and JSON.
+func (s *server) events(w http.ResponseWriter, r *http.Request) {
+	if !s.ready(w, r) {
+		return
+	}
+	rc := http.NewResponseController(w)
+	ctx := r.Context()
+	ch, unsub := s.Bus.Subscribe(sseBuffer)
+	defer unsub()
+
+	h := w.Header()
+	h.Set("Content-Type", "text/event-stream")
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+	if _, err := fmt.Fprint(w, ": ok\n\n"); err != nil || rc.Flush() != nil {
+		return
+	}
+
+	ping := time.NewTicker(pingInterval)
+	defer ping.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ping.C:
+			if ctx.Err() != nil {
+				return
+			}
+			if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil || rc.Flush() != nil {
+				return
+			}
+		case ev, ok := <-ch:
+			if !ok {
+				return
+			}
+			for _, m := range s.messages(ctx, ev) {
+				if ctx.Err() != nil {
+					return
+				}
+				b, err := json.Marshal(m.data)
+				if err != nil {
+					s.Logger.Error("sse: encode failed", "event", m.name, "err", err)
+					continue
+				}
+				if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", m.name, b); err != nil || rc.Flush() != nil {
+					return
+				}
+			}
+		}
+	}
+}
+
+// messages maps one bus event to the SSE messages it produces.
+func (s *server) messages(ctx context.Context, ev bus.Event) []sseMsg {
+	switch p := ev.Payload.(type) {
+	case fleet.Ship:
+		card := shipCard(p, time.Now())
+		return s.swap(card.ID, "ship-card", card)
+	case fleet.Contract:
+		card := contractCard(p)
+		return s.swap(card.ID, "contract-card", card)
+	case fleet.Status:
+		return s.statusSwap(ctx, p)
+	case fleet.Agent:
+		out := []sseMsg{s.credits(ctx, p)}
+		st, _ := s.State.Status()
+		return append(out, s.statusSwap(ctx, st)...)
+	case history.Entry:
+		html, ok := s.fragment("chronicle-row", chronicleRow(p))
+		if !ok {
+			return nil
+		}
+		return []sseMsg{{"log", map[string]string{"html": html, "kind": p.Kind, "ship": p.Ship}}}
+	}
+	return nil
+}
+
+func (s *server) credits(ctx context.Context, a fleet.Agent) sseMsg {
+	var perHour *int64
+	ph, ok, err := s.History.PerHour(ctx)
+	if err != nil {
+		s.Logger.Warn("sse: credits per hour failed", "err", err)
+	} else if ok {
+		perHour = &ph
+	}
+	return sseMsg{"credits", map[string]any{"credits": a.Credits, "perHour": perHour, "t": time.Now().Unix()}}
+}
+
+func (s *server) statusSwap(ctx context.Context, st fleet.Status) []sseMsg {
+	agent, _ := s.State.Agent()
+	calls, err := s.Store.Q.GetAPICalls(ctx)
+	if err != nil {
+		s.Logger.Warn("sse: api call count failed", "err", err)
+	}
+	return s.swap("status-strip", "status-strip", statusStrip(st, agent, calls))
+}
+
+func (s *server) swap(id, tmpl string, data any) []sseMsg {
+	html, ok := s.fragment(tmpl, data)
+	if !ok {
+		return nil
+	}
+	return []sseMsg{{"swap", map[string]string{"id": id, "html": html}}}
+}
+
+// fragment renders a named partial. html/template escapes every value.
+func (s *server) fragment(name string, data any) (string, bool) {
+	var buf bytes.Buffer
+	if err := s.partials.ExecuteTemplate(&buf, name, data); err != nil {
+		s.Logger.Error("sse: render failed", "fragment", name, "err", err)
+		return "", false
+	}
+	return buf.String(), true
+}

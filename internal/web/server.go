@@ -49,6 +49,8 @@ type Deps struct {
 type server struct {
 	Deps
 	pages map[string]*template.Template
+	// partials renders the fragments sent over SSE.
+	partials *template.Template
 }
 
 // view is the data every page template receives.
@@ -84,13 +86,18 @@ func New(d Deps) http.Handler {
 		d.Engine = engine.Noop{}
 	}
 	s := &server{Deps: d, pages: map[string]*template.Template{}}
-	funcs := template.FuncMap{"commas": commas, "navItem": navItem}
+	funcs := templateFuncs()
 	for _, p := range []string{"setup", "overview", "settings"} {
-		t, err := template.New(p).Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/"+p+".html")
+		t, err := template.New(p).Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/partials.html", "templates/"+p+".html")
 		if err != nil {
 			panic(fmt.Sprintf("web: parse template %s: %v", p, err))
 		}
 		s.pages[p] = t
+	}
+	var err error
+	s.partials, err = template.New("partials").Funcs(funcs).ParseFS(templateFS, "templates/partials.html")
+	if err != nil {
+		panic(fmt.Sprintf("web: parse partials: %v", err))
 	}
 	static, err := fs.Sub(staticFS, "static")
 	if err != nil {
@@ -101,6 +108,7 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
 	mux.HandleFunc("GET /{$}", s.overview)
+	mux.HandleFunc("GET /events", s.events)
 	mux.HandleFunc("GET /setup", s.setupGet)
 	mux.HandleFunc("POST /setup", s.setupPost)
 	mux.HandleFunc("GET /settings", s.settingsGet)

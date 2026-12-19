@@ -1,0 +1,41 @@
+{{define "bar-gauge"}}<div class="bar {{.Class}}{{if .G.Low}} bar--low{{end}}{{if .G.Empty}} bar--empty{{end}}" style="--pct:{{.G.Pct}}"><span class="bar__label">{{.G.Label}}</span></div>{{end}}
+
+{{define "ship-card"}}<article class="panel ship" id="{{.ID}}">
+  <h3 class="ship__name">{{.Name}} <span class="ship__sym">{{.Symbol}}</span></h3>
+  <p class="ship__meta">{{.Role}} · {{.Frame}}</p>
+  <p class="ship__nav"><span class="ship__status ship__status--{{.Status}}">{{.Status}}</span> {{.FlightMode}}
+    {{- if .InTransit}} {{.Origin}} → {{.Destination}} · <span class="countdown" data-countdown="{{.Arrival}}"></span>{{else}} {{.Location}}{{end}}</p>
+  {{if .InTransit}}<div class="bar bar--travel" style="--pct:{{.TravelPct}}" data-progress-start="{{.Departure}}" data-progress-end="{{.Arrival}}"><span class="bar__label"></span></div>{{end}}
+  <p class="ship__gauge">Fuel {{.Fuel.Current}}/{{.Fuel.Capacity}}</p>
+  {{template "bar-gauge" (gaugeBar "bar--fuel" .Fuel .FuelLow)}}
+  <p class="ship__gauge">Cargo {{.Cargo.Current}}/{{.Cargo.Capacity}}</p>
+  {{template "bar-gauge" (gaugeBar "bar--cargo" .Cargo false)}}
+  {{if .Cooling}}<p class="ship__gauge">Cooldown</p>
+  <div class="bar bar--cooldown" style="--pct:{{.CooldownPct}}" data-cooldown-end="{{.CooldownEnd}}" data-cooldown-total="{{.CooldownTotal}}"><span class="bar__label"></span></div>{{end}}
+</article>{{end}}
+
+{{define "contract-card"}}<article class="panel contract" id="{{.ID}}">
+  <h3 class="contract__title">{{.Type}} <span class="contract__faction">{{.Faction}}</span></h3>
+  <p class="contract__state">{{if .Fulfilled}}Fulfilled{{else if .Accepted}}Accepted{{else}}Awaiting acceptance{{end}}</p>
+  {{if and .Deadline (not .Fulfilled)}}<p>Deadline <span class="countdown" data-countdown="{{.Deadline}}"></span></p>{{end}}
+  {{if and .AcceptBy (not .Accepted)}}<p>Accept within <span class="countdown" data-countdown="{{.AcceptBy}}"></span></p>{{end}}
+  <p>Payment {{commas .OnAccepted}} on acceptance, {{commas .OnFulfilled}} on completion</p>
+  {{range .Deliver}}<p class="contract__good">{{.Good}} to {{.Destination}} · {{.Done}}/{{.Required}}</p>
+  <div class="bar bar--pact{{if .Complete}} bar--done{{end}}{{if .Empty}} bar--empty{{end}}" style="--pct:{{.Pct}}"><span class="bar__label">{{.Label}}</span></div>
+  {{end}}
+</article>{{end}}
+
+{{define "status-strip"}}<section class="panel strip" id="status-strip">
+  <h2>The Void</h2>
+  {{if .Loaded}}<p class="strip__line"><span class="strip__status">{{.Status}}</span> · {{.Version}}{{if .NextReset}} · next reset <span class="countdown" data-countdown="{{.NextReset}}"></span>{{end}}</p>
+  <ol class="strip__leaders">
+    {{range .Leaders}}<li{{if .You}} class="you"{{end}}>{{.Rank}}. {{.Symbol}} <span class="num">{{commas .Credits}}</span></li>
+    {{end}}
+  </ol>
+  <p class="strip__rank">{{if .Ranked}}Your rank: {{.Rank}}{{else}}Your rank: unranked{{end}}</p>
+  <p class="strip__universe">{{commas (int64 .Agents)}} agents · {{commas (int64 .Ships)}} ships in the universe</p>
+  {{else}}<p class="empty">The void is silent.</p>{{end}}
+  <p class="strip__calls">API calls this reset <span class="num">{{commas .APICalls}}</span></p>
+</section>{{end}}
+
+{{define "chronicle-row"}}<li class="chron" data-id="{{.ID}}"><time class="chron__time" datetime="{{.Full}}" title="{{.Full}}">{{.Time}}</time> <span class="badge badge--{{.Kind}}">{{.Kind}}</span> {{if .Ship}}<span class="chron__ship">{{.Ship}}</span> {{end}}<span class="chron__msg">{{.Message}}</span></li>{{end}}
