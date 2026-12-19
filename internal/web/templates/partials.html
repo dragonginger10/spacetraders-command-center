@@ -15,7 +15,7 @@
   <div class="bar bar--cooldown" style="--pct:{{.CooldownPct}}" data-cooldown-end="{{.CooldownEnd}}" data-cooldown-total="{{.CooldownTotal}}"><span class="bar__label"></span></div>{{end}}
 </article>{{end}}
 
-{{define "contract-card"}}<article class="panel contract" id="{{.ID}}">
+{{define "contract-card"}}<article class="panel contract{{if .Fulfilled}} contract--done{{end}}" id="{{.ID}}">
   <h3 class="contract__title">{{.Type}} <span class="contract__faction">{{.Faction}}</span></h3>
   <p class="contract__state">{{if .Fulfilled}}Fulfilled{{else if .Accepted}}Accepted{{else}}Awaiting acceptance{{end}}{{if .Expired}} <span class="badge badge--error">Expired</span>{{end}}</p>
   {{if and .Deadline (not .Fulfilled)}}<p>Deadline <span class="countdown" data-countdown="{{.Deadline}}"></span></p>{{end}}
@@ -24,6 +24,16 @@
   {{range .Deliver}}<p class="contract__good">{{.Done}} / {{.Required}} {{.Good}} → {{.Destination}}</p>
   <div class="bar bar--pact{{if .Complete}} bar--done{{end}}{{if .Empty}} bar--empty{{end}}" style="--pct:{{.Pct}}"><span class="bar__label">{{.Label}}</span></div>
   {{end}}
+  {{- if or .CanAccept .CanFulfill}}
+  <div class="contract__acts">
+    {{- if .CanAccept}}
+    <form method="post" action="/contracts/{{.CID}}/accept" hx-post="/contracts/{{.CID}}/accept" hx-target="#action-result" hx-swap="outerHTML"><button type="submit">Accept</button></form>
+    {{- end}}
+    {{- if .CanFulfill}}
+    <form method="post" action="/contracts/{{.CID}}/fulfill" hx-post="/contracts/{{.CID}}/fulfill" hx-target="#action-result" hx-swap="outerHTML"><button type="submit">Fulfill</button></form>
+    {{- end}}
+  </div>
+  {{- end}}
 </article>{{end}}
 
 {{define "status-strip"}}<section class="panel strip" id="status-strip">
@@ -42,13 +52,74 @@
 {{define "chronicle-row"}}<li class="chron" data-id="{{.ID}}"><time class="chron__time" datetime="{{.Full}}" title="{{.Full}}">{{.Time}}</time> <span class="badge badge--{{.Kind}}">{{.Kind}}</span> {{if .Ship}}<span class="chron__ship">{{.Ship}}</span> {{end}}<span class="chron__msg">{{.Message}}</span></li>{{end}}
 
 {{define "ship-hold"}}<div class="hold" id="{{.ID}}">
+  {{- $sym := .Symbol}}
   <p class="hold__total">Cargo {{.Cargo.Current}}/{{.Cargo.Capacity}}</p>
   {{if .Items}}<table class="hold__items">
     <thead><tr><th>Good</th><th class="num">Units</th></tr></thead>
-    <tbody>{{range .Items}}<tr><td>{{.Symbol}}</td><td class="num">{{commas (int64 .Units)}}</td></tr>
+    <tbody>{{range $i, $it := .Items}}
+      <tr><td>{{.Symbol}}</td><td class="num">{{commas (int64 .Units)}}</td></tr>
+      <tr class="hold__acts"><td colspan="2">
+        {{- if .Sell}}
+        <form class="act" method="post" action="/ships/{{$sym}}/act/sell" hx-post="/ships/{{$sym}}/act/sell" hx-target="#action-result" hx-swap="outerHTML">
+          <input type="hidden" name="good" value="{{.Symbol}}">
+          <label for="sell-{{$sym}}-{{$i}}">Units to sell</label>
+          <input id="sell-{{$sym}}-{{$i}}" name="units" type="number" min="1" inputmode="numeric" value="{{.Units}}">
+          <button type="submit">{{if .Priced}}Sell at {{commas .Price}}{{else}}Sell{{end}}</button>
+        </form>
+        {{- end}}
+        {{- if .Targets}}
+        <form class="act" method="post" action="/ships/{{$sym}}/act/transfer" hx-post="/ships/{{$sym}}/act/transfer" hx-target="#action-result" hx-swap="outerHTML">
+          <input type="hidden" name="good" value="{{.Symbol}}">
+          <label for="transfer-to-{{$sym}}-{{$i}}">Transfer to</label>
+          <select id="transfer-to-{{$sym}}-{{$i}}" name="to">
+            {{range .Targets}}<option value="{{.}}">{{.}}</option>
+            {{end}}
+          </select>
+          <label for="transfer-{{$sym}}-{{$i}}">Units to transfer</label>
+          <input id="transfer-{{$sym}}-{{$i}}" name="units" type="number" min="1" inputmode="numeric" value="{{.Units}}">
+          <button type="submit">Transfer</button>
+        </form>
+        {{- end}}
+        {{- range .Deliver}}{{template "deliver-form" .}}{{end}}
+        <form class="act" method="post" action="/ships/{{$sym}}/act/jettison" hx-post="/ships/{{$sym}}/act/jettison" hx-target="#action-result" hx-swap="outerHTML" hx-confirm="{{.Confirm}}">
+          <input type="hidden" name="good" value="{{.Symbol}}">
+          <input type="hidden" name="units" value="{{.Units}}">
+          <input type="hidden" name="confirm" value="yes">
+          <button type="submit" class="red">Jettison</button>
+        </form>
+      </td></tr>
     {{end}}</tbody>
   </table>{{else}}<p class="empty">The hold is empty.</p>{{end}}
+  {{- if .HasMarket}}
+  <h3 class="hold__market">Market</h3>
+  {{if .MarketErr}}<p class="error">{{.MarketErr}}</p>{{end}}
+  {{if not .Priced}}<p class="note">Prices appear while a vessel is present.</p>{{end}}
+  {{if .Goods}}<table class="hold__items">
+    <thead><tr><th>Good</th><th>Kind</th><th class="num">Buy</th><th class="num">Sell</th></tr></thead>
+    <tbody>{{range $i, $g := .Goods}}
+      <tr><td>{{.Symbol}}</td><td>{{.Kind}}</td><td class="num">{{if .Priced}}{{commas .Purchase}}{{else}}—{{end}}</td><td class="num">{{if .Priced}}{{commas .Sell}}{{else}}—{{end}}</td></tr>
+      {{- if .Buy}}
+      <tr class="hold__acts"><td colspan="4">
+        <form class="act" method="post" action="/ships/{{$sym}}/act/buy" hx-post="/ships/{{$sym}}/act/buy" hx-target="#action-result" hx-swap="outerHTML">
+          <input type="hidden" name="good" value="{{.Symbol}}">
+          <label for="buy-{{$sym}}-{{$i}}">Units to buy</label>
+          <input id="buy-{{$sym}}-{{$i}}" name="units" type="number" min="1" inputmode="numeric">
+          <button type="submit">Buy at {{commas .Purchase}}</button>
+        </form>
+      </td></tr>
+      {{- end}}
+    {{end}}</tbody>
+  </table>{{end}}
+  {{- end}}
 </div>{{end}}
+
+{{define "deliver-form"}}<form class="act" method="post" action="/ships/{{.Ship}}/act/deliver" hx-post="/ships/{{.Ship}}/act/deliver" hx-target="#action-result" hx-swap="outerHTML">
+  <input type="hidden" name="contract" value="{{.Contract}}">
+  <input type="hidden" name="good" value="{{.Good}}">
+  <label for="{{.InputID}}">Deliver {{.Good}} to {{.Destination}} ({{commas (int64 .Remaining)}} still needed)</label>
+  <input id="{{.InputID}}" name="units" type="number" min="1" inputmode="numeric" value="{{.Units}}">
+  <button type="submit">Deliver</button>
+</form>{{end}}
 
 {{define "ship-control"}}<div class="control" id="{{.ID}}">
   <form method="post" action="/ships/{{.Symbol}}/mode" hx-post="/ships/{{.Symbol}}/mode" hx-target="#action-result" hx-swap="outerHTML">
@@ -72,5 +143,19 @@
     <input type="hidden" name="confirm" value="yes">
     <button type="submit"{{if .Danger}} class="red"{{end}}>{{.Label}}</button>
   </form>
+  {{- end}}
+  {{- with .Surveys}}
+  <table class="result__table">
+    <thead><tr><th>Survey</th><th>Size</th><th>Deposits</th><th>Expires</th></tr></thead>
+    <tbody>{{range .}}<tr><td>{{.Signature}}</td><td>{{.Size}}</td><td>{{.Deposits}}</td><td><span class="countdown" data-countdown="{{.Expires}}"></span></td></tr>
+    {{end}}</tbody>
+  </table>
+  {{- end}}
+  {{- with .Scan}}
+  <table class="result__table">
+    <thead><tr><th>Symbol</th><th>Kind</th><th>Detail</th></tr></thead>
+    <tbody>{{range .}}<tr><td>{{.Symbol}}</td><td>{{.Kind}}</td><td>{{.Detail}}</td></tr>
+    {{end}}</tbody>
+  </table>
   {{- end -}}
 </div>{{end}}

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -12,6 +13,8 @@ import (
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/actions"
 	"github.com/dragonginger10/spacetraders-command-center/internal/control"
+	"github.com/dragonginger10/spacetraders-command-center/internal/dispatch"
+	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
 	"github.com/dragonginger10/spacetraders-command-center/internal/format"
 )
 
@@ -152,10 +155,11 @@ func (s *server) shipAct(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := act(r.Context(), s.Actions, ship, r.PostForm)
 	if err != nil {
-		s.respond(w, r, ship, resultView{Class: "error", Message: s.errorMessage(err)})
+		s.respond(w, r, ship, resultView{Class: "error", Message: s.errorMessage(err)}, false)
 		return
 	}
-	s.respond(w, r, ship, resultView{Class: "ok", Message: res.Message, Confirm: confirmFor(name, ship, res)})
+	view := withDetail(resultView{Class: "ok", Message: res.Message, Confirm: confirmFor(name, ship, res)}, res.Detail)
+	s.respond(w, r, ship, view, true)
 }
 
 // confirmFor turns a quote into the button that posts the real action.
@@ -177,17 +181,21 @@ func confirmFor(name, ship string, res actions.Result) *confirmView {
 }
 
 // respond answers a ship POST: the result fragment for htmx, else the
-// whole ship page with the result shown. A ship gone after a successful
-// action (scrapped) sends a plain request back to the Sanctum.
-func (s *server) respond(w http.ResponseWriter, r *http.Request, ship string, res resultView) {
+// whole ship page with the result shown. With panels set, the htmx answer
+// also carries out-of-band re-renders of the ship's panels, so controls
+// follow the new state without a reload; a ship gone (scrapped) gets none.
+// A ship gone after a successful plain request goes back to the Sanctum.
+func (s *server) respond(w http.ResponseWriter, r *http.Request, ship string, res resultView, panels bool) {
 	if isHTMX(r) {
 		html, ok := s.fragment("action-result", res)
 		if !ok {
 			http.Error(w, "Something went wrong.", http.StatusInternalServerError)
 			return
 		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write([]byte(html))
+		if sh, there := s.State.Ship(ship); panels && there {
+			html += s.oobPanels(dispatch.WithPriority(r.Context(), dispatch.Manual), sh)
+		}
+		writeHTML(w, html)
 		return
 	}
 	if _, ok := s.State.Ship(ship); !ok && res.Class == "ok" {
@@ -195,6 +203,45 @@ func (s *server) respond(w http.ResponseWriter, r *http.Request, ship string, re
 		return
 	}
 	s.renderShip(w, r, ship, res)
+}
+
+// oobPanels renders the ship's panels as htmx out-of-band swaps. A panel
+// that fails to render is left out; the page keeps its old copy.
+func (s *server) oobPanels(ctx context.Context, sh fleet.Ship) string {
+	p := s.panels(ctx, sh)
+	p.oob()
+	var b strings.Builder
+	for _, part := range []struct {
+		name string
+		data any
+	}{
+		{"helm-panel", p.Helm}, {"hold-panel", p.Hold}, {"deep-panel", p.Deep},
+		{"sight-panel", p.Sight}, {"shipwright-panel", p.Wright}, {"pacts-panel", p.Pacts},
+	} {
+		var buf bytes.Buffer
+		if err := s.pages["ship"].ExecuteTemplate(&buf, part.name, part.data); err != nil {
+			s.Logger.Error("render panel failed", "panel", part.name, "err", err)
+			continue
+		}
+		b.WriteString("\n")
+		b.Write(buf.Bytes())
+	}
+	return b.String()
+}
+
+// writeFragment writes a named partial, or a plain error when it fails.
+func (s *server) writeFragment(w http.ResponseWriter, name string, data any) {
+	html, ok := s.fragment(name, data)
+	if !ok {
+		http.Error(w, "Something went wrong.", http.StatusInternalServerError)
+		return
+	}
+	writeHTML(w, html)
+}
+
+func writeHTML(w http.ResponseWriter, html string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = w.Write([]byte(html))
 }
 
 // shipMode serves POST /ships/{symbol}/mode.
@@ -246,7 +293,7 @@ func (s *server) controlPost(w http.ResponseWriter, r *http.Request, fn func(ctx
 	}
 	ship := r.PathValue("symbol")
 	if _, ok := s.State.Ship(ship); !ok {
-		s.respond(w, r, ship, resultView{Class: "error", Message: msgNoVessel})
+		s.respond(w, r, ship, resultView{Class: "error", Message: msgNoVessel}, false)
 		return
 	}
 	msg, err := fn(r.Context(), ship)
@@ -258,8 +305,8 @@ func (s *server) controlPost(w http.ResponseWriter, r *http.Request, fn func(ctx
 			s.Logger.Error("ship control failed", "ship", ship, "err", err)
 			msg = "Something went wrong."
 		}
-		s.respond(w, r, ship, resultView{Class: "error", Message: msg})
+		s.respond(w, r, ship, resultView{Class: "error", Message: msg}, false)
 		return
 	}
-	s.respond(w, r, ship, resultView{Class: "ok", Message: msg})
+	s.respond(w, r, ship, resultView{Class: "ok", Message: msg}, false)
 }

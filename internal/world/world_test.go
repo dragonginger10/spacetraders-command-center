@@ -446,3 +446,21 @@ func TestShipyardRefetchedWhenUnpricedAndShipArrives(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 2, e.count("/waypoints/X1-TEST-A1/shipyard"))
 }
+
+func TestCachedMarketNeverFetches(t *testing.T) {
+	e := newEnv(t)
+	e.shipAt("X1-TEST-A1", "DOCKED")
+	_, ok, err := e.w.CachedMarket(e.ctx, "X1-TEST-A1")
+	require.NoError(t, err)
+	assert.False(t, ok, "never fetched")
+	assert.Zero(t, e.count("/market"))
+
+	first, err := e.w.Market(e.ctx, "X1-TEST-A1")
+	require.NoError(t, err)
+	e.clk.Advance(time.Hour) // stale, ship present: Market would fetch
+	got, ok, err := e.w.CachedMarket(e.ctx, "X1-TEST-A1")
+	require.NoError(t, err)
+	assert.True(t, ok)
+	assert.Equal(t, first, got)
+	assert.Equal(t, 1, e.count("/market"))
+}

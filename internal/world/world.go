@@ -392,6 +392,21 @@ func (w *World) fetchMarket(ctx context.Context, waypoint string) error {
 	})
 }
 
+// CachedMarket returns the stored copy of a waypoint's market and never
+// fetches. ok is false when it was never fetched. Live page updates use it,
+// so they cost no API calls.
+func (w *World) CachedMarket(ctx context.Context, waypoint string) (Market, bool, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if _, err := w.q().GetMarketFetch(ctx, waypoint); errors.Is(err, sql.ErrNoRows) {
+		return Market{}, false, nil
+	} else if err != nil {
+		return Market{}, false, fmt.Errorf("market fetch: %w", err)
+	}
+	m, err := w.loadMarket(ctx, waypoint)
+	return m, err == nil, err
+}
+
 func (w *World) loadMarket(ctx context.Context, waypoint string) (Market, error) {
 	at, err := w.q().GetMarketFetch(ctx, waypoint)
 	if err != nil {

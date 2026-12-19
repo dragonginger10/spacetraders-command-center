@@ -59,7 +59,7 @@ func (s *server) overview(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, c := range s.State.Contracts() {
 		if !c.Fulfilled && !contractExpired(c, now) {
-			d.Contracts = append(d.Contracts, contractCard(c))
+			d.Contracts = append(d.Contracts, contractCard(c, now))
 		}
 	}
 	st, _ := s.State.Status()

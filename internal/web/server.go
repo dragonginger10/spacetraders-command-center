@@ -2,6 +2,7 @@
 package web
 
 import (
+	"context"
 	"embed"
 	"fmt"
 	"html/template"
@@ -115,6 +116,12 @@ func New(d Deps) http.Handler {
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
 	mux.HandleFunc("GET /{$}", s.overview)
 	mux.HandleFunc("GET /contracts", s.contracts)
+	mux.HandleFunc("POST /contracts/{id}/accept", s.contractAct(func(ctx context.Context, id string) (actions.Result, error) {
+		return s.Actions.Accept(ctx, id)
+	}))
+	mux.HandleFunc("POST /contracts/{id}/fulfill", s.contractAct(func(ctx context.Context, id string) (actions.Result, error) {
+		return s.Actions.Fulfill(ctx, id)
+	}))
 	mux.HandleFunc("GET /log", s.logPage)
 	mux.HandleFunc("GET /log/rows", s.logRows)
 	mux.HandleFunc("GET /ships/{symbol}", s.shipPage)

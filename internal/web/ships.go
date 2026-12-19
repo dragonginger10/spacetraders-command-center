@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dragonginger10/spacetraders-command-center/internal/actions"
 	"github.com/dragonginger10/spacetraders-command-center/internal/control"
 	"github.com/dragonginger10/spacetraders-command-center/internal/dispatch"
 	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
@@ -30,6 +31,7 @@ type destView struct {
 // helmView is the Helm panel.
 type helmView struct {
 	Symbol            string
+	OOB               bool // the panel is an htmx out-of-band swap
 	InTransit, Docked bool
 	Cooling           bool
 	FlightMode        string
@@ -45,6 +47,8 @@ type helmView struct {
 type resultView struct {
 	Class, Message string
 	Confirm        *confirmView
+	Surveys        []surveyRow
+	Scan           []actions.ScanRow
 }
 
 // confirmView is the button a quote offers: it posts the real action with
@@ -58,9 +62,8 @@ type shipPageData struct {
 	Missing bool // unknown ship: the page says so and nothing else
 	Card    shipCardView
 	Control controlView
-	Helm    helmView
-	Hold    holdView
-	Result  resultView
+	shipPanels
+	Result resultView
 }
 
 // setting returns a ship's control setting. A read failure is logged and
@@ -93,11 +96,10 @@ func (s *server) renderShip(w http.ResponseWriter, r *http.Request, symbol strin
 	ctx := r.Context()
 	set := s.setting(ctx, symbol)
 	d := shipPageData{
-		Card:    shipCard(sh, set, time.Now()),
-		Control: shipControl(set),
-		Helm:    s.helm(dispatch.WithPriority(ctx, dispatch.Manual), sh),
-		Hold:    shipHold(sh),
-		Result:  res,
+		Card:       shipCard(sh, set, time.Now()),
+		Control:    shipControl(set),
+		shipPanels: s.panels(dispatch.WithPriority(ctx, dispatch.Manual), sh),
+		Result:     res,
 	}
 	s.render(w, r, "ship", sh.Symbol, "ship", d)
 }
@@ -107,29 +109,19 @@ func (s *server) notFound(w http.ResponseWriter, r *http.Request) {
 	s.renderStatus(w, r, http.StatusNotFound, "ship", "Lost", "", shipPageData{Missing: true})
 }
 
-// helm builds the Helm panel. World fetches use ctx's priority; failures
-// are logged and shown in place, so the rest of the page still works.
-func (s *server) helm(ctx context.Context, sh fleet.Ship) helmView {
+// helm builds the Helm panel from the system's waypoints (wpErr when they
+// could not be read) and the ship's current waypoint. The jump gate is
+// fetched once ever; failures are logged and shown in place, so the rest
+// of the page still works.
+func (s *server) helm(ctx context.Context, sh fleet.Ship, wps []world.Waypoint, wpErr error, here world.Waypoint, found bool) helmView {
 	h := helmView{
 		Symbol: sh.Symbol, FlightMode: sh.Nav.FlightMode, FlightModes: flightModes,
 		InTransit: sh.Nav.Status == "IN_TRANSIT", Docked: sh.Nav.Status == "DOCKED",
 		Cooling: sh.Cooldown != nil && sh.Cooldown.Expires.After(time.Now()),
 	}
-	if sh.Nav.System == "" {
-		return h
-	}
-	wps, err := s.World.Waypoints(ctx, sh.Nav.System)
-	if err != nil {
-		s.Logger.Warn("ship page: waypoints failed", "system", sh.Nav.System, "err", err)
+	if wpErr != nil {
 		h.WaypointsErr = genericError
 		return h
-	}
-	var here world.Waypoint
-	found := false
-	for _, wp := range wps {
-		if wp.Symbol == sh.Nav.Waypoint {
-			here, found = wp, true
-		}
 	}
 	for _, wp := range wps {
 		if wp.Symbol == sh.Nav.Waypoint {

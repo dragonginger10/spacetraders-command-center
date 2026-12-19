@@ -271,7 +271,7 @@ func TestSSEPing(t *testing.T) {
 }
 
 func TestContractCardOverfulfilledLabelMatchesBar(t *testing.T) {
-	v := contractCard(fleet.Contract{ID: "c", Deliver: []fleet.Delivery{{Good: "X", Required: 10, Fulfilled: 12}}})
+	v := contractCard(fleet.Contract{ID: "c", Deliver: []fleet.Delivery{{Good: "X", Required: 10, Fulfilled: 12}}}, time.Now())
 	assert.Equal(t, 100, v.Deliver[0].Pct)
 	assert.Equal(t, "100%", v.Deliver[0].Label)
 	assert.True(t, v.Deliver[0].Complete)

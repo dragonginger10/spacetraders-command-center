@@ -77,19 +77,6 @@ func shipCard(s fleet.Ship, set control.Setting, now time.Time) shipCardView {
 	return v
 }
 
-// holdView is a ship's cargo hold, the "ship-hold" fragment. Its id
-// prefix is "cargo-", never "ship-", so app.js never appends it to the
-// fleet list.
-type holdView struct {
-	ID, Symbol string
-	Cargo      gaugeView
-	Items      []fleet.CargoItem
-}
-
-func shipHold(s fleet.Ship) holdView {
-	return holdView{ID: "cargo-" + s.Symbol, Symbol: s.Symbol, Cargo: gauge(s.Cargo), Items: s.Items}
-}
-
 // roleOption is one choice of the role select.
 type roleOption struct {
 	Value, Label string
@@ -132,12 +119,16 @@ type deliveryView struct {
 
 type contractCardView struct {
 	ID, Faction, Type   string
+	CID                 string // the contract id, for the accept and fulfill routes
 	Accepted, Fulfilled bool
 	Deadline, AcceptBy  string // RFC3339, empty when unset
 	OnAccepted          int64
 	OnFulfilled         int64
 	Deliver             []deliveryView
 	Expired             bool
+	// CanAccept: not accepted and not expired. CanFulfill: accepted, not
+	// fulfilled or expired, and every delivery made.
+	CanAccept, CanFulfill bool
 }
 
 func rfc(t time.Time) string {
@@ -147,21 +138,27 @@ func rfc(t time.Time) string {
 	return t.UTC().Format(time.RFC3339)
 }
 
-func contractCard(c fleet.Contract) contractCardView {
+func contractCard(c fleet.Contract, now time.Time) contractCardView {
 	v := contractCardView{
-		ID: "contract-" + c.ID, Faction: c.Faction, Type: c.Type,
+		ID: "contract-" + c.ID, CID: c.ID, Faction: c.Faction, Type: c.Type,
 		Accepted: c.Accepted, Fulfilled: c.Fulfilled,
 		Deadline: rfc(c.Deadline), AcceptBy: rfc(c.AcceptBy),
 		OnAccepted: c.OnAccepted, OnFulfilled: c.OnFulfilled,
+		Expired: contractExpired(c, now),
 	}
+	allDone := true
 	for _, d := range c.Deliver {
 		g := gauge(fleet.Gauge{Current: d.Fulfilled, Capacity: d.Required})
-		v.Deliver = append(v.Deliver, deliveryView{
+		dv := deliveryView{
 			Good: d.Good, Destination: d.Destination, Required: d.Required, Done: d.Fulfilled,
 			Pct: min(g.Pct, 100), Label: capLabel(g), Empty: g.Empty,
 			Complete: !g.Empty && g.Pct >= 100,
-		})
+		}
+		allDone = allDone && (dv.Complete || dv.Empty)
+		v.Deliver = append(v.Deliver, dv)
 	}
+	v.CanAccept = !c.Accepted && !v.Expired
+	v.CanFulfill = c.Accepted && !c.Fulfilled && !v.Expired && allDone
 	return v
 }
 

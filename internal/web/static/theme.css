@@ -272,3 +272,16 @@ button.red:hover:not(:disabled) { background: var(--red); color: var(--bg-dark);
 .hold__items th { text-align: left; color: var(--muted); font-weight: 400; border-bottom: 1px solid var(--bg-hl); }
 .hold__items td, .hold__items th { padding: .25rem .4rem; }
 .hold__items .num { text-align: right; }
+.hold__acts td { padding-bottom: .6rem; }
+.hold__acts form.act:first-child { margin-top: 0; }
+.hold__market, .shippanel h3 { margin: 1rem 0 .25rem; }
+.note { color: var(--muted); margin: .25rem 0; }
+.result__table { width: 100%; border-collapse: collapse; margin-top: .5rem; }
+.result__table th { text-align: left; color: var(--muted); font-weight: 400; border-bottom: 1px solid var(--bg-hl); }
+.result__table td, .result__table th { padding: .25rem .4rem; overflow-wrap: anywhere; }
+
+/* Pacts: accept and fulfill live on the Pacts page; the Sanctum lists
+   open pacts only, so a pact fulfilled while it is open there is hidden. */
+.contract__acts { display: flex; gap: .6rem; margin-top: .75rem; }
+body[data-nav="sanctum"] .contract__acts { display: none; }
+body[data-nav="sanctum"] .contract--done {display:none}

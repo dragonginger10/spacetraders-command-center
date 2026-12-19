@@ -126,7 +126,7 @@ func (s *server) messages(ctx context.Context, ev bus.Event) []sseMsg {
 	switch p := ev.Payload.(type) {
 	case fleet.Ship:
 		card := shipCard(p, s.setting(ctx, p.Symbol), time.Now())
-		hold := shipHold(p)
+		hold := s.liveHold(ctx, p)
 		return append(s.swap(card.ID, "ship-card", card), s.swap(hold.ID, "ship-hold", hold)...)
 	case control.Setting:
 		sh, ok := s.State.Ship(p.Ship)
@@ -137,7 +137,7 @@ func (s *server) messages(ctx context.Context, ev bus.Event) []sseMsg {
 		ctl := shipControl(p)
 		return append(s.swap(card.ID, "ship-card", card), s.swap(ctl.ID, "ship-control", ctl)...)
 	case fleet.Contract:
-		card := contractCard(p)
+		card := contractCard(p, time.Now())
 		return s.swap(card.ID, "contract-card", card)
 	case fleet.Status:
 		return s.statusSwap(ctx, p)
