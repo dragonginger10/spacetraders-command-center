@@ -44,6 +44,9 @@ type Deps struct {
 	State   *fleet.State
 	Bus     *bus.Bus
 	History *history.History
+	// Closing is closed when the HTTP server begins shutting down; long-lived
+	// streams end on it. May be nil.
+	Closing <-chan struct{}
 }
 
 type server struct {

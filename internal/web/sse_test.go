@@ -169,8 +169,11 @@ func TestSSEUnsubscribesOnDisconnect(t *testing.T) {
 func TestSSESlowClientDoesNotBlock(t *testing.T) {
 	e, srv := sseServer(t)
 	e.openSSE(t, srv)
-	// A raw connection that never reads at all.
-	req, _ := http.NewRequest("GET", srv.URL+"/events", nil)
+	// A raw connection that never reads. With the bus dropping on full buffers
+	// this proves publishers do not block on a stalled subscriber; it does
+	// not exercise the write deadline (tiny payloads fit socket buffers).
+	req, err := http.NewRequest("GET", srv.URL+"/events", nil)
+	require.NoError(t, err)
 	req.Header.Set("Remote-User", "jp")
 	stuck, err := srv.Client().Do(req)
 	require.NoError(t, err)
@@ -242,9 +245,9 @@ func TestSSEPing(t *testing.T) {
 	old := pingInterval
 	pingInterval = 20 * time.Millisecond
 	t.Cleanup(func() { pingInterval = old })
-	e, srv := sseServer(t)
-	_ = e
-	req, _ := http.NewRequest("GET", srv.URL+"/events", nil)
+	_, srv := sseServer(t)
+	req, err := http.NewRequest("GET", srv.URL+"/events", nil)
+	require.NoError(t, err)
 	req.Header.Set("Remote-User", "jp")
 	resp, err := srv.Client().Do(req)
 	require.NoError(t, err)
@@ -264,4 +267,11 @@ func TestSSEPing(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("no ping")
 	}
+}
+
+func TestContractCardOverfulfilledLabelMatchesBar(t *testing.T) {
+	v := contractCard(fleet.Contract{ID: "c", Deliver: []fleet.Delivery{{Good: "X", Required: 10, Fulfilled: 12}}})
+	assert.Equal(t, 100, v.Deliver[0].Pct)
+	assert.Equal(t, "100%", v.Deliver[0].Label)
+	assert.True(t, v.Deliver[0].Complete)
 }

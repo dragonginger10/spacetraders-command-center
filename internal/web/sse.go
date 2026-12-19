@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html/template"
+	"io"
 	"net/http"
 	"time"
 
@@ -18,6 +19,9 @@ import (
 var pingInterval = 25 * time.Second
 
 const sseBuffer = 64
+
+// writeTimeout bounds each SSE write.
+const writeTimeout = 10 * time.Second
 
 type barView struct {
 	Class string
@@ -53,12 +57,22 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 	ch, unsub := s.Bus.Subscribe(sseBuffer)
 	defer unsub()
 
+	// send writes and flushes under a deadline so a client that stops reading
+	// cannot pin this goroutine.
+	send := func(msg string) error {
+		_ = rc.SetWriteDeadline(time.Now().Add(writeTimeout))
+		if _, err := io.WriteString(w, msg); err != nil {
+			return err
+		}
+		return rc.Flush()
+	}
+
 	h := w.Header()
 	h.Set("Content-Type", "text/event-stream")
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
-	if _, err := fmt.Fprint(w, ": ok\n\n"); err != nil || rc.Flush() != nil {
+	if send(": ok\n\n") != nil {
 		return
 	}
 
@@ -68,11 +82,13 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-s.Closing:
+			return
 		case <-ping.C:
 			if ctx.Err() != nil {
 				return
 			}
-			if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil || rc.Flush() != nil {
+			if send(": ping\n\n") != nil {
 				return
 			}
 		case ev, ok := <-ch:
@@ -88,7 +104,7 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 					s.Logger.Error("sse: encode failed", "event", m.name, "err", err)
 					continue
 				}
-				if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", m.name, b); err != nil || rc.Flush() != nil {
+				if send(fmt.Sprintf("event: %s\ndata: %s\n\n", m.name, b)) != nil {
 					return
 				}
 			}
@@ -135,10 +151,12 @@ func (s *server) credits(ctx context.Context, a fleet.Agent) sseMsg {
 func (s *server) statusSwap(ctx context.Context, st fleet.Status) []sseMsg {
 	agent, _ := s.State.Agent()
 	calls, err := s.Store.Q.GetAPICalls(ctx)
+	v := statusStrip(st, agent, calls)
 	if err != nil {
 		s.Logger.Warn("sse: api call count failed", "err", err)
+		v.APICallsUnknown = true
 	}
-	return s.swap("status-strip", "status-strip", statusStrip(st, agent, calls))
+	return s.swap("status-strip", "status-strip", v)
 }
 
 func (s *server) swap(id, tmpl string, data any) []sseMsg {

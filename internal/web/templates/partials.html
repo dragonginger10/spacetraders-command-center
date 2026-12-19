@@ -35,7 +35,7 @@
   <p class="strip__rank">{{if .Ranked}}Your rank: {{.Rank}}{{else}}Your rank: unranked{{end}}</p>
   <p class="strip__universe">{{commas (int64 .Agents)}} agents · {{commas (int64 .Ships)}} ships in the universe</p>
   {{else}}<p class="empty">The void is silent.</p>{{end}}
-  <p class="strip__calls">API calls this reset <span class="num">{{commas .APICalls}}</span></p>
+  <p class="strip__calls">API calls this reset <span class="num">{{if .APICallsUnknown}}—{{else}}{{commas .APICalls}}{{end}}</span></p>
 </section>{{end}}
 
 {{define "chronicle-row"}}<li class="chron" data-id="{{.ID}}"><time class="chron__time" datetime="{{.Full}}" title="{{.Full}}">{{.Time}}</time> <span class="badge badge--{{.Kind}}">{{.Kind}}</span> {{if .Ship}}<span class="chron__ship">{{.Ship}}</span> {{end}}<span class="chron__msg">{{.Message}}</span></li>{{end}}

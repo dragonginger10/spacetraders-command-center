@@ -124,8 +124,10 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 			return fmt.Errorf("start engine: %w", err)
 		}
 	}
+	closing := make(chan struct{})
 	handler := web.New(web.Deps{
-		Config: cfg, Onboarder: game.NewOnboarder(client, tok, st, log), Client: client,
+		Closing: closing,
+		Config:  cfg, Onboarder: game.NewOnboarder(client, tok, st, log), Client: client,
 		Tokens: tok, Store: st, Engine: eng, Logger: log,
 		State: state, Bus: events, History: hist,
 	})
@@ -139,6 +141,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 		onListen(ln.Addr().String())
 	}
 	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
+	srv.RegisterOnShutdown(func() { close(closing) })
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(ln) }()
 

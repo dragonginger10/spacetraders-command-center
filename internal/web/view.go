@@ -72,6 +72,14 @@ func shipCard(s fleet.Ship, now time.Time) shipCardView {
 	return v
 }
 
+// capLabel keeps the label consistent with the capped bar: over-fulfilled shows 100%.
+func capLabel(g gaugeView) string {
+	if g.Empty || g.Pct <= 100 {
+		return g.Label
+	}
+	return "100%"
+}
+
 func clampPct(p int) int { return max(0, min(100, p)) }
 
 type deliveryView struct {
@@ -109,7 +117,7 @@ func contractCard(c fleet.Contract) contractCardView {
 		g := gauge(fleet.Gauge{Current: d.Fulfilled, Capacity: d.Required})
 		v.Deliver = append(v.Deliver, deliveryView{
 			Good: d.Good, Destination: d.Destination, Required: d.Required, Done: d.Fulfilled,
-			Pct: min(g.Pct, 100), Label: g.Label, Empty: g.Empty,
+			Pct: min(g.Pct, 100), Label: capLabel(g), Empty: g.Empty,
 			Complete: !g.Empty && g.Pct >= 100,
 		})
 	}
@@ -124,15 +132,16 @@ type leaderView struct {
 }
 
 type statusView struct {
-	Loaded        bool
-	Status        string
-	Version       string
-	NextReset     string // RFC3339, empty when unknown
-	Leaders       []leaderView
-	Ranked        bool
-	Rank          int
-	Agents, Ships int
-	APICalls      int64
+	Loaded          bool
+	Status          string
+	Version         string
+	NextReset       string // RFC3339, empty when unknown
+	Leaders         []leaderView
+	Ranked          bool
+	Rank            int
+	Agents, Ships   int
+	APICalls        int64
+	APICallsUnknown bool
 }
 
 const leaderRows = 5
