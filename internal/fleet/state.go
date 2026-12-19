@@ -49,7 +49,8 @@ func (s *State) SetShips(ships []Ship) {
 	s.mu.Lock()
 	next := make(map[string]Ship, len(ships))
 	var changed []Ship
-	for _, sh := range ships {
+	for _, in := range ships {
+		sh := in.clone()
 		next[sh.Symbol] = sh
 		if old, ok := s.ships[sh.Symbol]; !ok || !reflect.DeepEqual(old, sh) {
 			changed = append(changed, sh)
@@ -58,18 +59,19 @@ func (s *State) SetShips(ships []Ship) {
 	s.ships, s.haveShips = next, true
 	s.mu.Unlock()
 	for _, sh := range changed {
-		s.publish(EventShip, sh)
+		s.publish(EventShip, sh.clone())
 	}
 }
 
 // PutShip stores one ship and publishes if it changed.
 func (s *State) PutShip(sh Ship) {
+	sh = sh.clone()
 	s.mu.Lock()
 	old, ok := s.ships[sh.Symbol]
 	s.ships[sh.Symbol] = sh
 	s.mu.Unlock()
 	if !ok || !reflect.DeepEqual(old, sh) {
-		s.publish(EventShip, sh)
+		s.publish(EventShip, sh.clone())
 	}
 }
 
@@ -78,7 +80,8 @@ func (s *State) SetContracts(cs []Contract) {
 	s.mu.Lock()
 	next := make(map[string]Contract, len(cs))
 	var changed []Contract
-	for _, c := range cs {
+	for _, in := range cs {
+		c := in.clone()
 		next[c.ID] = c
 		if old, ok := s.contracts[c.ID]; !ok || !reflect.DeepEqual(old, c) {
 			changed = append(changed, c)
@@ -87,29 +90,31 @@ func (s *State) SetContracts(cs []Contract) {
 	s.contracts = next
 	s.mu.Unlock()
 	for _, c := range changed {
-		s.publish(EventContract, c)
+		s.publish(EventContract, c.clone())
 	}
 }
 
 // PutContract stores one contract and publishes if it changed.
 func (s *State) PutContract(c Contract) {
+	c = c.clone()
 	s.mu.Lock()
 	old, ok := s.contracts[c.ID]
 	s.contracts[c.ID] = c
 	s.mu.Unlock()
 	if !ok || !reflect.DeepEqual(old, c) {
-		s.publish(EventContract, c)
+		s.publish(EventContract, c.clone())
 	}
 }
 
 // SetStatus stores the server status and publishes if it changed.
 func (s *State) SetStatus(st Status) {
+	st = st.clone()
 	s.mu.Lock()
 	changed := !s.haveStatus || !reflect.DeepEqual(s.status, st)
 	s.status, s.haveStatus = st, true
 	s.mu.Unlock()
 	if changed {
-		s.publish(EventStatus, st)
+		s.publish(EventStatus, st.clone())
 	}
 }
 
@@ -125,7 +130,7 @@ func (s *State) Ships() []Ship {
 	s.mu.RLock()
 	out := make([]Ship, 0, len(s.ships))
 	for _, sh := range s.ships {
-		out = append(out, sh)
+		out = append(out, sh.clone())
 	}
 	s.mu.RUnlock()
 	sort.Slice(out, func(i, j int) bool { return out[i].Symbol < out[j].Symbol })
@@ -137,7 +142,7 @@ func (s *State) Ship(symbol string) (Ship, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	sh, ok := s.ships[symbol]
-	return sh, ok
+	return sh.clone(), ok
 }
 
 // Contracts returns open contracts first, then by deadline (ties by ID).
@@ -145,7 +150,7 @@ func (s *State) Contracts() []Contract {
 	s.mu.RLock()
 	out := make([]Contract, 0, len(s.contracts))
 	for _, c := range s.contracts {
-		out = append(out, c)
+		out = append(out, c.clone())
 	}
 	s.mu.RUnlock()
 	sort.Slice(out, func(i, j int) bool {
@@ -165,7 +170,7 @@ func (s *State) Contracts() []Contract {
 func (s *State) Status() (Status, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.status, s.haveStatus
+	return s.status.clone(), s.haveStatus
 }
 
 // Loaded is true once both the agent and ships have been set.

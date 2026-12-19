@@ -200,3 +200,58 @@ func TestStateLoaded(t *testing.T) {
 	st.SetShips(nil)
 	require.True(t, st.Loaded())
 }
+
+func TestStateIsolatedFromCallers(t *testing.T) {
+	b := bus.New(nil)
+	ch, unsub := b.Subscribe(50)
+	defer unsub()
+	st := NewState(b)
+
+	sh := Ship{Symbol: "S", Cooldown: &Cooldown{Total: 5, Remaining: 5}}
+	ct := Contract{ID: "c", Deliver: []Delivery{{Good: "G", Required: 1}}}
+	stt := Status{Leaders: []Leader{{"A", 1}}}
+	st.SetShips([]Ship{sh})
+	st.SetContracts([]Contract{ct})
+	st.SetStatus(stt)
+	ev := drain(ch)
+
+	// mutate inputs and published payloads
+	sh.Cooldown.Remaining = 99
+	ct.Deliver[0].Required = 99
+	stt.Leaders[0].Credits = 99
+	for _, e := range ev {
+		switch p := e.Payload.(type) {
+		case Ship:
+			p.Cooldown.Remaining = 77
+		case Contract:
+			p.Deliver[0].Required = 77
+		case Status:
+			p.Leaders[0].Credits = 77
+		}
+	}
+	// mutate values read back
+	got, _ := st.Ship("S")
+	got.Cooldown.Remaining = 55
+	st.Ships()[0].Cooldown.Remaining = 55
+	st.Contracts()[0].Deliver[0].Required = 55
+	rs, _ := st.Status()
+	rs.Leaders[0].Credits = 55
+
+	got, _ = st.Ship("S")
+	require.Equal(t, 5, got.Cooldown.Remaining)
+	require.Equal(t, 1, st.Contracts()[0].Deliver[0].Required)
+	rs, _ = st.Status()
+	require.EqualValues(t, 1, rs.Leaders[0].Credits)
+}
+
+func TestStateNormalizesTimes(t *testing.T) {
+	b := bus.New(nil)
+	ch, unsub := b.Subscribe(10)
+	defer unsub()
+	st := NewState(b)
+	loc := time.FixedZone("x", 3600)
+	utc := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	st.PutShip(Ship{Symbol: "S", Nav: Nav{Arrival: utc}})
+	st.PutShip(Ship{Symbol: "S", Nav: Nav{Arrival: utc.In(loc)}})
+	require.Len(t, drain(ch), 1)
+}

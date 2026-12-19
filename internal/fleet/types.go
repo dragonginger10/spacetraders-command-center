@@ -80,3 +80,29 @@ const (
 	EventContract = "contract"
 	EventStatus   = "status"
 )
+
+func (s Ship) clone() Ship {
+	s.Nav.Departure, s.Nav.Arrival = norm(s.Nav.Departure), norm(s.Nav.Arrival)
+	if s.Cooldown != nil {
+		c := *s.Cooldown
+		c.Expires = norm(c.Expires)
+		s.Cooldown = &c
+	}
+	return s
+}
+
+func (c Contract) clone() Contract {
+	c.Deadline, c.AcceptBy = norm(c.Deadline), norm(c.AcceptBy)
+	if c.Deliver != nil {
+		c.Deliver = append([]Delivery(nil), c.Deliver...)
+	}
+	return c
+}
+
+func (s Status) clone() Status {
+	s.NextReset = norm(s.NextReset)
+	if s.Leaders != nil {
+		s.Leaders = append([]Leader(nil), s.Leaders...)
+	}
+	return s
+}

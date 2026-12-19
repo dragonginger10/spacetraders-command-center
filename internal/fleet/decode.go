@@ -145,9 +145,8 @@ func DecodeContractPage(body []byte) ([]Contract, Meta, error) {
 			Faction string `json:"factionSymbol"`
 			Type    string `json:"type"`
 			Terms   struct {
-				Deadline         time.Time `json:"deadline"`
-				DeadlineToAccept time.Time `json:"deadlineToAccept"`
-				Payment          struct {
+				Deadline time.Time `json:"deadline"`
+				Payment  struct {
 					OnAccepted  int64 `json:"onAccepted"`
 					OnFulfilled int64 `json:"onFulfilled"`
 				} `json:"payment"`
@@ -158,9 +157,10 @@ func DecodeContractPage(body []byte) ([]Contract, Meta, error) {
 					UnitsFulfilled    int    `json:"unitsFulfilled"`
 				} `json:"deliver"`
 			} `json:"terms"`
-			Accepted   bool      `json:"accepted"`
-			Fulfilled  bool      `json:"fulfilled"`
-			Expiration time.Time `json:"expiration"`
+			Accepted         bool      `json:"accepted"`
+			Fulfilled        bool      `json:"fulfilled"`
+			Expiration       time.Time `json:"expiration"`
+			DeadlineToAccept time.Time `json:"deadlineToAccept"`
 		} `json:"data"`
 		Meta wireMeta `json:"meta"`
 	}
@@ -173,7 +173,7 @@ func DecodeContractPage(body []byte) ([]Contract, Meta, error) {
 			ID: d.ID, Faction: d.Faction, Type: d.Type,
 			Accepted: d.Accepted, Fulfilled: d.Fulfilled,
 			Deadline:    norm(d.Terms.Deadline),
-			AcceptBy:    norm(d.Terms.DeadlineToAccept),
+			AcceptBy:    norm(d.DeadlineToAccept),
 			OnAccepted:  d.Terms.Payment.OnAccepted,
 			OnFulfilled: d.Terms.Payment.OnFulfilled,
 		}
