@@ -82,20 +82,27 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 	tok := tokens.New(st, v)
 
 	// The dispatcher outlives the HTTP server so in-flight handlers can finish their calls.
+	// Teardown is deferred so it runs on every return path, in reverse order of startup:
+	// engine stop, dispatcher stop (waited for), then store close.
 	dispCtx, stopDisp := context.WithCancel(context.WithoutCancel(ctx))
-	defer stopDisp()
 	disp := dispatch.New(dispatch.Options{
-		HTTP: http.DefaultClient, Tokens: tok, Counter: st.Q, Clock: clock.Real{},
+		HTTP: &http.Client{Timeout: 30 * time.Second}, Tokens: tok, Counter: st.Q, Clock: clock.Real{},
 		Rate: cfg.Rate, Burst: cfg.Burst, Logger: log,
 	})
 	dispDone := make(chan struct{})
 	go func() { defer close(dispDone); disp.Run(dispCtx) }()
+	defer func() {
+		stopDisp()
+		<-dispDone
+	}()
 
 	client, err := stapi.NewClientWithResponses(cfg.APIBase, stapi.WithHTTPClient(disp))
 	if err != nil {
 		return fmt.Errorf("api client: %w", err)
 	}
 	var eng engine.Engine = engine.Noop{}
+	// Stop on every return path, including when onboarding started the engine after boot.
+	defer func() { stopEngine(ctx, eng, log) }()
 	if tok.Ready(ctx) {
 		if err := eng.Start(ctx); err != nil {
 			return fmt.Errorf("start engine: %w", err)
@@ -130,11 +137,14 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 	if err := srv.Shutdown(sctx); err != nil {
 		log.Error("http shutdown", "err", err)
 	}
+	log.Info("stopped")
+	return result
+}
+
+func stopEngine(ctx context.Context, eng engine.Engine, log *slog.Logger) {
+	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+	defer cancel()
 	if err := eng.Stop(sctx); err != nil {
 		log.Error("engine stop", "err", err)
 	}
-	stopDisp()
-	<-dispDone
-	log.Info("stopped")
-	return result
 }

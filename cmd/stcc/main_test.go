@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -121,6 +122,7 @@ func TestEndToEnd(t *testing.T) {
 	require.Equal(t, http.StatusOK, resp.code)
 	assert.Contains(t, body, "BADGER")
 	in.stop(t)
+	assert.NotContains(t, in.out.String(), fake.AccountToken)
 
 	in = start(t, args...)
 	resp, body = in.do(t, "GET", "/", nil)
@@ -135,20 +137,24 @@ func TestStartupWithUnreadableKey(t *testing.T) {
 	args := []string{"--api-base", fake.URL(), "--data-dir", dir}
 
 	in := start(t, args...)
-	_, body := in.do(t, "POST", "/setup", url.Values{
+	resp, body := in.do(t, "POST", "/setup", url.Values{
 		"account_token": {fake.AccountToken}, "callsign": {"badger"}, "faction": {"COSMIC"},
 	})
-	_ = body
+	require.Equal(t, http.StatusSeeOther, resp.code, body)
+	assert.Equal(t, "/", resp.location)
 	in.stop(t)
 
 	keyPath := filepath.Join(dir, "secret.key")
 	require.NoError(t, os.WriteFile(keyPath, []byte("short"), 0o600))
 
 	in = start(t, args...)
-	resp, body := in.do(t, "GET", "/setup", nil)
+	resp, body = in.do(t, "GET", "/setup", nil)
 	require.Equal(t, http.StatusOK, resp.code)
 	assert.Contains(t, body, "The key that guards your tokens cannot be read. Fix or remove "+keyPath+", then restart.")
 	assert.Contains(t, in.out.String(), "token key unreadable")
+	resp, _ = in.do(t, "GET", "/", nil)
+	assert.Equal(t, http.StatusSeeOther, resp.code)
+	assert.Equal(t, "/setup", resp.location)
 
 	got, err := os.ReadFile(keyPath) //nolint:gosec // test path
 	require.NoError(t, err)
@@ -163,4 +169,23 @@ func TestHelpAndBadFlags(t *testing.T) {
 	err := run(context.Background(), []string{"--rate", "0"}, func(string) string { return "" }, &out)
 	require.Error(t, err)
 	assert.True(t, isConfigError(err))
+}
+
+func TestListenFailureTearsDownCleanly(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = ln.Close() })
+
+	done := make(chan error, 1)
+	go func() {
+		done <- run(context.Background(), []string{"--listen", ln.Addr().String(), "--data-dir", t.TempDir()},
+			func(string) string { return "" }, &syncBuf{})
+	}()
+	select {
+	case err := <-done:
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "listen")
+	case <-time.After(10 * time.Second):
+		t.Fatal("run did not return after listen failure")
+	}
 }
