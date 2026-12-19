@@ -27,6 +27,9 @@ const (
 	msgUnknownShip = "No such vessel answers."
 	msgNetwork     = "SpaceTraders could not be reached. Try again in a moment."
 	msgStopped     = "The command center is shutting down."
+	// msgUnread: a 2xx answer that could not be decoded. The action
+	// happened, so a retry could spend credits twice.
+	msgUnread = "SpaceTraders accepted the order, but its answer could not be read. Reload before trying again."
 )
 
 // Options configures New.
@@ -129,7 +132,9 @@ func (s *Service) raw(ctx context.Context, do send) ([]byte, error) {
 	return body, nil
 }
 
-// call sends one request at Manual priority and decodes a 2xx answer.
+// call sends one request at Manual priority and decodes a 2xx answer. A 2xx
+// answer that cannot be decoded is logged and becomes msgUnread: the
+// action happened, so the user must not simply retry.
 func (s *Service) call(ctx context.Context, do send) (fleet.Action, error) {
 	body, err := s.raw(ctx, do)
 	if err != nil {
@@ -137,7 +142,8 @@ func (s *Service) call(ctx context.Context, do send) (fleet.Action, error) {
 	}
 	a, err := fleet.DecodeAction(body)
 	if err != nil {
-		return fleet.Action{}, fmt.Errorf("action answer: %w", err)
+		s.o.Logger.Error("undecodable action answer", "err", err)
+		return fleet.Action{}, &Error{Message: msgUnread}
 	}
 	return a, nil
 }

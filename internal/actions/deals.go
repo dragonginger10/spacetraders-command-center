@@ -97,7 +97,9 @@ func (s *Service) PurchaseShip(ctx context.Context, shipType, waypoint string) (
 		return Result{}, err
 	}
 	if a.Ship == nil {
-		return Result{}, errors.New("purchase answer has no ship")
+		// plain already applied what was decoded (the agent's credits).
+		s.o.Logger.Error("purchase answer has no ship", "type", shipType, "waypoint", waypoint)
+		return Result{}, &Error{Message: msgUnread}
 	}
 	var paid int64
 	if a.Transaction != nil {

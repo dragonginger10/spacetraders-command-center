@@ -289,3 +289,44 @@ func TestNetworkErrorMessage(t *testing.T) {
 	_, err := e.svc.Orbit(e.ctx, ship1)
 	assert.Equal(t, "SpaceTraders could not be reached. Try again in a moment.", actionError(t, err))
 }
+
+const msgUnread = "SpaceTraders accepted the order, but its answer could not be read. Reload before trying again."
+
+// answering returns a Service whose API answers every request with status
+// and body, logging to logs.
+func (e *env) answering(t *testing.T, status int, body string, logs *strings.Builder) *actions.Service {
+	t.Helper()
+	fixed := doerFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}}, nil
+	})
+	client, err := stapi.NewClientWithResponses(e.srv.URL(), stapi.WithHTTPClient(fixed))
+	require.NoError(t, err)
+	o := e.opts
+	o.Client = client
+	o.Logger = slog.New(slog.NewTextHandler(logs, nil))
+	return actions.New(o)
+}
+
+func TestUnreadableAnswerSaysAccepted(t *testing.T) {
+	e := newEnv(t, fakest.Ship{Status: "DOCKED", Waypoint: "X1-TEST-A1"})
+	before := e.ship(t)
+	var logs strings.Builder
+	_, err := e.answering(t, http.StatusOK, "{not json", &logs).Orbit(e.ctx, ship1)
+	assert.Equal(t, msgUnread, actionError(t, err))
+	assert.Equal(t, before, e.ship(t), "nothing decoded, nothing written")
+	assert.Contains(t, logs.String(), "level=ERROR")
+	assert.NotContains(t, logs.String(), e.srv.ExistingAgentToken)
+}
+
+func TestPurchaseShipWithoutShipAppliesAgent(t *testing.T) {
+	e := newEnv(t, fakest.Ship{Status: "DOCKED", Waypoint: "X1-TEST-A1"})
+	var logs strings.Builder
+	body := `{"data":{"agent":{"symbol":"EXISTING","headquarters":"X1-TEST-A1","credits":123456,"startingFaction":"COSMIC","shipCount":2}}}`
+	_, err := e.answering(t, http.StatusCreated, body, &logs).PurchaseShip(e.ctx, "SHIP_PROBE", "X1-TEST-A1")
+	assert.Equal(t, msgUnread, actionError(t, err))
+	ag, ok := e.state.Agent()
+	require.True(t, ok)
+	assert.Equal(t, int64(123456), ag.Credits, "the decoded agent is applied")
+	assert.Contains(t, logs.String(), "level=ERROR")
+	assert.Empty(t, e.entries(t, "contract"))
+}
