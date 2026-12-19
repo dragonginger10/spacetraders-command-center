@@ -161,6 +161,32 @@ func TestStartupWithUnreadableKey(t *testing.T) {
 	assert.Equal(t, []byte("short"), got)
 }
 
+func TestStartupWithMissingKey(t *testing.T) {
+	fake := fakest.New(t)
+	dir := t.TempDir()
+	args := []string{"--api-base", fake.URL(), "--data-dir", dir}
+
+	in := start(t, args...)
+	resp, body := in.do(t, "POST", "/setup", url.Values{
+		"account_token": {fake.AccountToken}, "callsign": {"badger"}, "faction": {"COSMIC"},
+	})
+	require.Equal(t, http.StatusSeeOther, resp.code, body)
+	in.stop(t)
+
+	keyPath := filepath.Join(dir, "secret.key")
+	require.NoError(t, os.Remove(keyPath))
+
+	in = start(t, args...)
+	assert.Contains(t, in.out.String(), "stored tokens cannot be decrypted with the current key")
+	assert.Contains(t, in.out.String(), keyPath)
+	resp, body = in.do(t, "GET", "/setup", nil)
+	require.Equal(t, http.StatusOK, resp.code)
+	assert.Contains(t, body, "Your saved tokens can't be read with the current key ("+keyPath+"). "+
+		"If you restore the original key and restart, they'll work again. Continuing setup will replace them.")
+	assert.Contains(t, body, `<button type="submit">Open the Gate</button>`, "the form stays usable")
+	assert.NotContains(t, body, " disabled>")
+}
+
 func TestHelpAndBadFlags(t *testing.T) {
 	var out bytes.Buffer
 	require.NoError(t, run(context.Background(), []string{"--help"}, func(string) string { return "" }, &out))

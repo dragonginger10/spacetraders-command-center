@@ -2,6 +2,7 @@
 <section class="panel narrow">
   <h1>Bind Your Sigil</h1>
   {{if .Locked}}<p class="banner">The key that guards your tokens cannot be read. Fix or remove {{.KeyFile}}, then restart.</p>{{end}}
+  {{if .Undecryptable}}<p class="banner">Your saved tokens can't be read with the current key ({{.KeyFile}}). If you restore the original key and restart, they'll work again. Continuing setup will replace them.</p>{{end}}
   {{if .General}}<p class="banner">{{.General}}</p>{{end}}
   <form method="post" action="/setup" onsubmit="this.querySelector('button[type=submit]').disabled = true">
     <label for="account_token">Account token</label>

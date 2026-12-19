@@ -80,6 +80,9 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 		return fmt.Errorf("load key: %w", err)
 	}
 	tok := tokens.New(st, v)
+	if tok.Undecryptable(ctx) {
+		log.Error("stored tokens cannot be decrypted with the current key", "path", cfg.KeyFile)
+	}
 
 	// The dispatcher outlives the HTTP server so in-flight handlers can finish their calls.
 	// Teardown is deferred so it runs on every return path, in reverse order of startup:

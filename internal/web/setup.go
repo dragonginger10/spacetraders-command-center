@@ -12,13 +12,15 @@ import (
 var factions = []string{"COSMIC", "VOID", "GALACTIC", "QUANTUM", "DOMINION"}
 
 type setupData struct {
-	Locked   bool
-	KeyFile  string
-	Errors   map[string]string
-	General  string
-	Callsign string
-	Faction  string
-	Factions []string
+	Locked bool
+	// Undecryptable means saved tokens exist that the current key cannot open.
+	Undecryptable bool
+	KeyFile       string
+	Errors        map[string]string
+	General       string
+	Callsign      string
+	Faction       string
+	Factions      []string
 }
 
 func (s *server) setupPage(r *http.Request, callsign, faction string) setupData {
@@ -33,7 +35,7 @@ func (s *server) setupPage(r *http.Request, callsign, faction string) setupData 
 		faction = "COSMIC"
 	}
 	return setupData{
-		Locked: s.Tokens.Locked(), KeyFile: s.Config.KeyFile, Errors: map[string]string{},
+		Locked: s.Tokens.Locked(), Undecryptable: s.Tokens.Undecryptable(ctx), KeyFile: s.Config.KeyFile, Errors: map[string]string{},
 		Callsign: callsign, Faction: faction, Factions: factions,
 	}
 }

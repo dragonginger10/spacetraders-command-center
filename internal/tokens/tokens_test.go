@@ -124,3 +124,20 @@ func TestNormalizeToken(t *testing.T) {
 		assert.ErrorIs(t, err, tokens.ErrMalformed)
 	}
 }
+
+func TestUndecryptable(t *testing.T) {
+	ts, s, _ := setup(t)
+	ctx := context.Background()
+	assert.False(t, ts.Undecryptable(ctx), "nothing stored")
+
+	require.NoError(t, ts.Put(ctx, tokens.Account, secret.Secret("acct")))
+	assert.False(t, ts.Undecryptable(ctx), "readable tokens")
+
+	other, err := vault.LoadOrCreate(filepath.Join(t.TempDir(), "other.key"))
+	require.NoError(t, err)
+	assert.True(t, tokens.New(s, other).Undecryptable(ctx), "sealed row the current key cannot open")
+	assert.False(t, tokens.New(s, nil).Undecryptable(ctx), "locked is reported by Locked, not here")
+
+	require.NoError(t, ts.Wipe(ctx))
+	assert.False(t, tokens.New(s, other).Undecryptable(ctx), "nothing left to open")
+}

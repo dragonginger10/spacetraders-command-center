@@ -111,6 +111,21 @@ func (t *Store) Ready(ctx context.Context) bool {
 	return err == nil
 }
 
+// Undecryptable reports whether a stored token exists that the current key
+// cannot open, as after the key file was lost or swapped. It is false when the
+// store is locked.
+func (t *Store) Undecryptable(ctx context.Context) bool {
+	if t.v == nil {
+		return false
+	}
+	for _, kind := range []Kind{Agent, Account} {
+		if _, err := t.Get(ctx, kind); errors.Is(err, vault.ErrDecrypt) {
+			return true
+		}
+	}
+	return false
+}
+
 // Normalize cleans a pasted token: it trims whitespace, strips a
 // case-insensitive "Bearer " prefix, and rejects empty or whitespace-containing input.
 func Normalize(raw string) (secret.Secret, error) {
