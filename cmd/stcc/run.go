@@ -139,6 +139,10 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 	defer cancel()
 	if err := srv.Shutdown(sctx); err != nil {
 		log.Error("http shutdown", "err", err)
+		// Handlers still running past the timeout are cut off so teardown can proceed.
+		if err := srv.Close(); err != nil {
+			log.Error("http close", "err", err)
+		}
 	}
 	log.Info("stopped")
 	return result

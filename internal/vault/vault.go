@@ -76,6 +76,13 @@ func createKey(path string) ([]byte, error) {
 		_ = os.Remove(path) // we created it a moment ago; don't leave a partial key
 		return nil, fmt.Errorf("vault: write key file: %w", err)
 	}
+	// Flush to disk before tokens are sealed with this key: a crash must not
+	// leave sealed tokens behind an empty key file.
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		_ = os.Remove(path)
+		return nil, fmt.Errorf("vault: sync key file: %w", err)
+	}
 	if err := f.Close(); err != nil {
 		_ = os.Remove(path)
 		return nil, fmt.Errorf("vault: close key file: %w", err)

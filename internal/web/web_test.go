@@ -433,3 +433,21 @@ func TestFramingForbidden(t *testing.T) {
 		assert.Equal(t, "frame-ancestors 'none'", w.Header().Get("Content-Security-Policy"))
 	}
 }
+
+func TestPanicIs500WithoutRequestData(t *testing.T) {
+	logs := &syncBuf{}
+	s := &server{Deps: Deps{Logger: slog.New(slog.NewJSONHandler(logs, nil))}}
+	const tok = "panic-secret-token-123"
+	h := s.recoverer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		panic("boom with " + tok)
+	}))
+	r := httptest.NewRequest("POST", "/setup?q="+tok, strings.NewReader("account_token="+tok))
+	r.Header.Set("Authorization", "Bearer "+tok)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
+	assert.NotContains(t, w.Body.String(), tok)
+	assert.Contains(t, logs.String(), "handler panic")
+	assert.NotContains(t, logs.String(), tok)
+}
