@@ -12,11 +12,15 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/dragonginger10/spacetraders-command-center/internal/bus"
 	"github.com/dragonginger10/spacetraders-command-center/internal/clock"
 	"github.com/dragonginger10/spacetraders-command-center/internal/config"
 	"github.com/dragonginger10/spacetraders-command-center/internal/dispatch"
 	"github.com/dragonginger10/spacetraders-command-center/internal/engine"
+	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
 	"github.com/dragonginger10/spacetraders-command-center/internal/game"
+	"github.com/dragonginger10/spacetraders-command-center/internal/history"
+	"github.com/dragonginger10/spacetraders-command-center/internal/refresher"
 	"github.com/dragonginger10/spacetraders-command-center/internal/stapi"
 	"github.com/dragonginger10/spacetraders-command-center/internal/store"
 	"github.com/dragonginger10/spacetraders-command-center/internal/tokens"
@@ -103,7 +107,12 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 	if err != nil {
 		return fmt.Errorf("api client: %w", err)
 	}
-	var eng engine.Engine = engine.Noop{}
+	events := bus.New(log)
+	state := fleet.NewState(events)
+	hist := history.New(st, events, clock.Real{})
+	var eng engine.Engine = refresher.New(refresher.Options{
+		Client: client, State: state, History: hist, Clock: clock.Real{}, Logger: log,
+	})
 	// Stop on every return path, including when onboarding started the engine after boot.
 	defer func() { stopEngine(ctx, eng, log) }()
 	ready, err := tok.Ready(ctx)
@@ -118,6 +127,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 	handler := web.New(web.Deps{
 		Config: cfg, Onboarder: game.NewOnboarder(client, tok, st, log), Client: client,
 		Tokens: tok, Store: st, Engine: eng, Logger: log,
+		State: state, Bus: events, History: hist,
 	})
 
 	ln, err := net.Listen("tcp", cfg.Listen)

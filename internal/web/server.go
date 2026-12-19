@@ -10,9 +10,12 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/dragonginger10/spacetraders-command-center/internal/bus"
 	"github.com/dragonginger10/spacetraders-command-center/internal/config"
 	"github.com/dragonginger10/spacetraders-command-center/internal/engine"
+	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
 	"github.com/dragonginger10/spacetraders-command-center/internal/game"
+	"github.com/dragonginger10/spacetraders-command-center/internal/history"
 	"github.com/dragonginger10/spacetraders-command-center/internal/stapi"
 	"github.com/dragonginger10/spacetraders-command-center/internal/store"
 	"github.com/dragonginger10/spacetraders-command-center/internal/tokens"
@@ -36,6 +39,10 @@ type Deps struct {
 	Store  *store.Store
 	Engine engine.Engine
 	Logger *slog.Logger
+	// State, Bus and History feed the live dashboard.
+	State   *fleet.State
+	Bus     *bus.Bus
+	History *history.History
 }
 
 type server struct {

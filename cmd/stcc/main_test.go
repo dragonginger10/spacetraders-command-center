@@ -121,6 +121,14 @@ func TestEndToEnd(t *testing.T) {
 	resp, body = in.do(t, "GET", "/", nil)
 	require.Equal(t, http.StatusOK, resp.code)
 	assert.Contains(t, body, "BADGER")
+	assert.Eventually(t, func() bool { // onboarding started the refresher
+		for _, c := range fake.Calls() {
+			if c.Method == http.MethodGet && c.Path == "/my/ships" {
+				return true
+			}
+		}
+		return false
+	}, 5*time.Second, 10*time.Millisecond, "the refresher should load ships after setup")
 	in.stop(t)
 	assert.NotContains(t, in.out.String(), fake.AccountToken)
 

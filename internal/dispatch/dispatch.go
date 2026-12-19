@@ -88,7 +88,8 @@ func WithToken(ctx context.Context, tok secret.Secret) context.Context {
 	return context.WithValue(ctx, tokenKey, tok)
 }
 
-func priorityFrom(ctx context.Context) Priority {
+// PriorityFrom returns the priority set on ctx by WithPriority, or Automation.
+func PriorityFrom(ctx context.Context) Priority {
 	p, ok := ctx.Value(priorityKey).(Priority)
 	if !ok || p < Manual || p >= numPriorities {
 		return Automation
@@ -292,7 +293,7 @@ func (d *Dispatcher) Do(req *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	prio := priorityFrom(ctx)
+	prio := PriorityFrom(ctx)
 	replayable := req.Body == nil || req.Body == http.NoBody || req.GetBody != nil
 	isGet := req.Method == http.MethodGet
 	// A failed /register may still have created the agent: a retry would only be
