@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/bus"
+	"github.com/dragonginger10/spacetraders-command-center/internal/control"
 	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
+	"github.com/dragonginger10/spacetraders-command-center/internal/format"
 	"github.com/dragonginger10/spacetraders-command-center/internal/history"
 )
 
@@ -31,7 +33,7 @@ type barView struct {
 // templateFuncs are shared by every page and the SSE fragment set.
 func templateFuncs() template.FuncMap {
 	return template.FuncMap{
-		"commas":  commas,
+		"commas":  format.Commas,
 		"navItem": navItem,
 		"int64":   func(n int) int64 { return int64(n) },
 		"gaugeBar": func(class string, g gaugeView, low bool) barView {
@@ -114,12 +116,35 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 
 // messages maps one bus event to the SSE messages it produces.
 func (s *server) messages(ctx context.Context, ev bus.Event) []sseMsg {
+	if ev.Type == control.EventPause {
+		paused, _ := ev.Payload.(bool)
+		st, _ := s.State.Status()
+		strip := s.stripView(ctx, st)
+		strip.Paused = paused
+		return append(s.swap("status-strip", "status-strip", strip), s.swap("pause-banner", "pause-banner", paused)...)
+	}
+	if ev.Type == fleet.EventShipRemoved {
+		sym, ok := ev.Payload.(string)
+		if !ok {
+			return nil
+		}
+		return []sseMsg{{"remove", map[string]string{"id": "ship-" + sym}}}
+	}
 	switch p := ev.Payload.(type) {
 	case fleet.Ship:
-		card := shipCard(p, time.Now())
-		return s.swap(card.ID, "ship-card", card)
+		card := shipCard(p, s.setting(ctx, p.Symbol), time.Now())
+		hold := s.liveHold(ctx, p)
+		return append(s.swap(card.ID, "ship-card", card), s.swap(hold.ID, "ship-hold", hold)...)
+	case control.Setting:
+		sh, ok := s.State.Ship(p.Ship)
+		if !ok {
+			return nil
+		}
+		card := shipCard(sh, p, time.Now())
+		ctl := shipControl(p)
+		return append(s.swap(card.ID, "ship-card", card), s.swap(ctl.ID, "ship-control", ctl)...)
 	case fleet.Contract:
-		card := contractCard(p)
+		card := contractCard(p, time.Now())
 		return s.swap(card.ID, "contract-card", card)
 	case fleet.Status:
 		return s.statusSwap(ctx, p)
@@ -154,6 +179,7 @@ func (s *server) stripView(ctx context.Context, st fleet.Status) statusView {
 	agent, _ := s.State.Agent()
 	calls, err := s.Store.Q.GetAPICalls(ctx)
 	v := statusStrip(st, agent, calls)
+	v.Paused = s.paused(ctx)
 	if err != nil {
 		s.Logger.Warn("api call count failed", "err", err)
 		v.APICallsUnknown = true

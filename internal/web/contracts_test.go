@@ -2,7 +2,11 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
+	"io/fs"
+	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
@@ -12,8 +16,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/dragonginger10/spacetraders-command-center/internal/bus"
+	"github.com/dragonginger10/spacetraders-command-center/internal/dispatch"
+	"github.com/dragonginger10/spacetraders-command-center/internal/fakest"
 	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
 	"github.com/dragonginger10/spacetraders-command-center/internal/history"
+	"github.com/dragonginger10/spacetraders-command-center/internal/stapi"
 )
 
 func TestContractsPage(t *testing.T) {
@@ -25,7 +33,7 @@ func TestContractsPage(t *testing.T) {
 		{ID: "DONE", Faction: "COSMIC", Type: "PROCUREMENT", Accepted: true, Fulfilled: true, Deadline: now.Add(time.Hour), OnFulfilled: 5000},
 		{ID: "LATE", Faction: "COSMIC", Type: "PROCUREMENT", Accepted: true, Deadline: now.Add(48 * time.Hour), OnAccepted: 1000, OnFulfilled: 20000},
 		{ID: "SOON", Faction: "COSMIC", Type: "PROCUREMENT", Deadline: now.Add(24 * time.Hour), AcceptBy: now.Add(time.Hour), OnAccepted: 2000, OnFulfilled: 3000},
-	})
+	}, time.Now())
 	w := e.do("GET", "/contracts", nil, nil)
 	require.Equal(t, 200, w.Code, w.Body.String())
 	body := w.Body.String()
@@ -172,7 +180,7 @@ func TestOverviewExcludesExpiredPacts(t *testing.T) {
 		{ID: "LIVE", Accepted: true, Deadline: now.Add(time.Hour)},
 		{ID: "OLD", Accepted: true, Deadline: now.Add(-time.Hour)},
 		{ID: "NEVER", AcceptBy: now.Add(-time.Minute), Deadline: now.Add(time.Hour)},
-	})
+	}, time.Now())
 	body := e.overviewBody(t)
 	assert.Contains(t, body, `id="contract-LIVE"`)
 	assert.NotContains(t, body, `id="contract-OLD"`)
@@ -242,4 +250,163 @@ func TestChronicleTimeIsUTC(t *testing.T) {
 	v := chronicleRow(history.Entry{At: time.Date(2026, 12, 18, 13, 4, 5, 0, time.FixedZone("X", 5*3600))})
 	assert.Equal(t, "08:04:05", v.Time)
 	assert.Equal(t, "2026-12-18T08:04:05Z", v.Full)
+}
+
+func TestPactAcceptFulfillButtons(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	now := time.Now()
+	done := []fleet.Delivery{{Good: "IRON_ORE", Destination: "X1-TEST-A1", Required: 10, Fulfilled: 10}}
+	part := []fleet.Delivery{{Good: "IRON_ORE", Destination: "X1-TEST-A1", Required: 10, Fulfilled: 4}}
+	e.state.SetContracts([]fleet.Contract{
+		{ID: "OFFER", Deadline: now.Add(48 * time.Hour), AcceptBy: now.Add(time.Hour), Deliver: part},
+		{ID: "LAPSED", Deadline: now.Add(48 * time.Hour), AcceptBy: now.Add(-time.Hour), Deliver: part},
+		{ID: "READY", Accepted: true, Deadline: now.Add(time.Hour), Deliver: done},
+		{ID: "PARTIAL", Accepted: true, Deadline: now.Add(time.Hour), Deliver: part},
+		{ID: "DONE", Accepted: true, Fulfilled: true, Deadline: now.Add(time.Hour), Deliver: done},
+	}, now)
+	body := e.do("GET", "/contracts", nil, nil).Body.String()
+	assert.Contains(t, body, `id="action-result"`)
+	require.Len(t, forms(body, "/contracts/OFFER/accept"), 1)
+	require.Len(t, forms(body, "/contracts/READY/fulfill"), 1)
+	for _, id := range []string{"LAPSED", "READY", "PARTIAL", "DONE"} {
+		assert.Empty(t, forms(body, "/contracts/"+id+"/accept"), id)
+	}
+	for _, id := range []string{"OFFER", "LAPSED", "PARTIAL", "DONE"} {
+		assert.Empty(t, forms(body, "/contracts/"+id+"/fulfill"), id)
+	}
+	assert.Contains(t, forms(body, "/contracts/OFFER/accept")[0], "Accept")
+	assert.Contains(t, forms(body, "/contracts/READY/fulfill")[0], "Fulfill")
+}
+
+func TestAcceptRoute(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	now := time.Now()
+	offer := fakest.Contract{
+		ID: "BADGER-offer", Faction: "COSMIC", Type: "PROCUREMENT", Deadline: now.Add(48 * time.Hour),
+		AcceptBy: now.Add(time.Hour), TradeSymbol: "IRON_ORE", Destination: "X1-TEST-A1",
+		UnitsRequired: 10, OnAccepted: 1500, OnFulfilled: 9000,
+	}
+	ready := offer
+	ready.ID, ready.Accepted, ready.UnitsDone = "BADGER-ready", true, 10
+	e.fake.PutContract("BADGER", offer)
+	e.fake.PutContract("BADGER", ready)
+	e.state.SetContracts([]fleet.Contract{
+		{ID: "BADGER-offer", Deadline: offer.Deadline, AcceptBy: offer.AcceptBy, OnAccepted: 1500, OnFulfilled: 9000},
+		{ID: "BADGER-ready", Accepted: true, Deadline: offer.Deadline, OnAccepted: 1500, OnFulfilled: 9000},
+	}, now)
+
+	// Cross-origin: rejected, nothing called.
+	before := len(e.fake.Calls())
+	evil := map[string]string{"Origin": "https://evil.example", "HX-Request": "true"}
+	assert.Equal(t, http.StatusForbidden, e.do("POST", "/contracts/BADGER-offer/accept", url.Values{}, evil).Code)
+	assert.Equal(t, http.StatusForbidden, e.do("POST", "/contracts/BADGER-ready/fulfill", url.Values{}, evil).Code)
+	assert.Len(t, e.fake.Calls(), before)
+
+	w := e.do("POST", "/contracts/BADGER-offer/accept", url.Values{}, htmx)
+	require.Equal(t, http.StatusOK, w.Code)
+	body := w.Body.String()
+	assert.True(t, strings.HasPrefix(strings.TrimSpace(body), `<div id="action-result" class="result result--ok"`), body)
+	assert.Contains(t, body, "Pact accepted. &#43;1,500 credits.", "html/template writes + as an entity")
+	assert.NotContains(t, body, "<html")
+	var c fleet.Contract
+	for _, x := range e.state.Contracts() {
+		if x.ID == "BADGER-offer" {
+			c = x
+		}
+	}
+	assert.True(t, c.Accepted)
+
+	// Again: the API's own refusal, as a page without htmx.
+	w = e.do("POST", "/contracts/BADGER-offer/accept", url.Values{}, nil)
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), "<!doctype html>")
+	assert.Contains(t, w.Body.String(), "result--error")
+	assert.Contains(t, w.Body.String(), "Contract has already been accepted.")
+
+	w = e.do("POST", "/contracts/BADGER-ready/fulfill", url.Values{}, htmx)
+	assert.Contains(t, w.Body.String(), "Pact fulfilled. &#43;9,000 credits.")
+}
+
+func TestExpiredInSwap(t *testing.T) {
+	e, srv := sseServer(t)
+	c := e.openSSE(t, srv)
+	waitSubs(t, e.bus, 1)
+	e.bus.Publish(bus.Event{Type: fleet.EventContract, Payload: fleet.Contract{
+		ID: "late", Accepted: true, Deadline: time.Now().Add(-time.Hour),
+	}})
+	ev := c.next(t)
+	var p map[string]string
+	require.NoError(t, json.Unmarshal([]byte(ev.data), &p))
+	assert.Equal(t, "contract-late", p["id"])
+	assert.Contains(t, p["html"], ">Expired</span>")
+}
+
+func TestFulfilledHiddenOnSanctum(t *testing.T) {
+	e, srv := sseServer(t)
+	c := e.openSSE(t, srv)
+	waitSubs(t, e.bus, 1)
+	e.bus.Publish(bus.Event{Type: fleet.EventContract, Payload: fleet.Contract{
+		ID: "won", Accepted: true, Fulfilled: true, Deadline: time.Now().Add(time.Hour),
+	}})
+	ev := c.next(t)
+	var p map[string]string
+	require.NoError(t, json.Unmarshal([]byte(ev.data), &p))
+	assert.Regexp(t, `class="[^"]*\bcontract--done\b`, p["html"])
+
+	css, err := fs.ReadFile(staticFS, "static/theme.css")
+	require.NoError(t, err)
+	assert.Regexp(t, `body\[data-nav="sanctum"\] \.contract--done\s*\{\s*display:\s*none;?\s*\}`, string(css))
+
+	// The Pacts page still shows it; an open pact has no done class.
+	e.state.SetContracts([]fleet.Contract{
+		{ID: "won", Accepted: true, Fulfilled: true, Deadline: time.Now().Add(time.Hour)},
+		{ID: "open", Accepted: true, Deadline: time.Now().Add(time.Hour)},
+	}, time.Now())
+	page := e.do("GET", "/contracts", nil, nil).Body.String()
+	assert.Contains(t, page, `id="contract-won"`)
+	assert.NotRegexp(t, `class="[^"]*contract--done[^"]*" id="contract-open"`, page)
+}
+
+// loadContracts fills State's pacts from the fake, as the refresher would.
+func (e *env) loadContracts(t *testing.T) {
+	t.Helper()
+	ctx := dispatch.WithPriority(context.Background(), dispatch.Background)
+	resp, err := e.client.GetContracts(ctx, &stapi.GetContractsParams{})
+	require.NoError(t, err)
+	body, err := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+	list, _, err := fleet.DecodeContractPage(body)
+	require.NoError(t, err)
+	e.state.SetContracts(list, time.Now())
+}
+
+// TestFixturePactsRender: the fake's seeded pacts show on the Sanctum and
+// the Pacts page, and the accepted one completes with Deliver then Fulfill.
+func TestFixturePactsRender(t *testing.T) {
+	e := shipEnv(t)
+	e.loadContracts(t)
+
+	sanctum := e.overviewBody(t)
+	assert.Contains(t, sanctum, `id="contract-BADGER-contract-1"`)
+	assert.Contains(t, sanctum, "95 / 100")
+	assert.Contains(t, sanctum, `id="contract-BADGER-contract-2"`)
+	assert.Contains(t, sanctum, "ALUMINUM_ORE")
+
+	pacts := e.do("GET", "/contracts", nil, nil).Body.String()
+	assert.Len(t, forms(pacts, "/contracts/BADGER-contract-2/accept"), 1)
+	assert.Empty(t, forms(pacts, "/contracts/BADGER-contract-1/fulfill"), "5 units still owed")
+	assert.Contains(t, pacts, `data-open-count="2"`)
+
+	w := e.do("POST", "/ships/BADGER-1/act/deliver", url.Values{"contract": {"BADGER-contract-1"}, "good": {"IRON_ORE"}, "units": {"5"}}, htmx)
+	assert.Contains(t, w.Body.String(), "BADGER-1 delivered 5 IRON_ORE to a pact.")
+	pacts = e.do("GET", "/contracts", nil, nil).Body.String()
+	assert.Len(t, forms(pacts, "/contracts/BADGER-contract-1/fulfill"), 1)
+	w = e.do("POST", "/contracts/BADGER-contract-1/fulfill", url.Values{}, htmx)
+	assert.Contains(t, w.Body.String(), "Pact fulfilled. &#43;50,000 credits.")
+	w = e.do("POST", "/contracts/BADGER-contract-2/accept", url.Values{}, htmx)
+	assert.Contains(t, w.Body.String(), "Pact accepted. &#43;4,000 credits.")
 }

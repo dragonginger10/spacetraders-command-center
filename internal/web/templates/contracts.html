@@ -2,6 +2,7 @@
 <section class="sanctum__section">
   <h2 class="section-title">Pacts</h2>
   <p class="pacts__summary" data-open-count="{{.OpenCount}}" data-to-earn="{{.ToEarn}}"><span class="num">{{.OpenCount}}</span> open · <span class="num">{{commas .ToEarn}}</span> credits still to earn</p>
+  {{template "action-result" .Result}}
   <div class="cards" data-swap-list="contract">
     {{range .Cards}}{{template "contract-card" .}}
     {{else}}<p class="empty">No pacts are sealed.</p>{{end}}

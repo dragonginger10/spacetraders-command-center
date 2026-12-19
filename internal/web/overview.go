@@ -8,6 +8,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/dragonginger10/spacetraders-command-center/internal/control"
+	"github.com/dragonginger10/spacetraders-command-center/internal/format"
 )
 
 type overviewData struct {
@@ -47,12 +50,16 @@ func (s *server) overview(w http.ResponseWriter, r *http.Request) {
 	d.Series = s.seriesJSON(ctx)
 
 	now := time.Now()
+	settings, err := s.Control.All(ctx)
+	if err != nil {
+		s.Logger.Warn("overview: ship control failed", "err", err)
+	}
 	for _, sh := range s.State.Ships() {
-		d.Ships = append(d.Ships, shipCard(sh, now))
+		d.Ships = append(d.Ships, shipCard(sh, settingOr(settings, sh.Symbol), now))
 	}
 	for _, c := range s.State.Contracts() {
 		if !c.Fulfilled && !contractExpired(c, now) {
-			d.Contracts = append(d.Contracts, contractCard(c))
+			d.Contracts = append(d.Contracts, contractCard(c, now))
 		}
 	}
 	st, _ := s.State.Status()
@@ -74,7 +81,7 @@ func (s *server) perHourText(ctx context.Context) string {
 	if ph < 0 {
 		sign, ph = "−", -ph
 	}
-	return fmt.Sprintf("%s%s / hr", sign, commas(ph))
+	return fmt.Sprintf("%s%s / hr", sign, format.Commas(ph))
 }
 
 func (s *server) seriesJSON(ctx context.Context) template.JS {
@@ -93,4 +100,41 @@ func (s *server) seriesJSON(ctx context.Context) template.JS {
 	}
 	b.WriteByte(']')
 	return template.JS(b.String()) //nolint:gosec // built from integers only
+}
+
+// settingOr is a ship's stored setting, else the default for a new ship.
+func settingOr(all map[string]control.Setting, ship string) control.Setting {
+	if set, ok := all[ship]; ok {
+		return set
+	}
+	return control.Setting{Ship: ship, Role: control.RoleNone, Mode: control.ModeAuto}
+}
+
+// paused reports the global pause. A failed read counts as running, and is logged.
+func (s *server) paused(ctx context.Context) bool {
+	p, err := s.Control.Paused(ctx)
+	if err != nil {
+		s.Logger.Warn("pause state failed", "err", err)
+	}
+	return p
+}
+
+// fleetPause serves POST /fleet/pause and /fleet/resume. The pages follow
+// over SSE, so htmx gets an empty answer and a plain form returns to the Sanctum.
+func (s *server) fleetPause(pause bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !s.ready(w, r) {
+			return
+		}
+		if err := s.Control.SetPaused(r.Context(), pause); err != nil {
+			s.Logger.Error("set pause failed", "err", err)
+			http.Error(w, "Something went wrong.", http.StatusInternalServerError)
+			return
+		}
+		if r.Header.Get("HX-Request") == "true" {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+	}
 }

@@ -5,6 +5,7 @@
 package db
 
 import (
+	"database/sql"
 	"time"
 )
 
@@ -35,13 +36,91 @@ type Event struct {
 	Message string
 }
 
+type JumpGate struct {
+	Waypoint    string
+	Connections string
+	FetchedAt   time.Time
+}
+
+type Market struct {
+	Waypoint  string
+	FetchedAt time.Time
+}
+
+type MarketGood struct {
+	Waypoint string
+	Good     string
+	Kind     string
+	Purchase sql.NullInt64
+	Sell     sql.NullInt64
+	Supply   sql.NullString
+	Activity sql.NullString
+	Volume   sql.NullInt64
+}
+
 type Setting struct {
 	Key   string
 	Value string
+}
+
+type ShipControl struct {
+	Symbol    string
+	Role      string
+	Mode      string
+	UpdatedAt time.Time
+}
+
+type Shipyard struct {
+	Waypoint  string
+	FetchedAt time.Time
+}
+
+type ShipyardShip struct {
+	Waypoint string
+	Type     string
+	Name     string
+	Price    sql.NullInt64
+	Supply   sql.NullString
+}
+
+type Survey struct {
+	Signature string
+	Waypoint  string
+	Size      string
+	Deposits  string
+	ExpiresAt time.Time
+	Raw       string
+}
+
+type SystemFetch struct {
+	System    string
+	FetchedAt time.Time
 }
 
 type Token struct {
 	Kind      string
 	Sealed    []byte
 	UpdatedAt time.Time
+}
+
+type Transaction struct {
+	ID           int64
+	At           time.Time
+	Ship         string
+	Waypoint     string
+	Good         string
+	Type         string
+	Units        int64
+	PricePerUnit int64
+	Total        int64
+}
+
+type Waypoint struct {
+	Symbol  string
+	System  string
+	Type    string
+	X       int64
+	Y       int64
+	Traits  string
+	Charted int64
 }

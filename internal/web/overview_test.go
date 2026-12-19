@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
+	"github.com/dragonginger10/spacetraders-command-center/internal/format"
 )
 
 func (e *env) overviewBody(t *testing.T) string {
@@ -56,7 +57,7 @@ func twoShips() []fleet.Ship {
 func TestOverviewShowsFleet(t *testing.T) {
 	e := newEnv(t)
 	e.onboard(t)
-	e.state.SetShips(twoShips())
+	e.state.SetShips(twoShips(), time.Now())
 	body := e.overviewBody(t)
 	assert.Contains(t, body, `id="ship-BADGER-1"`)
 	assert.Contains(t, body, `id="ship-BADGER-2"`)
@@ -74,7 +75,7 @@ func TestShipCardZeroCapacity(t *testing.T) {
 	e := newEnv(t)
 	e.onboard(t)
 	e.state.SetShips([]fleet.Ship{{Symbol: "PROBE-1", Name: "Probe", Role: "SATELLITE", Frame: "Probe",
-		Nav: fleet.Nav{Status: "DOCKED", Waypoint: "X1-T-A1"}}})
+		Nav: fleet.Nav{Status: "DOCKED", Waypoint: "X1-T-A1"}}}, time.Now())
 	body := e.overviewBody(t)
 	i := strings.Index(body, `id="ship-PROBE-1"`)
 	require.GreaterOrEqual(t, i, 0)
@@ -94,7 +95,7 @@ func TestOverviewContracts(t *testing.T) {
 			Deadline: time.Now().Add(48 * time.Hour),
 			Deliver:  []fleet.Delivery{{Good: "IRON_ORE", Destination: "X1-T-A1", Required: 100, Fulfilled: 30}}},
 		{ID: "done1", Faction: "COSMIC", Type: "PROCUREMENT", Accepted: true, Fulfilled: true},
-	})
+	}, time.Now())
 	body := e.overviewBody(t)
 	assert.Contains(t, body, `id="contract-open1"`)
 	assert.NotContains(t, body, "contract-done1")
@@ -104,7 +105,7 @@ func TestOverviewContracts(t *testing.T) {
 	assert.Contains(t, body, `data-swap-list="contract"`)
 	assert.NotContains(t, body, "No pacts are sealed.")
 
-	e.state.SetContracts([]fleet.Contract{{ID: "done1", Fulfilled: true}})
+	e.state.SetContracts([]fleet.Contract{{ID: "done1", Fulfilled: true}}, time.Now())
 	assert.Contains(t, e.overviewBody(t), "No pacts are sealed.")
 }
 
@@ -112,7 +113,7 @@ func TestOverviewTreasury(t *testing.T) {
 	e := newEnv(t)
 	e.onboard(t)
 	ctx := context.Background()
-	e.state.SetAgent(fleet.Agent{Symbol: "BADGER", Faction: "COSMIC", Headquarters: "X1-T-A1", Credits: 175000})
+	e.state.SetAgent(fleet.Agent{Symbol: "BADGER", Faction: "COSMIC", Headquarters: "X1-T-A1", Credits: 175000}, time.Now())
 	require.NoError(t, e.hist.SampleCredits(ctx, 175000))
 	body := e.overviewBody(t)
 	assert.Regexp(t, `<p class="stat" data-credits="175000">175,000</p>`, body)
@@ -149,7 +150,7 @@ func TestOverviewTreasury(t *testing.T) {
 func TestLeaderboardEscaped(t *testing.T) {
 	e := newEnv(t)
 	e.onboard(t)
-	e.state.SetAgent(fleet.Agent{Symbol: "BADGER", Credits: 5})
+	e.state.SetAgent(fleet.Agent{Symbol: "BADGER", Credits: 5}, time.Now())
 	e.state.SetStatus(fleet.Status{Status: "SpaceTraders is currently online", Version: "v2", Agents: 9, Ships: 20,
 		Leaders: []fleet.Leader{{Symbol: "<script>alert(1)</script>", Credits: 900}, {Symbol: "BADGER", Credits: 5}}})
 	body := e.overviewBody(t)
@@ -175,7 +176,7 @@ func TestOverviewAPICalls(t *testing.T) {
 	require.NoError(t, err)
 	body := e.overviewBody(t)
 	assert.Contains(t, body, "API calls this reset")
-	assert.Regexp(t, `class="num">`+commas(n)+`</span>`, body)
+	assert.Regexp(t, `class="num">`+format.Commas(n)+`</span>`, body)
 }
 
 func TestShipCardSymbolOnlyWhenNameDiffers(t *testing.T) {
@@ -184,7 +185,7 @@ func TestShipCardSymbolOnlyWhenNameDiffers(t *testing.T) {
 	e.state.SetShips([]fleet.Ship{
 		{Symbol: "VOID-1", Name: "VOID-1", Role: "COMMAND", Nav: fleet.Nav{Status: "DOCKED", Waypoint: "X1-T-A1"}},
 		{Symbol: "VOID-2", Name: "Miner", Role: "EXCAVATOR", Nav: fleet.Nav{Status: "DOCKED", Waypoint: "X1-T-A1"}},
-	})
+	}, time.Now())
 	body := e.overviewBody(t)
 	card := func(id string) string {
 		i := strings.Index(body, `id="ship-`+id+`"`)

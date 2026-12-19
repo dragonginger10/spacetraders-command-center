@@ -221,6 +221,11 @@ button.red:hover:not(:disabled) { background: var(--red); color: var(--bg-dark);
 .badge--contract { color: var(--yellow); border-color: var(--yellow); }
 .badge--engine { color: var(--purple); border-color: var(--purple); }
 .badge--error { color: var(--red); border-color: var(--red); }
+.badge--action { color: var(--pink); border-color: var(--pink); }
+.badge--control { color: var(--orange); border-color: var(--orange); }
+.badge--auto { color: var(--green); border-color: var(--green); }
+.badge--manual { color: var(--orange); border-color: var(--orange); }
+.strip__pause { margin-top: .75rem; }
 .chron { padding: .25rem 0; list-style: none; }
 .chron__time { color: var(--muted); font-variant-numeric: tabular-nums; }
 .chron__ship { color: var(--cyan); }
@@ -243,3 +248,45 @@ button.red:hover:not(:disabled) { background: var(--red); color: var(--bg-dark);
 .chronicle__filters input { flex: 1 1 14rem; }
 .chronicle__older { padding: .75rem 0; }
 .chronicle__older a { color: var(--cyan); }
+
+/* Ship page: the result line, then the panels. */
+.shippage { display: grid; gap: 1.25rem; }
+.shippage__title { margin: 0; }
+.shippage__panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr)); gap: 1.25rem; align-items: start; }
+.shippanel { min-width: 0; }
+.shippanel select, .shippanel input:not([type="checkbox"]) { width: 100%; min-width: 0; text-overflow: ellipsis; }
+.shippanel .ship { border: 0; padding: 0; background: none; }
+.shippanel .ship::before { display: none; }
+.ship__name a { color: inherit; }
+.ship__name a:hover { color: var(--pink); }
+.ship__control { margin: 0 0 .25rem; }
+.ship__role { color: var(--fg); }
+.control form, form.act { margin-top: .75rem; }
+.control form + form, form.act + form.act { border-top: 1px solid var(--bg-hl); padding-top: .75rem; }
+.control button, form.act button { margin-top: .25rem; }
+.result:empty { display: none; }
+.result { background: var(--bg-dark); border-left: 2px solid var(--muted); padding: .6rem 1rem; }
+.result--ok { border-left-color: var(--green); }
+.result--ok .result__msg { color: var(--green); }
+.result--error { border-left-color: var(--red); }
+.result--error .result__msg { color: var(--red); }
+.result__msg { margin: 0; }
+.result form { margin-top: .5rem; }
+.hold__total { margin: 0 0 .5rem; }
+.hold__items { width: 100%; border-collapse: collapse; }
+.hold__items th { text-align: left; color: var(--muted); font-weight: 400; border-bottom: 1px solid var(--bg-hl); }
+.hold__items td, .hold__items th { padding: .25rem .4rem; }
+.hold__items .num { text-align: right; }
+.hold__acts td { padding-bottom: .6rem; }
+.hold__acts form.act:first-child { margin-top: 0; }
+.hold__market, .shippanel h3 { margin: 1rem 0 .25rem; }
+.note { color: var(--muted); margin: .25rem 0; }
+.result__table { width: 100%; border-collapse: collapse; margin-top: .5rem; }
+.result__table th { text-align: left; color: var(--muted); font-weight: 400; border-bottom: 1px solid var(--bg-hl); }
+.result__table td, .result__table th { padding: .25rem .4rem; overflow-wrap: anywhere; }
+
+/* Pacts: accept and fulfill live on the Pacts page; the Sanctum lists
+   open pacts only, so a pact fulfilled while it is open there is hidden. */
+.contract__acts { display: flex; gap: .6rem; margin-top: .75rem; }
+body[data-nav="sanctum"] .contract__acts { display: none; }
+body[data-nav="sanctum"] .contract--done {display:none}

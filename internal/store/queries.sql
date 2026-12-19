@@ -65,3 +65,112 @@ LIMIT sqlc.arg(max_rows);
 
 -- name: DistinctEventShips :many
 SELECT DISTINCT ship FROM events WHERE ship <> '' ORDER BY ship;
+
+-- name: UpsertWaypoint :exec
+INSERT INTO waypoints (symbol, system, type, x, y, traits, charted) VALUES (?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (symbol) DO UPDATE SET
+    system = excluded.system, type = excluded.type, x = excluded.x, y = excluded.y,
+    traits = excluded.traits, charted = excluded.charted;
+
+-- name: WaypointsBySystem :many
+SELECT symbol, system, type, x, y, traits, charted FROM waypoints WHERE system = ? ORDER BY symbol;
+
+-- name: GetWaypoint :one
+SELECT symbol, system, type, x, y, traits, charted FROM waypoints WHERE symbol = ?;
+
+-- name: GetSystemFetch :one
+SELECT fetched_at FROM system_fetches WHERE system = ?;
+
+-- name: PutSystemFetch :exec
+INSERT INTO system_fetches (system, fetched_at) VALUES (?, ?)
+ON CONFLICT (system) DO UPDATE SET fetched_at = excluded.fetched_at;
+
+-- name: GetMarketFetch :one
+SELECT fetched_at FROM markets WHERE waypoint = ?;
+
+-- name: PutMarketFetch :exec
+INSERT INTO markets (waypoint, fetched_at) VALUES (?, ?)
+ON CONFLICT (waypoint) DO UPDATE SET fetched_at = excluded.fetched_at;
+
+-- name: MarketGoods :many
+SELECT waypoint, good, kind, purchase, sell, supply, activity, volume
+FROM market_goods WHERE waypoint = ? ORDER BY good;
+
+-- name: DeleteMarketGoods :exec
+DELETE FROM market_goods WHERE waypoint = ?;
+
+-- name: UpsertGoodKind :exec
+INSERT INTO market_goods (waypoint, good, kind) VALUES (?, ?, ?)
+ON CONFLICT (waypoint, good) DO UPDATE SET kind = excluded.kind;
+
+-- name: UpsertGoodPriced :exec
+INSERT INTO market_goods (waypoint, good, kind, purchase, sell, supply, activity, volume)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (waypoint, good) DO UPDATE SET
+    kind = excluded.kind, purchase = excluded.purchase, sell = excluded.sell,
+    supply = excluded.supply, activity = excluded.activity, volume = excluded.volume;
+
+-- name: GetShipyardFetch :one
+SELECT fetched_at FROM shipyards WHERE waypoint = ?;
+
+-- name: PutShipyardFetch :exec
+INSERT INTO shipyards (waypoint, fetched_at) VALUES (?, ?)
+ON CONFLICT (waypoint) DO UPDATE SET fetched_at = excluded.fetched_at;
+
+-- name: ShipyardShips :many
+SELECT waypoint, type, name, price, supply FROM shipyard_ships WHERE waypoint = ? ORDER BY type;
+
+-- name: DeleteShipyardShips :exec
+DELETE FROM shipyard_ships WHERE waypoint = ?;
+
+-- name: UpsertShipyardShipName :exec
+INSERT INTO shipyard_ships (waypoint, type, name) VALUES (?, ?, ?)
+ON CONFLICT (waypoint, type) DO UPDATE SET name = excluded.name;
+
+-- name: UpsertShipyardShipPriced :exec
+INSERT INTO shipyard_ships (waypoint, type, name, price, supply) VALUES (?, ?, ?, ?, ?)
+ON CONFLICT (waypoint, type) DO UPDATE SET
+    name = excluded.name, price = excluded.price, supply = excluded.supply;
+
+-- name: GetJumpGate :one
+SELECT connections FROM jump_gates WHERE waypoint = ?;
+
+-- name: PutJumpGate :exec
+INSERT INTO jump_gates (waypoint, connections, fetched_at) VALUES (?, ?, ?)
+ON CONFLICT (waypoint) DO UPDATE SET
+    connections = excluded.connections, fetched_at = excluded.fetched_at;
+
+-- name: PutSurvey :exec
+INSERT INTO surveys (signature, waypoint, size, deposits, expires_at, raw) VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT (signature) DO UPDATE SET
+    waypoint = excluded.waypoint, size = excluded.size, deposits = excluded.deposits,
+    expires_at = excluded.expires_at, raw = excluded.raw;
+
+-- name: LiveSurveys :many
+SELECT signature, waypoint, size, deposits, expires_at, raw FROM surveys
+WHERE waypoint = ? AND expires_at > sqlc.arg(now) ORDER BY expires_at DESC;
+
+-- name: DeleteSurvey :exec
+DELETE FROM surveys WHERE signature = ?;
+
+-- name: InsertTransaction :exec
+INSERT INTO transactions (at, ship, waypoint, good, type, units, price_per_unit, total)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+-- name: RecentTransactions :many
+SELECT id, at, ship, waypoint, good, type, units, price_per_unit, total
+FROM transactions ORDER BY id DESC LIMIT sqlc.arg(max_rows);
+
+-- name: GetShipControl :one
+SELECT symbol, role, mode FROM ship_control WHERE symbol = ?;
+
+-- name: ListShipControl :many
+SELECT symbol, role, mode FROM ship_control ORDER BY symbol;
+
+-- name: PutShipMode :exec
+INSERT INTO ship_control (symbol, mode, updated_at) VALUES (?, ?, ?)
+ON CONFLICT (symbol) DO UPDATE SET mode = excluded.mode, updated_at = excluded.updated_at;
+
+-- name: PutShipRole :exec
+INSERT INTO ship_control (symbol, role, updated_at) VALUES (?, ?, ?)
+ON CONFLICT (symbol) DO UPDATE SET role = excluded.role, updated_at = excluded.updated_at;

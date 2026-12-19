@@ -1,0 +1,653 @@
+// Package world caches game-world data (waypoints, markets, shipyards, jump
+// gates, surveys and transactions) in SQLite and fetches it on demand.
+//
+// Methods that call the API use the priority set on the caller's context;
+// world never sets one itself.
+package world
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/dragonginger10/spacetraders-command-center/internal/clock"
+	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
+	"github.com/dragonginger10/spacetraders-command-center/internal/stapi"
+	"github.com/dragonginger10/spacetraders-command-center/internal/store"
+	"github.com/dragonginger10/spacetraders-command-center/internal/store/db"
+)
+
+// PriceTTL is how long a market or shipyard fetched while a ship is present
+// is served from the cache before it is fetched again.
+const PriceTTL = 60 * time.Second
+
+// UnpricedRetry is how old an unpriced cached market or shipyard must be before
+// it is fetched again once one of our ships is present, so a ship that has
+// just arrived sees prices without waiting out PriceTTL.
+const UnpricedRetry = 5 * time.Second
+
+const pageLimit = 20
+
+// Waypoint is a waypoint of a system.
+type Waypoint struct {
+	Symbol, System, Type string
+	X, Y                 int
+	Traits               []string
+	Charted              bool
+}
+
+// Has reports whether the waypoint carries the trait.
+func (w Waypoint) Has(trait string) bool {
+	for _, t := range w.Traits {
+		if t == trait {
+			return true
+		}
+	}
+	return false
+}
+
+// Good is one market entry. Kind is IMPORT, EXPORT or EXCHANGE. Priced is
+// false until a fetch made while a ship was present.
+type Good struct {
+	Symbol, Kind     string
+	Purchase, Sell   int64
+	Volume           int64
+	Supply, Activity string
+	Priced           bool
+}
+
+// Market is a waypoint's market. Priced is true when any good has prices.
+type Market struct {
+	Waypoint  string
+	Goods     []Good
+	FetchedAt time.Time
+	Priced    bool
+}
+
+// Offer is one ship type a shipyard sells.
+type Offer struct {
+	Type, Name, Supply string
+	Price              int64
+	Priced             bool
+}
+
+// Shipyard is a waypoint's shipyard.
+type Shipyard struct {
+	Waypoint  string
+	Offers    []Offer
+	FetchedAt time.Time
+}
+
+// Survey is a mining survey.
+type Survey struct {
+	Signature, Waypoint, Size string
+	Deposits                  []string
+	Expires                   time.Time
+	Raw                       json.RawMessage
+}
+
+// APIError is a non-200 answer from the API.
+type APIError struct {
+	Status  int
+	Message string
+}
+
+func (e *APIError) Error() string {
+	if e.Message != "" {
+		return e.Message
+	}
+	return fmt.Sprintf("SpaceTraders returned %d.", e.Status)
+}
+
+// Options configures New.
+type Options struct {
+	Client *stapi.ClientWithResponses
+	Store  *store.Store
+	State  *fleet.State
+	Clock  clock.Clock
+	Logger *slog.Logger
+}
+
+// World reads and writes the cached game world.
+type World struct {
+	o Options
+	// mu serialises check-then-fetch so concurrent callers share one fetch.
+	mu sync.Mutex
+}
+
+// New returns a World.
+func New(o Options) *World {
+	if o.Logger == nil {
+		o.Logger = slog.Default()
+	}
+	return &World{o: o}
+}
+
+// stamp normalises times to UTC whole seconds so text comparison in SQLite
+// orders them correctly.
+func stamp(t time.Time) time.Time { return t.UTC().Truncate(time.Second) }
+
+func (w *World) now() time.Time { return stamp(w.o.Clock.Now()) }
+
+func (w *World) q() *db.Queries { return w.o.Store.Q }
+
+func systemOf(waypoint string) string {
+	if i := strings.LastIndex(waypoint, "-"); i > 0 {
+		return waypoint[:i]
+	}
+	return waypoint
+}
+
+// check turns a non-200 response into an APIError.
+func check(status int, body []byte) error {
+	if status == http.StatusOK {
+		return nil
+	}
+	var e struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	_ = json.Unmarshal(body, &e)
+	return &APIError{Status: status, Message: e.Error.Message}
+}
+
+// tx runs fn in a transaction.
+func (w *World) tx(ctx context.Context, fn func(q *db.Queries) error) error {
+	t, err := w.o.Store.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin: %w", err)
+	}
+	if err := fn(w.q().WithTx(t)); err != nil {
+		_ = t.Rollback()
+		return err
+	}
+	if err := t.Commit(); err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
+	return nil
+}
+
+// shipPresent reports whether one of our ships is at the waypoint and not
+// in transit, which is when the API shows prices.
+func (w *World) shipPresent(waypoint string) bool {
+	if w.o.State == nil {
+		return false
+	}
+	for _, sh := range w.o.State.Ships() {
+		if sh.Nav.Waypoint == waypoint && sh.Nav.Status != "IN_TRANSIT" {
+			return true
+		}
+	}
+	return false
+}
+
+// stale reports whether a cached copy fetched at fetched must be fetched
+// again: it is missing, or a ship is present and the copy is over PriceTTL
+// old, or over UnpricedRetry old while it has no prices.
+func (w *World) stale(fetched sql.NullTime, priced bool, waypoint string) bool {
+	if !fetched.Valid {
+		return true
+	}
+	if !w.shipPresent(waypoint) {
+		return false
+	}
+	age := w.now().Sub(fetched.Time)
+	return age > PriceTTL || (!priced && age > UnpricedRetry)
+}
+
+func toWaypoint(r db.Waypoint) Waypoint {
+	out := Waypoint{Symbol: r.Symbol, System: r.System, Type: r.Type, X: int(r.X), Y: int(r.Y), Charted: r.Charted != 0}
+	if r.Traits != "" {
+		out.Traits = strings.Split(r.Traits, ",")
+	}
+	return out
+}
+
+func (w *World) upsertWaypoint(ctx context.Context, q *db.Queries, wp Waypoint) error {
+	var charted int64
+	if wp.Charted {
+		charted = 1
+	}
+	if err := q.UpsertWaypoint(ctx, db.UpsertWaypointParams{
+		Symbol: wp.Symbol, System: wp.System, Type: wp.Type, X: int64(wp.X), Y: int64(wp.Y),
+		Traits: strings.Join(wp.Traits, ","), Charted: charted,
+	}); err != nil {
+		return fmt.Errorf("store waypoint: %w", err)
+	}
+	return nil
+}
+
+// Waypoints returns every waypoint of a system sorted by symbol, fetching
+// all pages the first time and serving SQLite afterwards.
+func (w *World) Waypoints(ctx context.Context, system string) ([]Waypoint, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if _, err := w.q().GetSystemFetch(ctx, system); errors.Is(err, sql.ErrNoRows) {
+		if err := w.fetchWaypoints(ctx, system); err != nil {
+			return nil, err
+		}
+	} else if err != nil {
+		return nil, fmt.Errorf("system fetch: %w", err)
+	}
+	rows, err := w.q().WaypointsBySystem(ctx, system)
+	if err != nil {
+		return nil, fmt.Errorf("waypoints: %w", err)
+	}
+	out := make([]Waypoint, len(rows))
+	for i, r := range rows {
+		out[i] = toWaypoint(r)
+	}
+	return out, nil
+}
+
+func (w *World) fetchWaypoints(ctx context.Context, system string) error {
+	var all []Waypoint
+	for page := 1; ; page++ {
+		p, limit := page, pageLimit
+		resp, err := w.o.Client.GetSystemWaypointsWithResponse(ctx, system, &stapi.GetSystemWaypointsParams{Page: &p, Limit: &limit})
+		if err != nil {
+			return fmt.Errorf("fetch waypoints: %w", err)
+		}
+		if err := check(resp.StatusCode(), resp.Body); err != nil {
+			return err
+		}
+		got, total, err := decodeWaypointPage(resp.Body)
+		if err != nil {
+			return err
+		}
+		all = append(all, got...)
+		if len(got) == 0 || len(all) >= total {
+			break
+		}
+	}
+	return w.tx(ctx, func(q *db.Queries) error {
+		for _, wp := range all {
+			if err := w.upsertWaypoint(ctx, q, wp); err != nil {
+				return err
+			}
+		}
+		if err := q.PutSystemFetch(ctx, db.PutSystemFetchParams{System: system, FetchedAt: w.now()}); err != nil {
+			return fmt.Errorf("store system fetch: %w", err)
+		}
+		return nil
+	})
+}
+
+// Waypoint returns one waypoint, loading its system if needed. ok is false
+// when the system has no such waypoint.
+func (w *World) Waypoint(ctx context.Context, symbol string) (Waypoint, bool, error) {
+	get := func() (Waypoint, bool, error) {
+		r, err := w.q().GetWaypoint(ctx, symbol)
+		if errors.Is(err, sql.ErrNoRows) {
+			return Waypoint{}, false, nil
+		}
+		if err != nil {
+			return Waypoint{}, false, fmt.Errorf("waypoint: %w", err)
+		}
+		return toWaypoint(r), true, nil
+	}
+	if wp, ok, err := get(); ok || err != nil {
+		return wp, ok, err
+	}
+	if _, err := w.Waypoints(ctx, systemOf(symbol)); err != nil {
+		return Waypoint{}, false, err
+	}
+	return get()
+}
+
+// PutWaypoint stores one waypoint without marking its system as fetched.
+func (w *World) PutWaypoint(ctx context.Context, wp Waypoint) error {
+	return w.upsertWaypoint(ctx, w.q(), wp)
+}
+
+func toGood(r db.MarketGood) Good {
+	return Good{
+		Symbol: r.Good, Kind: r.Kind, Purchase: r.Purchase.Int64, Sell: r.Sell.Int64,
+		Volume: r.Volume.Int64, Supply: r.Supply.String, Activity: r.Activity.String,
+		Priced: r.Purchase.Valid,
+	}
+}
+
+// Market returns a waypoint's market. It is fetched when never fetched, and
+// again when one of our ships is there and the copy is over PriceTTL old.
+// Prices are stored only when the response carries them.
+func (w *World) Market(ctx context.Context, waypoint string) (Market, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var fetched sql.NullTime
+	switch at, err := w.q().GetMarketFetch(ctx, waypoint); {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
+		return Market{}, fmt.Errorf("market fetch: %w", err)
+	default:
+		fetched = sql.NullTime{Time: at, Valid: true}
+	}
+	priced := false
+	if fetched.Valid {
+		rows, err := w.q().MarketGoods(ctx, waypoint)
+		if err != nil {
+			return Market{}, fmt.Errorf("market goods: %w", err)
+		}
+		for _, r := range rows {
+			priced = priced || r.Purchase.Valid
+		}
+	}
+	if w.stale(fetched, priced, waypoint) {
+		if err := w.fetchMarket(ctx, waypoint); err != nil {
+			return Market{}, err
+		}
+	}
+	return w.loadMarket(ctx, waypoint)
+}
+
+func (w *World) fetchMarket(ctx context.Context, waypoint string) error {
+	resp, err := w.o.Client.GetMarketWithResponse(ctx, systemOf(waypoint), waypoint)
+	if err != nil {
+		return fmt.Errorf("fetch market: %w", err)
+	}
+	if err := check(resp.StatusCode(), resp.Body); err != nil {
+		return err
+	}
+	m, err := decodeMarket(resp.Body)
+	if err != nil {
+		return err
+	}
+	return w.tx(ctx, func(q *db.Queries) error {
+		if m.Priced {
+			if err := q.DeleteMarketGoods(ctx, waypoint); err != nil {
+				return fmt.Errorf("clear market goods: %w", err)
+			}
+		}
+		for _, g := range m.Goods {
+			var err error
+			if m.Priced {
+				err = q.UpsertGoodPriced(ctx, db.UpsertGoodPricedParams{
+					Waypoint: waypoint, Good: g.Symbol, Kind: g.Kind,
+					Purchase: sql.NullInt64{Int64: g.Purchase, Valid: true},
+					Sell:     sql.NullInt64{Int64: g.Sell, Valid: true},
+					Supply:   sql.NullString{String: g.Supply, Valid: true},
+					Activity: sql.NullString{String: g.Activity, Valid: true},
+					Volume:   sql.NullInt64{Int64: g.Volume, Valid: true},
+				})
+			} else {
+				err = q.UpsertGoodKind(ctx, db.UpsertGoodKindParams{Waypoint: waypoint, Good: g.Symbol, Kind: g.Kind})
+			}
+			if err != nil {
+				return fmt.Errorf("store market good: %w", err)
+			}
+		}
+		if err := q.PutMarketFetch(ctx, db.PutMarketFetchParams{Waypoint: waypoint, FetchedAt: w.now()}); err != nil {
+			return fmt.Errorf("store market fetch: %w", err)
+		}
+		return nil
+	})
+}
+
+// CachedMarket returns the stored copy of a waypoint's market and never
+// fetches. ok is false when it was never fetched. Live page updates use it,
+// so they cost no API calls.
+//
+// It does not take mu, which is held across network fetches: every open
+// page's live updates read here, and must not wait for a page load's
+// fetch. It only reads SQLite, and the read runs in one transaction while
+// fetchMarket writes in one, so it never sees half a market.
+func (w *World) CachedMarket(ctx context.Context, waypoint string) (Market, bool, error) {
+	var m Market
+	ok := false
+	err := w.tx(ctx, func(q *db.Queries) error {
+		if _, err := q.GetMarketFetch(ctx, waypoint); errors.Is(err, sql.ErrNoRows) {
+			return nil
+		} else if err != nil {
+			return fmt.Errorf("market fetch: %w", err)
+		}
+		var err error
+		m, err = loadMarket(ctx, q, waypoint)
+		ok = err == nil
+		return err
+	})
+	if err != nil {
+		return Market{}, false, err
+	}
+	return m, ok, nil
+}
+
+func (w *World) loadMarket(ctx context.Context, waypoint string) (Market, error) {
+	return loadMarket(ctx, w.q(), waypoint)
+}
+
+func loadMarket(ctx context.Context, q *db.Queries, waypoint string) (Market, error) {
+	at, err := q.GetMarketFetch(ctx, waypoint)
+	if err != nil {
+		return Market{}, fmt.Errorf("market fetch: %w", err)
+	}
+	rows, err := q.MarketGoods(ctx, waypoint)
+	if err != nil {
+		return Market{}, fmt.Errorf("market goods: %w", err)
+	}
+	m := Market{Waypoint: waypoint, FetchedAt: at.UTC(), Goods: make([]Good, len(rows))}
+	for i, r := range rows {
+		m.Goods[i] = toGood(r)
+		m.Priced = m.Priced || m.Goods[i].Priced
+	}
+	return m, nil
+}
+
+// Shipyard returns a waypoint's shipyard, with the same fetch rules as
+// Market.
+func (w *World) Shipyard(ctx context.Context, waypoint string) (Shipyard, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var fetched sql.NullTime
+	switch at, err := w.q().GetShipyardFetch(ctx, waypoint); {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
+		return Shipyard{}, fmt.Errorf("shipyard fetch: %w", err)
+	default:
+		fetched = sql.NullTime{Time: at, Valid: true}
+	}
+	priced := false
+	if fetched.Valid {
+		rows, err := w.q().ShipyardShips(ctx, waypoint)
+		if err != nil {
+			return Shipyard{}, fmt.Errorf("shipyard ships: %w", err)
+		}
+		for _, r := range rows {
+			priced = priced || r.Price.Valid
+		}
+	}
+	if w.stale(fetched, priced, waypoint) {
+		if err := w.fetchShipyard(ctx, waypoint); err != nil {
+			return Shipyard{}, err
+		}
+	}
+	at, err := w.q().GetShipyardFetch(ctx, waypoint)
+	if err != nil {
+		return Shipyard{}, fmt.Errorf("shipyard fetch: %w", err)
+	}
+	rows, err := w.q().ShipyardShips(ctx, waypoint)
+	if err != nil {
+		return Shipyard{}, fmt.Errorf("shipyard ships: %w", err)
+	}
+	y := Shipyard{Waypoint: waypoint, FetchedAt: at.UTC(), Offers: make([]Offer, len(rows))}
+	for i, r := range rows {
+		y.Offers[i] = Offer{
+			Type: r.Type, Name: r.Name, Supply: r.Supply.String,
+			Price: r.Price.Int64, Priced: r.Price.Valid,
+		}
+	}
+	return y, nil
+}
+
+func (w *World) fetchShipyard(ctx context.Context, waypoint string) error {
+	resp, err := w.o.Client.GetShipyardWithResponse(ctx, systemOf(waypoint), waypoint)
+	if err != nil {
+		return fmt.Errorf("fetch shipyard: %w", err)
+	}
+	if err := check(resp.StatusCode(), resp.Body); err != nil {
+		return err
+	}
+	y, err := decodeShipyard(resp.Body)
+	if err != nil {
+		return err
+	}
+	return w.tx(ctx, func(q *db.Queries) error {
+		if y.Priced {
+			if err := q.DeleteShipyardShips(ctx, waypoint); err != nil {
+				return fmt.Errorf("clear shipyard ships: %w", err)
+			}
+		}
+		for _, o := range y.Offers {
+			var err error
+			if y.Priced {
+				err = q.UpsertShipyardShipPriced(ctx, db.UpsertShipyardShipPricedParams{
+					Waypoint: waypoint, Type: o.Type, Name: o.Name,
+					Price:  sql.NullInt64{Int64: o.Price, Valid: true},
+					Supply: sql.NullString{String: o.Supply, Valid: true},
+				})
+			} else {
+				err = q.UpsertShipyardShipName(ctx, db.UpsertShipyardShipNameParams{Waypoint: waypoint, Type: o.Type, Name: o.Name})
+			}
+			if err != nil {
+				return fmt.Errorf("store shipyard ship: %w", err)
+			}
+		}
+		if err := q.PutShipyardFetch(ctx, db.PutShipyardFetchParams{Waypoint: waypoint, FetchedAt: w.now()}); err != nil {
+			return fmt.Errorf("store shipyard fetch: %w", err)
+		}
+		return nil
+	})
+}
+
+// JumpGate returns the waypoints a gate connects to, fetched once.
+func (w *World) JumpGate(ctx context.Context, waypoint string) ([]string, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	raw, err := w.q().GetJumpGate(ctx, waypoint)
+	if err == nil {
+		return splitList(raw), nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("jump gate: %w", err)
+	}
+	resp, err := w.o.Client.GetJumpGateWithResponse(ctx, systemOf(waypoint), waypoint)
+	if err != nil {
+		return nil, fmt.Errorf("fetch jump gate: %w", err)
+	}
+	if err := check(resp.StatusCode(), resp.Body); err != nil {
+		return nil, err
+	}
+	conns, err := decodeJumpGate(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+	if err := w.q().PutJumpGate(ctx, db.PutJumpGateParams{
+		Waypoint: waypoint, Connections: strings.Join(conns, ","), FetchedAt: w.now(),
+	}); err != nil {
+		return nil, fmt.Errorf("store jump gate: %w", err)
+	}
+	return conns, nil
+}
+
+func splitList(s string) []string {
+	if s == "" {
+		return []string{}
+	}
+	return strings.Split(s, ",")
+}
+
+// AddSurveys stores the surveys in raw (the response's surveys array) for a
+// waypoint and returns them.
+func (w *World) AddSurveys(ctx context.Context, raw json.RawMessage, waypoint string) ([]Survey, error) {
+	surveys, err := decodeSurveys(raw, waypoint)
+	if err != nil {
+		return nil, err
+	}
+	err = w.tx(ctx, func(q *db.Queries) error {
+		for _, s := range surveys {
+			if err := q.PutSurvey(ctx, db.PutSurveyParams{
+				Signature: s.Signature, Waypoint: s.Waypoint, Size: s.Size,
+				Deposits: strings.Join(s.Deposits, ","), ExpiresAt: s.Expires, Raw: string(s.Raw),
+			}); err != nil {
+				return fmt.Errorf("store survey: %w", err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return surveys, nil
+}
+
+var sizeRank = map[string]int{"LARGE": 3, "MODERATE": 2, "SMALL": 1}
+
+// Surveys returns a waypoint's unexpired surveys, largest size first and
+// then latest expiry first.
+func (w *World) Surveys(ctx context.Context, waypoint string) ([]Survey, error) {
+	rows, err := w.q().LiveSurveys(ctx, db.LiveSurveysParams{Waypoint: waypoint, Now: w.now()})
+	if err != nil {
+		return nil, fmt.Errorf("surveys: %w", err)
+	}
+	out := make([]Survey, len(rows))
+	for i, r := range rows {
+		deposits := []string{}
+		if r.Deposits != "" {
+			deposits = strings.Split(r.Deposits, ",")
+		}
+		out[i] = Survey{
+			Signature: r.Signature, Waypoint: r.Waypoint, Size: r.Size, Deposits: deposits,
+			Expires: r.ExpiresAt.UTC(), Raw: json.RawMessage(r.Raw),
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return sizeRank[out[i].Size] > sizeRank[out[j].Size] })
+	return out, nil
+}
+
+// DropSurvey forgets a survey, for example after the API rejects it.
+func (w *World) DropSurvey(ctx context.Context, signature string) error {
+	if err := w.q().DeleteSurvey(ctx, signature); err != nil {
+		return fmt.Errorf("drop survey: %w", err)
+	}
+	return nil
+}
+
+// RecordTransaction stores a transaction. A zero At is replaced by the
+// clock's time.
+func (w *World) RecordTransaction(ctx context.Context, t fleet.Transaction) error {
+	at := t.At
+	if at.IsZero() {
+		at = w.o.Clock.Now()
+	}
+	if err := w.q().InsertTransaction(ctx, db.InsertTransactionParams{
+		At: stamp(at), Ship: t.Ship, Waypoint: t.Waypoint, Good: t.Good, Type: t.Type,
+		Units: int64(t.Units), PricePerUnit: t.PricePerUnit, Total: t.Total,
+	}); err != nil {
+		return fmt.Errorf("record transaction: %w", err)
+	}
+	return nil
+}
+
+// Transactions returns the newest recorded transactions, newest first.
+func (w *World) Transactions(ctx context.Context, limit int) ([]fleet.Transaction, error) {
+	rows, err := w.q().RecentTransactions(ctx, int64(limit))
+	if err != nil {
+		return nil, fmt.Errorf("transactions: %w", err)
+	}
+	out := make([]fleet.Transaction, len(rows))
+	for i, r := range rows {
+		out[i] = fleet.Transaction{
+			Waypoint: r.Waypoint, Ship: r.Ship, Good: r.Good, Type: r.Type, Units: int(r.Units),
+			PricePerUnit: r.PricePerUnit, Total: r.Total, At: r.At.UTC(),
+		}
+	}
+	return out, nil
+}

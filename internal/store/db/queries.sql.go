@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"time"
 )
 
@@ -43,6 +44,33 @@ DELETE FROM agent WHERE id = 1
 
 func (q *Queries) DeleteAgent(ctx context.Context) error {
 	_, err := q.db.ExecContext(ctx, deleteAgent)
+	return err
+}
+
+const deleteMarketGoods = `-- name: DeleteMarketGoods :exec
+DELETE FROM market_goods WHERE waypoint = ?
+`
+
+func (q *Queries) DeleteMarketGoods(ctx context.Context, waypoint string) error {
+	_, err := q.db.ExecContext(ctx, deleteMarketGoods, waypoint)
+	return err
+}
+
+const deleteShipyardShips = `-- name: DeleteShipyardShips :exec
+DELETE FROM shipyard_ships WHERE waypoint = ?
+`
+
+func (q *Queries) DeleteShipyardShips(ctx context.Context, waypoint string) error {
+	_, err := q.db.ExecContext(ctx, deleteShipyardShips, waypoint)
+	return err
+}
+
+const deleteSurvey = `-- name: DeleteSurvey :exec
+DELETE FROM surveys WHERE signature = ?
+`
+
+func (q *Queries) DeleteSurvey(ctx context.Context, signature string) error {
+	_, err := q.db.ExecContext(ctx, deleteSurvey, signature)
 	return err
 }
 
@@ -118,6 +146,28 @@ func (q *Queries) GetAgent(ctx context.Context) (GetAgentRow, error) {
 	return i, err
 }
 
+const getJumpGate = `-- name: GetJumpGate :one
+SELECT connections FROM jump_gates WHERE waypoint = ?
+`
+
+func (q *Queries) GetJumpGate(ctx context.Context, waypoint string) (string, error) {
+	row := q.db.QueryRowContext(ctx, getJumpGate, waypoint)
+	var connections string
+	err := row.Scan(&connections)
+	return connections, err
+}
+
+const getMarketFetch = `-- name: GetMarketFetch :one
+SELECT fetched_at FROM markets WHERE waypoint = ?
+`
+
+func (q *Queries) GetMarketFetch(ctx context.Context, waypoint string) (time.Time, error) {
+	row := q.db.QueryRowContext(ctx, getMarketFetch, waypoint)
+	var fetched_at time.Time
+	err := row.Scan(&fetched_at)
+	return fetched_at, err
+}
+
 const getSetting = `-- name: GetSetting :one
 SELECT value FROM settings WHERE key = ?
 `
@@ -129,6 +179,45 @@ func (q *Queries) GetSetting(ctx context.Context, key string) (string, error) {
 	return value, err
 }
 
+const getShipControl = `-- name: GetShipControl :one
+SELECT symbol, role, mode FROM ship_control WHERE symbol = ?
+`
+
+type GetShipControlRow struct {
+	Symbol string
+	Role   string
+	Mode   string
+}
+
+func (q *Queries) GetShipControl(ctx context.Context, symbol string) (GetShipControlRow, error) {
+	row := q.db.QueryRowContext(ctx, getShipControl, symbol)
+	var i GetShipControlRow
+	err := row.Scan(&i.Symbol, &i.Role, &i.Mode)
+	return i, err
+}
+
+const getShipyardFetch = `-- name: GetShipyardFetch :one
+SELECT fetched_at FROM shipyards WHERE waypoint = ?
+`
+
+func (q *Queries) GetShipyardFetch(ctx context.Context, waypoint string) (time.Time, error) {
+	row := q.db.QueryRowContext(ctx, getShipyardFetch, waypoint)
+	var fetched_at time.Time
+	err := row.Scan(&fetched_at)
+	return fetched_at, err
+}
+
+const getSystemFetch = `-- name: GetSystemFetch :one
+SELECT fetched_at FROM system_fetches WHERE system = ?
+`
+
+func (q *Queries) GetSystemFetch(ctx context.Context, system string) (time.Time, error) {
+	row := q.db.QueryRowContext(ctx, getSystemFetch, system)
+	var fetched_at time.Time
+	err := row.Scan(&fetched_at)
+	return fetched_at, err
+}
+
 const getToken = `-- name: GetToken :one
 SELECT kind, sealed, updated_at FROM tokens WHERE kind = ?
 `
@@ -137,6 +226,25 @@ func (q *Queries) GetToken(ctx context.Context, kind string) (Token, error) {
 	row := q.db.QueryRowContext(ctx, getToken, kind)
 	var i Token
 	err := row.Scan(&i.Kind, &i.Sealed, &i.UpdatedAt)
+	return i, err
+}
+
+const getWaypoint = `-- name: GetWaypoint :one
+SELECT symbol, system, type, x, y, traits, charted FROM waypoints WHERE symbol = ?
+`
+
+func (q *Queries) GetWaypoint(ctx context.Context, symbol string) (Waypoint, error) {
+	row := q.db.QueryRowContext(ctx, getWaypoint, symbol)
+	var i Waypoint
+	err := row.Scan(
+		&i.Symbol,
+		&i.System,
+		&i.Type,
+		&i.X,
+		&i.Y,
+		&i.Traits,
+		&i.Charted,
+	)
 	return i, err
 }
 
@@ -196,6 +304,36 @@ func (q *Queries) InsertEvent(ctx context.Context, arg InsertEventParams) (Event
 	return i, err
 }
 
+const insertTransaction = `-- name: InsertTransaction :exec
+INSERT INTO transactions (at, ship, waypoint, good, type, units, price_per_unit, total)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+`
+
+type InsertTransactionParams struct {
+	At           time.Time
+	Ship         string
+	Waypoint     string
+	Good         string
+	Type         string
+	Units        int64
+	PricePerUnit int64
+	Total        int64
+}
+
+func (q *Queries) InsertTransaction(ctx context.Context, arg InsertTransactionParams) error {
+	_, err := q.db.ExecContext(ctx, insertTransaction,
+		arg.At,
+		arg.Ship,
+		arg.Waypoint,
+		arg.Good,
+		arg.Type,
+		arg.Units,
+		arg.PricePerUnit,
+		arg.Total,
+	)
+	return err
+}
+
 const latestCreditSample = `-- name: LatestCreditSample :one
 SELECT at, credits FROM credit_samples ORDER BY at DESC LIMIT 1
 `
@@ -205,6 +343,116 @@ func (q *Queries) LatestCreditSample(ctx context.Context) (CreditSample, error) 
 	var i CreditSample
 	err := row.Scan(&i.At, &i.Credits)
 	return i, err
+}
+
+const listShipControl = `-- name: ListShipControl :many
+SELECT symbol, role, mode FROM ship_control ORDER BY symbol
+`
+
+type ListShipControlRow struct {
+	Symbol string
+	Role   string
+	Mode   string
+}
+
+func (q *Queries) ListShipControl(ctx context.Context) ([]ListShipControlRow, error) {
+	rows, err := q.db.QueryContext(ctx, listShipControl)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListShipControlRow
+	for rows.Next() {
+		var i ListShipControlRow
+		if err := rows.Scan(&i.Symbol, &i.Role, &i.Mode); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const liveSurveys = `-- name: LiveSurveys :many
+SELECT signature, waypoint, size, deposits, expires_at, raw FROM surveys
+WHERE waypoint = ? AND expires_at > ?2 ORDER BY expires_at DESC
+`
+
+type LiveSurveysParams struct {
+	Waypoint string
+	Now      time.Time
+}
+
+func (q *Queries) LiveSurveys(ctx context.Context, arg LiveSurveysParams) ([]Survey, error) {
+	rows, err := q.db.QueryContext(ctx, liveSurveys, arg.Waypoint, arg.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Survey
+	for rows.Next() {
+		var i Survey
+		if err := rows.Scan(
+			&i.Signature,
+			&i.Waypoint,
+			&i.Size,
+			&i.Deposits,
+			&i.ExpiresAt,
+			&i.Raw,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const marketGoods = `-- name: MarketGoods :many
+SELECT waypoint, good, kind, purchase, sell, supply, activity, volume
+FROM market_goods WHERE waypoint = ? ORDER BY good
+`
+
+func (q *Queries) MarketGoods(ctx context.Context, waypoint string) ([]MarketGood, error) {
+	rows, err := q.db.QueryContext(ctx, marketGoods, waypoint)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MarketGood
+	for rows.Next() {
+		var i MarketGood
+		if err := rows.Scan(
+			&i.Waypoint,
+			&i.Good,
+			&i.Kind,
+			&i.Purchase,
+			&i.Sell,
+			&i.Supply,
+			&i.Activity,
+			&i.Volume,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const putAgent = `-- name: PutAgent :exec
@@ -237,6 +485,38 @@ func (q *Queries) PutAgent(ctx context.Context, arg PutAgentParams) error {
 	return err
 }
 
+const putJumpGate = `-- name: PutJumpGate :exec
+INSERT INTO jump_gates (waypoint, connections, fetched_at) VALUES (?, ?, ?)
+ON CONFLICT (waypoint) DO UPDATE SET
+    connections = excluded.connections, fetched_at = excluded.fetched_at
+`
+
+type PutJumpGateParams struct {
+	Waypoint    string
+	Connections string
+	FetchedAt   time.Time
+}
+
+func (q *Queries) PutJumpGate(ctx context.Context, arg PutJumpGateParams) error {
+	_, err := q.db.ExecContext(ctx, putJumpGate, arg.Waypoint, arg.Connections, arg.FetchedAt)
+	return err
+}
+
+const putMarketFetch = `-- name: PutMarketFetch :exec
+INSERT INTO markets (waypoint, fetched_at) VALUES (?, ?)
+ON CONFLICT (waypoint) DO UPDATE SET fetched_at = excluded.fetched_at
+`
+
+type PutMarketFetchParams struct {
+	Waypoint  string
+	FetchedAt time.Time
+}
+
+func (q *Queries) PutMarketFetch(ctx context.Context, arg PutMarketFetchParams) error {
+	_, err := q.db.ExecContext(ctx, putMarketFetch, arg.Waypoint, arg.FetchedAt)
+	return err
+}
+
 const putSetting = `-- name: PutSetting :exec
 INSERT INTO settings (key, value) VALUES (?, ?)
 ON CONFLICT (key) DO UPDATE SET value = excluded.value
@@ -249,6 +529,96 @@ type PutSettingParams struct {
 
 func (q *Queries) PutSetting(ctx context.Context, arg PutSettingParams) error {
 	_, err := q.db.ExecContext(ctx, putSetting, arg.Key, arg.Value)
+	return err
+}
+
+const putShipMode = `-- name: PutShipMode :exec
+INSERT INTO ship_control (symbol, mode, updated_at) VALUES (?, ?, ?)
+ON CONFLICT (symbol) DO UPDATE SET mode = excluded.mode, updated_at = excluded.updated_at
+`
+
+type PutShipModeParams struct {
+	Symbol    string
+	Mode      string
+	UpdatedAt time.Time
+}
+
+func (q *Queries) PutShipMode(ctx context.Context, arg PutShipModeParams) error {
+	_, err := q.db.ExecContext(ctx, putShipMode, arg.Symbol, arg.Mode, arg.UpdatedAt)
+	return err
+}
+
+const putShipRole = `-- name: PutShipRole :exec
+INSERT INTO ship_control (symbol, role, updated_at) VALUES (?, ?, ?)
+ON CONFLICT (symbol) DO UPDATE SET role = excluded.role, updated_at = excluded.updated_at
+`
+
+type PutShipRoleParams struct {
+	Symbol    string
+	Role      string
+	UpdatedAt time.Time
+}
+
+func (q *Queries) PutShipRole(ctx context.Context, arg PutShipRoleParams) error {
+	_, err := q.db.ExecContext(ctx, putShipRole, arg.Symbol, arg.Role, arg.UpdatedAt)
+	return err
+}
+
+const putShipyardFetch = `-- name: PutShipyardFetch :exec
+INSERT INTO shipyards (waypoint, fetched_at) VALUES (?, ?)
+ON CONFLICT (waypoint) DO UPDATE SET fetched_at = excluded.fetched_at
+`
+
+type PutShipyardFetchParams struct {
+	Waypoint  string
+	FetchedAt time.Time
+}
+
+func (q *Queries) PutShipyardFetch(ctx context.Context, arg PutShipyardFetchParams) error {
+	_, err := q.db.ExecContext(ctx, putShipyardFetch, arg.Waypoint, arg.FetchedAt)
+	return err
+}
+
+const putSurvey = `-- name: PutSurvey :exec
+INSERT INTO surveys (signature, waypoint, size, deposits, expires_at, raw) VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT (signature) DO UPDATE SET
+    waypoint = excluded.waypoint, size = excluded.size, deposits = excluded.deposits,
+    expires_at = excluded.expires_at, raw = excluded.raw
+`
+
+type PutSurveyParams struct {
+	Signature string
+	Waypoint  string
+	Size      string
+	Deposits  string
+	ExpiresAt time.Time
+	Raw       string
+}
+
+func (q *Queries) PutSurvey(ctx context.Context, arg PutSurveyParams) error {
+	_, err := q.db.ExecContext(ctx, putSurvey,
+		arg.Signature,
+		arg.Waypoint,
+		arg.Size,
+		arg.Deposits,
+		arg.ExpiresAt,
+		arg.Raw,
+	)
+	return err
+}
+
+const putSystemFetch = `-- name: PutSystemFetch :exec
+INSERT INTO system_fetches (system, fetched_at) VALUES (?, ?)
+ON CONFLICT (system) DO UPDATE SET fetched_at = excluded.fetched_at
+`
+
+type PutSystemFetchParams struct {
+	System    string
+	FetchedAt time.Time
+}
+
+func (q *Queries) PutSystemFetch(ctx context.Context, arg PutSystemFetchParams) error {
+	_, err := q.db.ExecContext(ctx, putSystemFetch, arg.System, arg.FetchedAt)
 	return err
 }
 
@@ -266,6 +636,44 @@ type PutTokenParams struct {
 func (q *Queries) PutToken(ctx context.Context, arg PutTokenParams) error {
 	_, err := q.db.ExecContext(ctx, putToken, arg.Kind, arg.Sealed, arg.UpdatedAt)
 	return err
+}
+
+const recentTransactions = `-- name: RecentTransactions :many
+SELECT id, at, ship, waypoint, good, type, units, price_per_unit, total
+FROM transactions ORDER BY id DESC LIMIT ?1
+`
+
+func (q *Queries) RecentTransactions(ctx context.Context, maxRows int64) ([]Transaction, error) {
+	rows, err := q.db.QueryContext(ctx, recentTransactions, maxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Transaction
+	for rows.Next() {
+		var i Transaction
+		if err := rows.Scan(
+			&i.ID,
+			&i.At,
+			&i.Ship,
+			&i.Waypoint,
+			&i.Good,
+			&i.Type,
+			&i.Units,
+			&i.PricePerUnit,
+			&i.Total,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const resetAPICalls = `-- name: ResetAPICalls :exec
@@ -316,6 +724,194 @@ func (q *Queries) SearchEvents(ctx context.Context, arg SearchEventsParams) ([]E
 			&i.Kind,
 			&i.Ship,
 			&i.Message,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const shipyardShips = `-- name: ShipyardShips :many
+SELECT waypoint, type, name, price, supply FROM shipyard_ships WHERE waypoint = ? ORDER BY type
+`
+
+func (q *Queries) ShipyardShips(ctx context.Context, waypoint string) ([]ShipyardShip, error) {
+	rows, err := q.db.QueryContext(ctx, shipyardShips, waypoint)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ShipyardShip
+	for rows.Next() {
+		var i ShipyardShip
+		if err := rows.Scan(
+			&i.Waypoint,
+			&i.Type,
+			&i.Name,
+			&i.Price,
+			&i.Supply,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const upsertGoodKind = `-- name: UpsertGoodKind :exec
+INSERT INTO market_goods (waypoint, good, kind) VALUES (?, ?, ?)
+ON CONFLICT (waypoint, good) DO UPDATE SET kind = excluded.kind
+`
+
+type UpsertGoodKindParams struct {
+	Waypoint string
+	Good     string
+	Kind     string
+}
+
+func (q *Queries) UpsertGoodKind(ctx context.Context, arg UpsertGoodKindParams) error {
+	_, err := q.db.ExecContext(ctx, upsertGoodKind, arg.Waypoint, arg.Good, arg.Kind)
+	return err
+}
+
+const upsertGoodPriced = `-- name: UpsertGoodPriced :exec
+INSERT INTO market_goods (waypoint, good, kind, purchase, sell, supply, activity, volume)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (waypoint, good) DO UPDATE SET
+    kind = excluded.kind, purchase = excluded.purchase, sell = excluded.sell,
+    supply = excluded.supply, activity = excluded.activity, volume = excluded.volume
+`
+
+type UpsertGoodPricedParams struct {
+	Waypoint string
+	Good     string
+	Kind     string
+	Purchase sql.NullInt64
+	Sell     sql.NullInt64
+	Supply   sql.NullString
+	Activity sql.NullString
+	Volume   sql.NullInt64
+}
+
+func (q *Queries) UpsertGoodPriced(ctx context.Context, arg UpsertGoodPricedParams) error {
+	_, err := q.db.ExecContext(ctx, upsertGoodPriced,
+		arg.Waypoint,
+		arg.Good,
+		arg.Kind,
+		arg.Purchase,
+		arg.Sell,
+		arg.Supply,
+		arg.Activity,
+		arg.Volume,
+	)
+	return err
+}
+
+const upsertShipyardShipName = `-- name: UpsertShipyardShipName :exec
+INSERT INTO shipyard_ships (waypoint, type, name) VALUES (?, ?, ?)
+ON CONFLICT (waypoint, type) DO UPDATE SET name = excluded.name
+`
+
+type UpsertShipyardShipNameParams struct {
+	Waypoint string
+	Type     string
+	Name     string
+}
+
+func (q *Queries) UpsertShipyardShipName(ctx context.Context, arg UpsertShipyardShipNameParams) error {
+	_, err := q.db.ExecContext(ctx, upsertShipyardShipName, arg.Waypoint, arg.Type, arg.Name)
+	return err
+}
+
+const upsertShipyardShipPriced = `-- name: UpsertShipyardShipPriced :exec
+INSERT INTO shipyard_ships (waypoint, type, name, price, supply) VALUES (?, ?, ?, ?, ?)
+ON CONFLICT (waypoint, type) DO UPDATE SET
+    name = excluded.name, price = excluded.price, supply = excluded.supply
+`
+
+type UpsertShipyardShipPricedParams struct {
+	Waypoint string
+	Type     string
+	Name     string
+	Price    sql.NullInt64
+	Supply   sql.NullString
+}
+
+func (q *Queries) UpsertShipyardShipPriced(ctx context.Context, arg UpsertShipyardShipPricedParams) error {
+	_, err := q.db.ExecContext(ctx, upsertShipyardShipPriced,
+		arg.Waypoint,
+		arg.Type,
+		arg.Name,
+		arg.Price,
+		arg.Supply,
+	)
+	return err
+}
+
+const upsertWaypoint = `-- name: UpsertWaypoint :exec
+INSERT INTO waypoints (symbol, system, type, x, y, traits, charted) VALUES (?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (symbol) DO UPDATE SET
+    system = excluded.system, type = excluded.type, x = excluded.x, y = excluded.y,
+    traits = excluded.traits, charted = excluded.charted
+`
+
+type UpsertWaypointParams struct {
+	Symbol  string
+	System  string
+	Type    string
+	X       int64
+	Y       int64
+	Traits  string
+	Charted int64
+}
+
+func (q *Queries) UpsertWaypoint(ctx context.Context, arg UpsertWaypointParams) error {
+	_, err := q.db.ExecContext(ctx, upsertWaypoint,
+		arg.Symbol,
+		arg.System,
+		arg.Type,
+		arg.X,
+		arg.Y,
+		arg.Traits,
+		arg.Charted,
+	)
+	return err
+}
+
+const waypointsBySystem = `-- name: WaypointsBySystem :many
+SELECT symbol, system, type, x, y, traits, charted FROM waypoints WHERE system = ? ORDER BY symbol
+`
+
+func (q *Queries) WaypointsBySystem(ctx context.Context, system string) ([]Waypoint, error) {
+	rows, err := q.db.QueryContext(ctx, waypointsBySystem, system)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Waypoint
+	for rows.Next() {
+		var i Waypoint
+		if err := rows.Scan(
+			&i.Symbol,
+			&i.System,
+			&i.Type,
+			&i.X,
+			&i.Y,
+			&i.Traits,
+			&i.Charted,
 		); err != nil {
 			return nil, err
 		}

@@ -1,0 +1,1 @@
+{"data":{"cooldown":{"shipSymbol":"AGENT-1","totalSeconds":60,"remainingSeconds":60,"expiration":"2026-12-18T10:04:00.000Z"},"surveys":[{"signature":"X1-AB-C3-AAAA","symbol":"X1-AB-C3","deposits":[{"symbol":"IRON_ORE"},{"symbol":"COPPER_ORE"}],"expiration":"2026-12-18T10:30:00.000Z","size":"SMALL"}]}}

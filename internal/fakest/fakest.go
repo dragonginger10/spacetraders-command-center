@@ -4,6 +4,8 @@ package fakest
 import (
 	"encoding/json"
 	"fmt"
+	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -49,6 +51,8 @@ type Server struct {
 	seeded    map[string]bool
 	leaderbrd []Entry
 	nextReset time.Time
+	world     *worldData
+	surveys   map[string]*survey // signature -> issued survey
 }
 
 // New starts a fake server that is closed when the test ends.
@@ -79,6 +83,7 @@ func NewUnstarted() *Server {
 		contracts:          map[string][]Contract{},
 		seeded:             map[string]bool{},
 		leaderbrd:          fixtureLeaderboard(),
+		world:              fixtureWorld(),
 		nextReset:          time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC),
 	}
 	s.agents[s.ExistingAgentToken] = "EXISTING"
@@ -170,6 +175,13 @@ func (s *Server) PutContract(agent string, c Contract) {
 	s.contracts[agent] = append(list, c)
 }
 
+// Leaderboard returns a copy of the most-credits leaderboard.
+func (s *Server) Leaderboard() []Entry {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]Entry(nil), s.leaderbrd...)
+}
+
 // SetLeaderboard replaces the most-credits leaderboard.
 func (s *Server) SetLeaderboard(e []Entry) {
 	s.mu.Lock()
@@ -191,15 +203,147 @@ func (s *Server) creditsLocked(symbol string) int64 {
 	return 175000
 }
 
-// seedLocked gives an agent the fixture ships and contract, once.
+// seedLocked gives an agent the fixture ships and contract, once, then
+// settles the agent's ships. Every read goes through it.
 func (s *Server) seedLocked(agent string) {
-	if s.seeded[agent] {
+	now := s.Now()
+	if !s.seeded[agent] {
+		s.seeded[agent] = true
+		s.ships[agent] = fixtureShips(agent, now)
+		s.contracts[agent] = fixtureContracts(agent, now)
+	}
+	s.settleLocked(agent, now)
+}
+
+// settleLocked brings the agent's ships up to now: a ship whose arrival has
+// passed is IN_ORBIT at its destination, and cooldowns started by actions
+// count down.
+func (s *Server) settleLocked(agent string, now time.Time) {
+	for i := range s.ships[agent] {
+		sh := &s.ships[agent][i]
+		if sh.Status == "IN_TRANSIT" && now.After(sh.Arrival) {
+			sh.Status = "IN_ORBIT"
+		}
+		if !sh.cooldownUntil.IsZero() {
+			left := sh.cooldownUntil.Sub(now)
+			if left <= 0 {
+				sh.CooldownSeconds, sh.cooldownTotal, sh.cooldownUntil = 0, 0, time.Time{}
+			} else {
+				sh.CooldownSeconds = int(math.Ceil(left.Seconds()))
+			}
+		}
+	}
+}
+
+// shipLocked returns a pointer to the agent's ship, or nil.
+func (s *Server) shipLocked(agent, symbol string) *Ship {
+	for i := range s.ships[agent] {
+		if s.ships[agent][i].Symbol == symbol {
+			return &s.ships[agent][i]
+		}
+	}
+	return nil
+}
+
+// shipReq is one ship action request. Handlers run with Server.mu held.
+type shipReq struct {
+	agent string
+	ship  *Ship
+	body  []byte
+	now   time.Time
+}
+
+// apiErr is an error answer: {"error":{"message":…,"code":…}}.
+type apiErr struct {
+	status, code int
+	msg          string
+}
+
+func fail(status, code int, format string, args ...any) *apiErr {
+	return &apiErr{status: status, code: code, msg: fmt.Sprintf(format, args...)}
+}
+
+// decode reads the request body into v. An empty body leaves v as it is.
+func (q *shipReq) decode(v any) *apiErr {
+	if len(strings.TrimSpace(string(q.body))) == 0 {
+		return nil
+	}
+	if err := json.Unmarshal(q.body, v); err != nil {
+		return fail(http.StatusUnprocessableEntity, 422, "Invalid request body.")
+	}
+	return nil
+}
+
+// shipHandler answers one ship action with a status and the data object.
+type shipHandler func(s *Server, q *shipReq) (int, map[string]any, *apiErr)
+
+// shipRoutes maps "METHOD action" (POST /my/ships/{s}/{action}) to its
+// handler.
+var shipRoutes = map[string]shipHandler{
+	"POST navigate": (*Server).navigate,
+	"POST dock":     (*Server).dock,
+	"POST orbit":    (*Server).orbit,
+	"POST refuel":   (*Server).refuel,
+	"PATCH nav":     (*Server).patchNav,
+	"POST jump":     (*Server).jump,
+	"POST warp":     (*Server).warp,
+
+	"POST purchase": (*Server).purchase,
+	"POST sell":     (*Server).sell,
+	"POST jettison": (*Server).jettison,
+	"POST transfer": (*Server).transfer,
+	"POST refine":   (*Server).refine,
+
+	"POST extract":        (*Server).extract,
+	"POST extract/survey": (*Server).extractSurvey,
+	"POST survey":         (*Server).survey,
+	"POST siphon":         (*Server).siphon,
+	"POST chart":          (*Server).chart,
+	"POST scan/systems":   (*Server).scanSystems,
+	"POST scan/waypoints": (*Server).scanWaypoints,
+	"POST scan/ships":     (*Server).scanShips,
+
+	"POST negotiate/contract": (*Server).negotiate,
+	"GET repair":              (*Server).repairQuote,
+	"POST repair":             (*Server).repair,
+	"GET scrap":               (*Server).scrapQuote,
+	"POST scrap":              (*Server).scrap,
+	"POST mounts/install":     (*Server).installMount,
+	"POST mounts/remove":      (*Server).removeMount,
+}
+
+// shipAction serves POST and PATCH /my/ships/{s}/{action}.
+func (s *Server) shipAction(w http.ResponseWriter, r *http.Request, auth string) {
+	agent, ok := s.authAgent(w, auth)
+	if !ok {
 		return
 	}
-	s.seeded[agent] = true
-	now := s.Now()
-	s.ships[agent] = fixtureShips(agent, now)
-	s.contracts[agent] = fixtureContracts(agent, now)
+	symbol, action, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/my/ships/"), "/")
+	h := shipRoutes[r.Method+" "+action]
+	if h == nil {
+		writeError(w, http.StatusNotFound, http.StatusNotFound, "Not found.")
+		return
+	}
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, 400, "Invalid request body.")
+		return
+	}
+	s.mu.Lock()
+	s.seedLocked(agent)
+	sh := s.shipLocked(agent, symbol)
+	if sh == nil {
+		s.mu.Unlock()
+		writeError(w, http.StatusNotFound, 3000, "Ship not found.")
+		return
+	}
+	status, data, e := h(s, &shipReq{agent: agent, ship: sh, body: body, now: s.Now()})
+	s.mu.Unlock()
+	if e != nil {
+		writeError(w, e.status, e.code, e.msg)
+		return
+	}
+	writeJSON(w, status, map[string]any{"data": data})
 }
 
 // Calls returns a copy of the requests received so far.
@@ -254,8 +398,18 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		s.myList(w, r, auth, func(a string) ([]any, bool) { return toAny(s.ships[a]), true })
 	case r.Method == http.MethodGet && r.URL.Path == "/my/contracts":
 		s.myList(w, r, auth, func(a string) ([]any, bool) { return toAny(s.contracts[a]), true })
+	case (r.Method == http.MethodPost || r.Method == http.MethodPatch) && strings.HasPrefix(r.URL.Path, "/my/ships/"):
+		s.shipAction(w, r, auth)
+	case r.Method == http.MethodPost && r.URL.Path == "/my/ships":
+		s.agentAction(w, r, auth, (*Server).purchaseShip)
+	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/my/contracts/"):
+		s.agentAction(w, r, auth, (*Server).contractAction)
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/my/ships/") && (strings.HasSuffix(r.URL.Path, "/repair") || strings.HasSuffix(r.URL.Path, "/scrap")):
+		s.shipAction(w, r, auth)
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/my/ships/"):
 		s.myShip(w, auth, strings.TrimPrefix(r.URL.Path, "/my/ships/"))
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/systems/"):
+		s.worldRoute(w, r, auth)
 	default:
 		writeError(w, http.StatusNotFound, http.StatusNotFound, "Not found.")
 	}
@@ -382,6 +536,7 @@ func (s *Server) myShip(w http.ResponseWriter, auth, symbol string) {
 	if !ok {
 		return
 	}
+	symbol, cargoOnly := strings.CutSuffix(symbol, "/cargo")
 	s.mu.Lock()
 	s.seedLocked(sym)
 	var found *Ship
@@ -394,6 +549,10 @@ func (s *Server) myShip(w http.ResponseWriter, auth, symbol string) {
 	s.mu.Unlock()
 	if found == nil {
 		writeError(w, http.StatusNotFound, 3000, "Ship not found.")
+		return
+	}
+	if cargoOnly {
+		writeJSON(w, http.StatusOK, map[string]any{"data": found.cargoJSON()})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": found})

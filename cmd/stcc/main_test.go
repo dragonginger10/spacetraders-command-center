@@ -129,6 +129,13 @@ func TestEndToEnd(t *testing.T) {
 		}
 		return false
 	}, 5*time.Second, 10*time.Millisecond, "the refresher should load ships after setup")
+	assert.Eventually(t, func() bool { // the ship page is wired to world, control and actions
+		resp, body := in.do(t, "GET", "/ships/BADGER-1", nil)
+		return resp.code == http.StatusOK && strings.Contains(body, "Helm") && strings.Contains(body, "X1-TEST-B2")
+	}, 5*time.Second, 20*time.Millisecond, "the ship page should render once ships load")
+	resp, body = in.do(t, "POST", "/ships/BADGER-1/act/orbit", url.Values{})
+	require.Equal(t, http.StatusOK, resp.code)
+	assert.Contains(t, body, "BADGER-1 rose to orbit at X1-TEST-A1.")
 	in.stop(t)
 	assert.NotContains(t, in.out.String(), fake.AccountToken)
 

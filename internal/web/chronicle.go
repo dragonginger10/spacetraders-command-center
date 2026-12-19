@@ -9,7 +9,7 @@ import (
 // chroniclePageSize is the number of rows per Chronicle page.
 const chroniclePageSize = 50
 
-var chronicleKinds = []string{"engine", "credits", "arrival", "contract", "error"}
+var chronicleKinds = []string{"engine", "credits", "arrival", "contract", "error", "action", "control"}
 
 type logData struct {
 	Q, Kind, Ship string

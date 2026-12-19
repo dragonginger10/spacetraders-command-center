@@ -1,4 +1,5 @@
-// Command stcc-fake is a dev-only fake SpaceTraders API with simulated motion.
+// Command stcc-fake is a dev-only fake SpaceTraders API. Ships and contracts
+// change only through actions; only the rival leaderboard moves on its own.
 // It is not part of the Nix package.
 package main
 
@@ -51,39 +52,18 @@ func simulate(ctx context.Context, srv *fakest.Server) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			step(srv, time.Now())
+			step(srv)
 		}
 	}
 }
 
-// step advances every agent by one simulated tick. Randomness is cosmetic.
-func step(srv *fakest.Server, now time.Time) {
-	for _, a := range srv.Agents() {
-		srv.SetCredits(a, srv.Credits(a)+500+rand.Int64N(4501)) //nolint:gosec // cosmetic dev data
-		for _, sh := range srv.Ships(a) {
-			switch {
-			case sh.Status == "IN_TRANSIT" && !now.Before(sh.Arrival):
-				sh.Status = "DOCKED"
-				sh.Origin = sh.Waypoint
-				srv.PutShip(a, sh)
-			case sh.Status == "DOCKED":
-				secs := 60 + rand.IntN(121) //nolint:gosec // cosmetic dev data
-				dest := "X1-TEST-B2"
-				if sh.Waypoint == dest {
-					dest = "X1-TEST-A1"
-				}
-				sh.Origin, sh.Waypoint = sh.Waypoint, dest
-				sh.Status = "IN_TRANSIT"
-				sh.Departure = now
-				sh.Arrival = now.Add(time.Duration(secs) * time.Second)
-				srv.PutShip(a, sh)
-			}
-		}
-		for _, c := range srv.Contracts(a) {
-			if c.UnitsDone < c.UnitsRequired {
-				c.UnitsDone = min(c.UnitsRequired, c.UnitsDone+1+rand.IntN(3)) //nolint:gosec // cosmetic dev data
-				srv.PutContract(a, c)
-			}
-		}
+// step nudges the rivals' credits on the leaderboard. Your own ships,
+// contracts and credits are left alone: they change only through actions.
+// A ship that has arrived settles on its own when the API is next asked.
+func step(srv *fakest.Server) {
+	lb := srv.Leaderboard()
+	for i := range lb {
+		lb[i].Credits += 500 + rand.Int64N(4501) //nolint:gosec // cosmetic dev data
 	}
+	srv.SetLeaderboard(lb)
 }

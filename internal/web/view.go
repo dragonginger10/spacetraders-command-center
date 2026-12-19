@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dragonginger10/spacetraders-command-center/internal/control"
 	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
 	"github.com/dragonginger10/spacetraders-command-center/internal/history"
 )
@@ -32,6 +33,8 @@ func gauge(g fleet.Gauge) gaugeView {
 
 type shipCardView struct {
 	ID, Symbol, Name, Role, Frame   string
+	RoleLabel                       string // the control role's label, e.g. "Unbound"
+	Manual                          bool   // mode badge: MANUAL, else AUTO
 	Status, StatusLabel, FlightMode string
 	Location, Origin, Destination   string
 	Fuel, Cargo                     gaugeView
@@ -45,9 +48,10 @@ type shipCardView struct {
 	CooldownPct                     int
 }
 
-func shipCard(s fleet.Ship, now time.Time) shipCardView {
+func shipCard(s fleet.Ship, set control.Setting, now time.Time) shipCardView {
 	v := shipCardView{
 		ID: "ship-" + s.Symbol, Symbol: s.Symbol, Name: s.Name, Role: s.Role, Frame: s.Frame,
+		RoleLabel: control.RoleLabel(set.Role), Manual: set.Mode == control.ModeManual,
 		Status: s.Nav.Status, StatusLabel: strings.ReplaceAll(s.Nav.Status, "_", " "), FlightMode: s.Nav.FlightMode, Location: s.Nav.Waypoint,
 		Origin: s.Nav.Origin, Destination: s.Nav.Destination,
 		Fuel: gauge(s.Fuel), Cargo: gauge(s.Cargo),
@@ -73,6 +77,28 @@ func shipCard(s fleet.Ship, now time.Time) shipCardView {
 	return v
 }
 
+// roleOption is one choice of the role select.
+type roleOption struct {
+	Value, Label string
+	Selected     bool
+}
+
+// controlView is a ship's mode and role controls, the "ship-control"
+// fragment.
+type controlView struct {
+	ID, Symbol string
+	Manual     bool
+	Roles      []roleOption
+}
+
+func shipControl(set control.Setting) controlView {
+	v := controlView{ID: "control-" + set.Ship, Symbol: set.Ship, Manual: set.Mode == control.ModeManual}
+	for _, r := range control.Roles {
+		v.Roles = append(v.Roles, roleOption{Value: r, Label: control.RoleLabel(r), Selected: r == set.Role})
+	}
+	return v
+}
+
 // capLabel keeps the label consistent with the capped bar: over-fulfilled shows 100%.
 func capLabel(g gaugeView) string {
 	if g.Empty || g.Pct <= 100 {
@@ -93,12 +119,16 @@ type deliveryView struct {
 
 type contractCardView struct {
 	ID, Faction, Type   string
+	CID                 string // the contract id, for the accept and fulfill routes
 	Accepted, Fulfilled bool
 	Deadline, AcceptBy  string // RFC3339, empty when unset
 	OnAccepted          int64
 	OnFulfilled         int64
 	Deliver             []deliveryView
 	Expired             bool
+	// CanAccept: not accepted and not expired. CanFulfill: accepted, not
+	// fulfilled or expired, and every delivery made.
+	CanAccept, CanFulfill bool
 }
 
 func rfc(t time.Time) string {
@@ -108,21 +138,27 @@ func rfc(t time.Time) string {
 	return t.UTC().Format(time.RFC3339)
 }
 
-func contractCard(c fleet.Contract) contractCardView {
+func contractCard(c fleet.Contract, now time.Time) contractCardView {
 	v := contractCardView{
-		ID: "contract-" + c.ID, Faction: c.Faction, Type: c.Type,
+		ID: "contract-" + c.ID, CID: c.ID, Faction: c.Faction, Type: c.Type,
 		Accepted: c.Accepted, Fulfilled: c.Fulfilled,
 		Deadline: rfc(c.Deadline), AcceptBy: rfc(c.AcceptBy),
 		OnAccepted: c.OnAccepted, OnFulfilled: c.OnFulfilled,
+		Expired: contractExpired(c, now),
 	}
+	allDone := true
 	for _, d := range c.Deliver {
 		g := gauge(fleet.Gauge{Current: d.Fulfilled, Capacity: d.Required})
-		v.Deliver = append(v.Deliver, deliveryView{
+		dv := deliveryView{
 			Good: d.Good, Destination: d.Destination, Required: d.Required, Done: d.Fulfilled,
 			Pct: min(g.Pct, 100), Label: capLabel(g), Empty: g.Empty,
 			Complete: !g.Empty && g.Pct >= 100,
-		})
+		}
+		allDone = allDone && (dv.Complete || dv.Empty)
+		v.Deliver = append(v.Deliver, dv)
 	}
+	v.CanAccept = !c.Accepted && !v.Expired
+	v.CanFulfill = c.Accepted && !c.Fulfilled && !v.Expired && allDone
 	return v
 }
 
@@ -144,6 +180,7 @@ type statusView struct {
 	Agents, Ships   int
 	APICalls        int64
 	APICallsUnknown bool
+	Paused          bool // automation is paused
 }
 
 const leaderRows = 5

@@ -28,6 +28,7 @@
   </nav>
   <span class="user">{{.User}}</span>
 </header>
+{{template "pause-banner" .Paused}}
 <main>
 {{template "content" .}}
 </main>

@@ -34,8 +34,31 @@
 // The range button with aria-pressed="true" is the initial range (else All).
 // window.stcc.chart(el, points) draws into el (finding range buttons in the
 // closest .chart) and returns {append(t, credits), setRange(r)}.
+//   <div id="pause-banner">              empty while running, a banner while paused. With "status-strip"
+//                                        it is swapped in place on a pause event; an id
+//                                        that is not in the page is dropped (only "ship-"
+//                                        and "contract-" ids are appended).
+//   <div id="cargo-SYMBOL">              a ship's hold; swapped with its card, never appended
+//                                        (only "ship-" and "contract-" ids are).
+//   <article id="ship-SYMBOL" data-nav-status="DOCKED" data-waypoint="X1-A-B">
+//                                        a ship card. On the ship's own page (it has
+//                                        "helm-SYMBOL"), a swap that changes either
+//                                        attribute GETs /ships/SYMBOL/panels once; its
+//                                        hx-swap-oob sections replace the panels.
+//   <section id="helm-SYMBOL"> and "hold-", "deep-", "sight-", "shipwright-",
+//                                        "pacts-" ids: ship page panels, replaced only
+//                                        by htmx out-of-band swaps (action answers and
+//                                        the panels refresh); SSE swaps only the Hold's
+//                                        inner "cargo-SYMBOL".
+//   <button data-ready-at="RFC3339" disabled>
+//                                        a control a cooldown gates (also a select). Each
+//                                        tick, once the time has passed, "disabled" and
+//                                        data-ready-at are removed. No request is made.
+//
 // SSE events (GET /events): swap {id, html}, credits {credits, perHour, t},
-// log {html, kind, ship}. On open after an error the page reloads, at most
+// log {html, kind, ship}, remove {id}. remove deletes the element and, for a
+// ship ("ship-X"), its hold "cargo-X"; a list left with no cards shows its
+// empty state again. On open after an error the page reloads, at most
 // once a minute (sessionStorage guard); a CLOSED stream retries with backoff.
 (() => {
   "use strict";
@@ -81,6 +104,12 @@
       if (end === null) return;
       const left = Math.max(0, (end - now) / 1000);
       setBar(el, total > 0 ? (total - left) / total * 100 : 100, left);
+    });
+    document.querySelectorAll("[data-ready-at]").forEach((el) => {
+      const at = ms(el.dataset.readyAt);
+      if (at === null || at > now) return;
+      el.disabled = false;
+      el.removeAttribute("data-ready-at");
     });
   }
 
@@ -206,16 +235,50 @@
     tick();
   }
 
+  // On a ship's own page (it has the Helm "helm-SYMBOL"), a card swap whose
+  // nav status or waypoint changed (an arrival, say) refreshes that ship's
+  // panels once: GET /ships/SYMBOL/panels answers with hx-swap-oob panels.
+  function refreshPanels(old, fresh) {
+    if (!fresh.id.startsWith("ship-") || !window.htmx) return;
+    const sym = fresh.id.slice(5);
+    if (!document.getElementById("helm-" + sym)) return;
+    if (old.navStatus === fresh.dataset.navStatus && old.waypoint === fresh.dataset.waypoint) return;
+    window.htmx.ajax("GET", "/ships/" + encodeURIComponent(sym) + "/panels", { target: "#action-result", swap: "none" });
+  }
+
   function onSwap(d) {
     const el = d.id && document.getElementById(d.id);
     if (!el) {
       addToList(d);
       return;
     }
+    const old = { navStatus: el.dataset.navStatus, waypoint: el.dataset.waypoint };
     el.outerHTML = d.html;
     const fresh = document.getElementById(d.id);
     if (fresh && window.htmx) window.htmx.process(fresh);
+    if (fresh) refreshPanels(old, fresh);
     tick();
+  }
+
+  // Empty states for a list emptied by a removal, by data-swap-list kind.
+  const EMPTY = { ship: "No vessels answer.", contract: "No pacts are sealed." };
+
+  function onRemove(d) {
+    const id = typeof d.id === "string" ? d.id : "";
+    const el = id && document.getElementById(id);
+    if (id.startsWith("ship-")) {
+      const hold = document.getElementById("cargo-" + id.slice(5));
+      if (hold) hold.remove();
+    }
+    if (!el) return;
+    const list = el.parentElement && el.parentElement.closest("[data-swap-list]");
+    el.remove();
+    if (list && !list.querySelector(":scope > [id]")) {
+      const p = document.createElement("p");
+      p.className = "empty";
+      p.textContent = EMPTY[list.dataset.swapList] || "";
+      list.append(p);
+    }
   }
 
   function onLog(d) {
@@ -252,6 +315,7 @@
     on("swap", onSwap);
     on("credits", onCredits);
     on("log", onLog);
+    on("remove", onRemove);
     es.addEventListener("error", () => {
       broken = true;
       if (es.readyState === EventSource.CLOSED) {
