@@ -234,3 +234,12 @@ button.red:hover:not(:disabled) { background: var(--red); color: var(--bg-dark);
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1.25rem; align-items: start; }
 .cards > .empty { grid-column: 1 / -1; }
 .treasury__id { margin: 0 0 .75rem; }
+
+/* Pacts and Chronicle pages. */
+.pacts__summary { margin: 0 0 1rem; color: var(--muted); }
+.chronicle { list-style: none; margin: 1rem 0 0; padding: 0; }
+.chronicle__filters { display: flex; flex-wrap: wrap; gap: .6rem; }
+.chronicle__filters input, .chronicle__filters select, .chronicle__filters button { background: var(--bg-dark); color: var(--fg); border: 1px solid var(--muted); border-radius: 2px; padding: .35rem .6rem; font: inherit; }
+.chronicle__filters input { flex: 1 1 14rem; }
+.chronicle__older { padding: .75rem 0; }
+.chronicle__older a { color: var(--cyan); }

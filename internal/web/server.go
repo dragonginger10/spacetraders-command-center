@@ -86,7 +86,7 @@ func New(d Deps) http.Handler {
 	}
 	s := &server{Deps: d, pages: map[string]*template.Template{}}
 	funcs := templateFuncs()
-	for _, p := range []string{"setup", "overview", "settings"} {
+	for _, p := range []string{"setup", "overview", "settings", "contracts", "log"} {
 		t, err := template.New(p).Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/partials.html", "templates/"+p+".html")
 		if err != nil {
 			panic(fmt.Sprintf("web: parse template %s: %v", p, err))
@@ -107,6 +107,9 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
 	mux.HandleFunc("GET /{$}", s.overview)
+	mux.HandleFunc("GET /contracts", s.contracts)
+	mux.HandleFunc("GET /log", s.logPage)
+	mux.HandleFunc("GET /log/rows", s.logRows)
 	mux.HandleFunc("GET /events", s.events)
 	mux.HandleFunc("GET /setup", s.setupGet)
 	mux.HandleFunc("POST /setup", s.setupPost)
