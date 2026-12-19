@@ -16,7 +16,7 @@
 
 {{define "contract-card"}}<article class="panel contract" id="{{.ID}}">
   <h3 class="contract__title">{{.Type}} <span class="contract__faction">{{.Faction}}</span></h3>
-  <p class="contract__state">{{if .Fulfilled}}Fulfilled{{else if .Accepted}}Accepted{{else}}Awaiting acceptance{{end}}</p>
+  <p class="contract__state">{{if .Fulfilled}}Fulfilled{{else if .Accepted}}Accepted{{else}}Awaiting acceptance{{end}}{{if .Expired}} <span class="badge badge--error">Expired</span>{{end}}</p>
   {{if and .Deadline (not .Fulfilled)}}<p>Deadline <span class="countdown" data-countdown="{{.Deadline}}"></span></p>{{end}}
   {{if and .AcceptBy (not .Accepted)}}<p>Accept within <span class="countdown" data-countdown="{{.AcceptBy}}"></span></p>{{end}}
   <p>Payment {{commas .OnAccepted}} on acceptance, {{commas .OnFulfilled}} on completion</p>

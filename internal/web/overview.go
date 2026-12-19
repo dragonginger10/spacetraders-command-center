@@ -51,7 +51,7 @@ func (s *server) overview(w http.ResponseWriter, r *http.Request) {
 		d.Ships = append(d.Ships, shipCard(sh, now))
 	}
 	for _, c := range s.State.Contracts() {
-		if !c.Fulfilled {
+		if !c.Fulfilled && !contractExpired(c, now) {
 			d.Contracts = append(d.Contracts, contractCard(c))
 		}
 	}

@@ -38,6 +38,7 @@ func (s *server) contracts(w http.ResponseWriter, r *http.Request) {
 		case c.Fulfilled:
 			done = append(done, card)
 		case contractExpired(c, now):
+			card.Expired = true
 			expired = append(expired, card)
 		default:
 			open = append(open, card)

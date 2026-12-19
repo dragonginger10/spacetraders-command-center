@@ -98,6 +98,7 @@ type contractCardView struct {
 	OnAccepted          int64
 	OnFulfilled         int64
 	Deliver             []deliveryView
+	Expired             bool
 }
 
 func rfc(t time.Time) string {

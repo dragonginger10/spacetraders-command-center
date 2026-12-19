@@ -162,3 +162,65 @@ func regexpFind(t *testing.T, re, s string) string {
 	require.Len(t, m, 2, "no match for %s", re)
 	return m[1]
 }
+
+func TestOverviewExcludesExpiredPacts(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	now := time.Now()
+	e.state.SetContracts([]fleet.Contract{
+		{ID: "LIVE", Accepted: true, Deadline: now.Add(time.Hour)},
+		{ID: "OLD", Accepted: true, Deadline: now.Add(-time.Hour)},
+		{ID: "NEVER", AcceptBy: now.Add(-time.Minute), Deadline: now.Add(time.Hour)},
+	})
+	body := e.overviewBody(t)
+	assert.Contains(t, body, `id="contract-LIVE"`)
+	assert.NotContains(t, body, `id="contract-OLD"`)
+	assert.NotContains(t, body, `id="contract-NEVER"`)
+
+	page := e.do("GET", "/contracts", nil, nil).Body.String()
+	assert.Equal(t, 2, strings.Count(page, `>Expired</span>`))
+}
+
+func TestLogOlderPagesAreFiltered(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	e.record(t, "engine", "", "one")
+	e.record(t, "engine", "", "two")
+	assert.Contains(t, e.do("GET", "/log?before=2", nil, nil).Body.String(), "data-filtered")
+	assert.Contains(t, e.do("GET", "/log/rows?before=2", nil, nil).Body.String(), "data-filtered")
+}
+
+func TestLogInvalidBefore(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	e.record(t, "engine", "", "one")
+	for _, b := range []string{"abc", "-5"} {
+		w := e.do("GET", "/log?before="+b, nil, nil)
+		require.Equal(t, 200, w.Code, b)
+		assert.Contains(t, w.Body.String(), "one", b)
+	}
+}
+
+func TestLogExactPageHasNoOlder(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	for i := 1; i <= 50; i++ {
+		e.record(t, "engine", "", fmt.Sprintf("entry-%02d", i))
+	}
+	body := e.do("GET", "/log", nil, nil).Body.String()
+	assert.Equal(t, 50, strings.Count(body, `class="chron"`))
+	assert.NotContains(t, body, "Older")
+}
+
+func TestLogSearchFailureIsNotEmptyState(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	_, err := e.st.DB.Exec("DROP TABLE events")
+	require.NoError(t, err)
+	for _, p := range []string{"/log", "/log/rows"} {
+		w := e.do("GET", p, nil, nil)
+		assert.Equal(t, 500, w.Code, p)
+		assert.Contains(t, e.logs.String(), "chronicle: search failed")
+		assert.NotContains(t, w.Body.String(), "The chronicle is empty.")
+	}
+}
