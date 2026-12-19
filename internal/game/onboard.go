@@ -1,0 +1,259 @@
+// Package game holds SpaceTraders domain services built on the API client.
+package game
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/dragonginger10/spacetraders-command-center/internal/dispatch"
+	"github.com/dragonginger10/spacetraders-command-center/internal/secret"
+	"github.com/dragonginger10/spacetraders-command-center/internal/stapi"
+	"github.com/dragonginger10/spacetraders-command-center/internal/store"
+	"github.com/dragonginger10/spacetraders-command-center/internal/store/db"
+	"github.com/dragonginger10/spacetraders-command-center/internal/tokens"
+)
+
+const (
+	defaultFaction     = "COSMIC"
+	codeSymbolTaken    = 4111
+	rejectedAgentToken = "That agent token was rejected by SpaceTraders."
+)
+
+// OnboardInput is the raw setup form.
+type OnboardInput struct {
+	AccountToken, AgentToken string
+	Callsign, Faction        string
+}
+
+// AgentInfo describes the onboarded agent.
+type AgentInfo struct {
+	Symbol, Faction, Headquarters string
+	Credits                       int64
+}
+
+// FormError is a user-fixable problem tied to a form field. Its message never
+// contains token text.
+type FormError struct {
+	Field   string
+	Message string
+}
+
+func (e *FormError) Error() string { return e.Field + ": " + e.Message }
+
+// Onboarder registers or adopts an agent and stores its tokens.
+type Onboarder struct {
+	c  *stapi.ClientWithResponses
+	t  *tokens.Store
+	s  *store.Store
+	mu sync.Mutex
+}
+
+// NewOnboarder returns an Onboarder.
+func NewOnboarder(c *stapi.ClientWithResponses, t *tokens.Store, s *store.Store) *Onboarder {
+	return &Onboarder{c: c, t: t, s: s}
+}
+
+// Onboard validates the form, registers a new agent or adopts the one behind
+// AgentToken, and stores tokens, the agent row and default settings. Calls are
+// serialized so a double-submitted form registers at most once.
+func (o *Onboarder) Onboard(ctx context.Context, in OnboardInput) (AgentInfo, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	account, err := tokens.Normalize(in.AccountToken)
+	if err != nil {
+		if strings.TrimSpace(in.AccountToken) == "" {
+			return AgentInfo{}, &FormError{Field: "account_token", Message: "Paste your account token."}
+		}
+		return AgentInfo{}, malformed("account_token")
+	}
+	var agentTok secret.Secret
+	if strings.TrimSpace(in.AgentToken) != "" {
+		if agentTok, err = tokens.Normalize(in.AgentToken); err != nil {
+			return AgentInfo{}, malformed("agent_token")
+		}
+	}
+	callsign := strings.ToUpper(strings.TrimSpace(in.Callsign))
+	if n := utf8.RuneCountInString(callsign); n < 3 || n > 14 {
+		return AgentInfo{}, &FormError{Field: "callsign", Message: "Callsign must be 3 to 14 characters."}
+	}
+	faction := strings.ToUpper(strings.TrimSpace(in.Faction))
+	if faction == "" {
+		faction = defaultFaction
+	}
+
+	resetDate, err := o.resetDate(ctx)
+	if err != nil {
+		return AgentInfo{}, err
+	}
+
+	var info AgentInfo
+	if agentTok != "" {
+		if info, err = o.fetchAgent(ctx, agentTok); err != nil {
+			return AgentInfo{}, err
+		}
+	} else {
+		// A concurrent submit may have just registered this callsign; do not
+		// spend a second /register call on it.
+		if row, gerr := o.s.Q.GetAgent(ctx); gerr == nil && row.Symbol == callsign {
+			return AgentInfo{}, &FormError{Field: "callsign", Message: "Agent symbol has already been claimed."}
+		}
+		if info, agentTok, err = o.register(ctx, account, callsign, faction); err != nil {
+			return AgentInfo{}, err
+		}
+	}
+
+	if err := o.t.Put(ctx, tokens.Account, account); err != nil {
+		return AgentInfo{}, fmt.Errorf("save account token: %w", err)
+	}
+	if err := o.t.Put(ctx, tokens.Agent, agentTok); err != nil {
+		return AgentInfo{}, fmt.Errorf("save agent token: %w", err)
+	}
+	if err := o.putAgent(ctx, info, resetDate, time.Now().UTC()); err != nil {
+		return AgentInfo{}, err
+	}
+	for k, v := range map[string]string{"default_callsign": callsign, "default_faction": faction} {
+		if err := o.s.Q.PutSetting(ctx, db.PutSettingParams{Key: k, Value: v}); err != nil {
+			return AgentInfo{}, fmt.Errorf("save setting %s: %w", k, err)
+		}
+	}
+	return info, nil
+}
+
+// ReplaceAgentToken validates a new agent token against the API and, if
+// accepted, stores it and refreshes the agent row.
+func (o *Onboarder) ReplaceAgentToken(ctx context.Context, raw string) (AgentInfo, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	tok, err := tokens.Normalize(raw)
+	if err != nil {
+		return AgentInfo{}, malformed("agent_token")
+	}
+	info, err := o.fetchAgent(ctx, tok)
+	if err != nil {
+		return AgentInfo{}, err
+	}
+	resetDate, err := o.resetDate(ctx)
+	if err != nil {
+		return AgentInfo{}, err
+	}
+	if err := o.t.Put(ctx, tokens.Agent, tok); err != nil {
+		return AgentInfo{}, fmt.Errorf("save agent token: %w", err)
+	}
+	registered := time.Now().UTC()
+	if row, err := o.s.Q.GetAgent(ctx); err == nil && row.Symbol == info.Symbol {
+		registered = row.RegisteredAt
+	}
+	if err := o.putAgent(ctx, info, resetDate, registered); err != nil {
+		return AgentInfo{}, err
+	}
+	return info, nil
+}
+
+// ReplaceAccountToken stores a new account token. It makes no API call:
+// account tokens can only be tested by registering, which creates an agent.
+func (o *Onboarder) ReplaceAccountToken(ctx context.Context, raw string) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	tok, err := tokens.Normalize(raw)
+	if err != nil {
+		if strings.TrimSpace(raw) == "" {
+			return &FormError{Field: "account_token", Message: "Paste your account token."}
+		}
+		return malformed("account_token")
+	}
+	if err := o.t.Put(ctx, tokens.Account, tok); err != nil {
+		return fmt.Errorf("save account token: %w", err)
+	}
+	return nil
+}
+
+func malformed(field string) *FormError {
+	return &FormError{Field: field, Message: "That token contains spaces or line breaks. Paste just the token."}
+}
+
+func (o *Onboarder) resetDate(ctx context.Context) (string, error) {
+	resp, err := o.c.GetStatusWithResponse(dispatch.WithPriority(ctx, dispatch.Manual))
+	if err != nil {
+		return "", fmt.Errorf("get server status: %w", err)
+	}
+	if resp.JSON200 == nil {
+		return "", fmt.Errorf("get server status: unexpected status %d", resp.StatusCode())
+	}
+	return resp.JSON200.ResetDate, nil
+}
+
+func (o *Onboarder) fetchAgent(ctx context.Context, tok secret.Secret) (AgentInfo, error) {
+	ctx = dispatch.WithPriority(dispatch.WithToken(ctx, tok), dispatch.Manual)
+	resp, err := o.c.GetMyAgentWithResponse(ctx)
+	if err != nil {
+		return AgentInfo{}, fmt.Errorf("check agent token: %w", err)
+	}
+	if resp.StatusCode() == http.StatusUnauthorized {
+		return AgentInfo{}, &FormError{Field: "agent_token", Message: rejectedAgentToken}
+	}
+	if resp.JSON200 == nil {
+		return AgentInfo{}, fmt.Errorf("check agent token: unexpected status %d", resp.StatusCode())
+	}
+	d := resp.JSON200.Data
+	return AgentInfo{Symbol: d.Symbol, Faction: d.StartingFaction, Headquarters: d.Headquarters, Credits: d.Credits}, nil
+}
+
+func (o *Onboarder) register(ctx context.Context, account secret.Secret, callsign, faction string) (AgentInfo, secret.Secret, error) {
+	ctx = dispatch.WithPriority(dispatch.WithToken(ctx, account), dispatch.Manual)
+	resp, err := o.c.RegisterWithResponse(ctx, stapi.RegisterJSONRequestBody{
+		Symbol:  callsign,
+		Faction: stapi.RegisterJSONBodyFaction(faction),
+	})
+	if err != nil {
+		return AgentInfo{}, "", fmt.Errorf("register agent: %w", err)
+	}
+	if resp.JSON201 != nil {
+		d := resp.JSON201.Data
+		a := d.Agent
+		return AgentInfo{Symbol: a.Symbol, Faction: a.StartingFaction, Headquarters: a.Headquarters, Credits: a.Credits},
+			secret.Secret(d.Token), nil
+	}
+	msg, code := apiError(resp.Body)
+	if msg == "" {
+		return AgentInfo{}, "", fmt.Errorf("register agent: unexpected status %d", resp.StatusCode())
+	}
+	field := "account_token"
+	if code == codeSymbolTaken {
+		field = "callsign"
+	}
+	return AgentInfo{}, "", &FormError{Field: field, Message: msg}
+}
+
+func (o *Onboarder) putAgent(ctx context.Context, info AgentInfo, resetDate string, registered time.Time) error {
+	err := o.s.Q.PutAgent(ctx, db.PutAgentParams{
+		Symbol: info.Symbol, Faction: info.Faction, Headquarters: info.Headquarters,
+		ResetDate: resetDate, RegisteredAt: registered,
+	})
+	if err != nil {
+		return fmt.Errorf("save agent: %w", err)
+	}
+	return nil
+}
+
+// apiError extracts message and code from {"error":{"message","code"}}.
+func apiError(body []byte) (string, int) {
+	var e struct {
+		Error struct {
+			Message string `json:"message"`
+			Code    int    `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(body, &e); err != nil {
+		return "", 0
+	}
+	return e.Error.Message, e.Error.Code
+}
