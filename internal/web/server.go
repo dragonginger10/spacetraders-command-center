@@ -79,7 +79,16 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("POST /settings/tokens", s.settingsTokens)
 	mux.HandleFunc("POST /settings/wipe", s.settingsWipe)
 
-	return s.recoverer(s.requireAuth(s.sameOrigin(mux)))
+	return noFraming(s.recoverer(s.requireAuth(s.sameOrigin(mux))))
+}
+
+// noFraming forbids other sites from framing any page (clickjacking).
+func noFraming(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+		next.ServeHTTP(w, r)
+	})
 }
 
 // render writes a page. Template errors are logged without request data.

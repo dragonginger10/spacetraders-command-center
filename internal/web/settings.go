@@ -77,16 +77,28 @@ func (s *server) apply(ctx context.Context, d *settingsData, field, okMsg string
 	}
 }
 
-// settingsWipe deletes the tokens and agent row and returns to setup.
+// settingsWipe stops the engine, deletes the tokens and agent row, and returns
+// to setup. It needs the confirm box ticked.
 func (s *server) settingsWipe(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Bad form.", http.StatusBadRequest)
+		return
+	}
+	if r.PostFormValue("confirm") != "yes" {
+		d := newSettingsData()
+		d.Errors["confirm"] = "Tick the box to confirm."
+		s.renderSettings(w, r, d)
+		return
+	}
 	ctx := context.WithoutCancel(r.Context())
-	if err := s.Tokens.Wipe(ctx); err != nil {
+	// Stop first so nothing runs against tokens that are about to vanish.
+	if err := s.Engine.Stop(ctx); err != nil {
+		s.Logger.Error("engine stop failed", "err", err)
+	}
+	if err := s.Onboarder.Wipe(ctx); err != nil {
 		s.Logger.Error("wipe failed", "err", err)
 		http.Error(w, "Could not wipe the stored tokens.", http.StatusInternalServerError)
 		return
-	}
-	if err := s.Engine.Stop(ctx); err != nil {
-		s.Logger.Error("engine stop failed", "err", err)
 	}
 	http.Redirect(w, r, "/setup", http.StatusSeeOther)
 }

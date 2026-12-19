@@ -19,7 +19,9 @@
   </form>
   <form method="post" action="/settings/wipe" class="danger">
     <h2>Wipe</h2>
-    <p class="muted">Deletes the stored tokens and agent record, then returns to setup. Your SpaceTraders agent is not affected.</p>
+    <p>This forgets both tokens. If this app registered your agent, you never saw its agent token, so you won't be able to control that agent again until the next server reset.</p>
+    <label><input type="checkbox" name="confirm" value="yes"> I understand</label>
+    {{with index .Errors "confirm"}}<p class="error">{{.}}</p>{{end}}
     <button type="submit" class="red">Wipe tokens</button>
   </form>
 </section>

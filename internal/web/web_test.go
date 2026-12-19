@@ -45,10 +45,19 @@ func (s *syncBuf) String() string {
 	return s.b.String()
 }
 
-type countingEngine struct{ starts, stops atomic.Int32 }
+type countingEngine struct {
+	starts, stops atomic.Int32
+	onStop        func() // runs inside Stop when set
+}
 
 func (e *countingEngine) Start(context.Context) error { e.starts.Add(1); return nil }
-func (e *countingEngine) Stop(context.Context) error  { e.stops.Add(1); return nil }
+func (e *countingEngine) Stop(context.Context) error {
+	if e.onStop != nil {
+		e.onStop()
+	}
+	e.stops.Add(1)
+	return nil
+}
 
 type env struct {
 	fake   *fakest.Server
@@ -288,11 +297,14 @@ func TestCrossSitePostRejected(t *testing.T) {
 func TestWipeReturnsToSetup(t *testing.T) {
 	e := newEnv(t)
 	e.onboard(t)
-	w := e.do("POST", "/settings/wipe", url.Values{}, nil)
+	var readyAtStop bool
+	e.eng.onStop = func() { readyAtStop = e.tok.Ready(context.Background()) }
+	w := e.do("POST", "/settings/wipe", url.Values{"confirm": {"yes"}}, nil)
 	assert.Equal(t, http.StatusSeeOther, w.Code)
 	assert.Equal(t, "/setup", w.Header().Get("Location"))
 	assert.EqualValues(t, 1, e.eng.stops.Load())
 	assert.False(t, e.tok.Ready(context.Background()))
+	assert.True(t, readyAtStop, "the engine stops before the tokens are wiped")
 	w = e.do("GET", "/", nil, nil)
 	assert.Equal(t, http.StatusSeeOther, w.Code)
 	assert.Equal(t, "/setup", w.Header().Get("Location"))
@@ -386,4 +398,38 @@ func TestSetupSurvivesCancelAfterRegister(t *testing.T) {
 	acct, err := e.tok.Get(bg, tokens.Account)
 	require.NoError(t, err)
 	assert.Equal(t, e.fake.AccountToken, acct.Reveal())
+}
+
+func TestWipeNeedsConfirmation(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	for _, form := range []url.Values{{}, {"confirm": {"no"}}} {
+		w := e.do("POST", "/settings/wipe", form, nil)
+		assert.Equal(t, http.StatusOK, w.Code)
+		assert.Contains(t, w.Body.String(), "Tick the box to confirm.")
+	}
+	assert.True(t, e.tok.Ready(context.Background()))
+	assert.EqualValues(t, 0, e.eng.stops.Load())
+}
+
+func TestSettingsWipeCopy(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	body := e.do("GET", "/settings", nil, nil).Body.String()
+	assert.Contains(t, body, `name="confirm" value="yes"`)
+	assert.Contains(t, body, "This forgets both tokens. If this app registered your agent, you never saw its agent token, "+
+		"so you won't be able to control that agent again until the next server reset.")
+}
+
+func TestFramingForbidden(t *testing.T) {
+	e := newEnv(t)
+	for _, w := range []*httptest.ResponseRecorder{
+		e.do("GET", "/setup", nil, nil),
+		e.do("GET", "/healthz", nil, nil),
+		e.do("GET", "/static/theme.css", nil, nil),
+		e.do("GET", "/setup", nil, map[string]string{"Remote-User": ""}),
+	} {
+		assert.Equal(t, "DENY", w.Header().Get("X-Frame-Options"))
+		assert.Equal(t, "frame-ancestors 'none'", w.Header().Get("Content-Security-Policy"))
+	}
 }

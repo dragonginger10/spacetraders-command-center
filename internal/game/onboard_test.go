@@ -276,3 +276,14 @@ func TestOnboardStoresAgentTokenFirst(t *testing.T) {
 	require.NoError(t, rows.Err())
 	assert.Equal(t, []string{"agent", "account"}, kinds)
 }
+
+func TestWipe(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	_, err := e.o.Onboard(ctx, OnboardInput{AccountToken: e.fake.AccountToken, Callsign: "dragon"})
+	require.NoError(t, err)
+	require.NoError(t, e.o.Wipe(ctx))
+	assert.False(t, e.tok.Ready(ctx))
+	_, err = e.tok.Get(ctx, tokens.Account)
+	assert.ErrorIs(t, err, tokens.ErrNotFound)
+}

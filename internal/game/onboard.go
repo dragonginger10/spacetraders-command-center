@@ -271,3 +271,14 @@ func apiError(body []byte) (string, int) {
 	}
 	return e.Error.Message, e.Error.Code
 }
+
+// Wipe deletes both tokens and the agent row. It is serialized with Onboard
+// and the token replacements.
+func (o *Onboarder) Wipe(ctx context.Context) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if err := o.t.Wipe(ctx); err != nil {
+		return fmt.Errorf("wipe: %w", err)
+	}
+	return nil
+}
