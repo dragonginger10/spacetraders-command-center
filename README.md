@@ -1,6 +1,6 @@
 # SpaceTraders Command Center
 
-A self-hosted dashboard and automation server for [SpaceTraders](https://spacetraders.io), written in Go. It is one binary (`stcc`) with an embedded web interface. Status: early development. It covers first-run setup and a live dashboard of your agent, fleet and contracts.
+A self-hosted dashboard and automation server for [SpaceTraders](https://spacetraders.io), written in Go. It is one binary (`stcc`) with an embedded web interface. Status: early development. It covers first-run setup, a live dashboard of your agent, fleet and contracts, and manual control of every ship.
 
 ## How it works
 
@@ -32,11 +32,36 @@ nix build              # ./result/bin/stcc
 ## Pages
 
 - **The Sanctum** (`/`, the overview): your credits (live, with credits per hour and a chart), the fleet as ship cards (status, flight mode, location, fuel and cargo bars, a travel progress bar and countdown while in transit, cooldowns), open contracts, and the galaxy leaderboard from the server status.
+- **Ship page** (`/ships/SYMBOL`): click a ship's name on the Sanctum. See "Manual control" below.
 - **Pacts** (`/contracts`): every contract with its terms, deliveries, deadline and payments.
-- **The Chronicle** (`/log`): a log of events such as arrivals and contract changes. New entries appear at the top live, older pages load on request, and it can be searched.
+- **The Chronicle** (`/log`): a log of events such as arrivals and contract changes. It also records what you do (kind `action`, for example "BADGER-1 departs for X1-A-B2.") and mode and pause changes (kind `control`). New entries appear at the top live, older pages load on request, and it can be searched.
 - **Settings** (`/settings`): replace the stored tokens, set the default callsign and faction for the next registration, and wipe the stored tokens (this stops polling and returns to setup; credit history and the Chronicle are kept).
 
 The pages update live over a server-sent event stream, so you do not need to reload.
+
+## Manual control
+
+Each ship card on the Sanctum shows a role (Unbound, Contractor, Miner or Hauler) and a badge: `AUTO` or `MANUAL`. The ship page has these sections:
+
+- **Vessel**: the ship card, the Manual/Auto switch and the role.
+- **Helm**: navigate, dock, orbit, refuel, flight mode, jump and warp.
+- **Hold**: cargo (sell, transfer, jettison) and the market at the ship's waypoint (buy).
+- **The Deep**: extract, survey, siphon and refine.
+- **Sight**: chart and scan.
+- **Shipwright**: shipyard, repair, scrap and mounts.
+- **Pacts**: deliver goods and negotiate a pact.
+
+Any action on a ship switches it to Manual first, and it stays Manual until you choose Resume Auto. A failed action shows the SpaceTraders error message. Jettison and scrap ask you to confirm.
+
+**Still the Fleet** in The Void panel pauses automation for every ship. A banner on every page shows that the fleet is paused. **Wake the Fleet** ends the pause. Manual actions work while paused. Nothing automated runs yet: Auto mode and the pause are stored and shown, and automation arrives in Plan 4.
+
+The server saves the waypoints, markets, shipyards and surveys it sees, ready for that work.
+
+### Fetch budget
+
+- A ship page load costs at most 2 API calls.
+- Waypoint lists and jump gates are fetched once, then read from the database.
+- Market and shipyard prices are fetched only while one of your ships is at that waypoint, and are cached for 60 seconds.
 
 ## Refresh and API budget
 
@@ -53,7 +78,7 @@ Each ship arrival also triggers one extra re-fetch of that ship. In steady state
 
 ## Trying it without a token
 
-`just dev` builds and starts a fake SpaceTraders API (`stcc-fake`, on `127.0.0.1:8090`) and runs `stcc` against it with data in `./data-dev`. The fake prints its account token on startup. Open `http://127.0.0.1:8080`, paste that token on the setup page and use any callsign. Stopping `just dev` stops both processes.
+`just dev` builds and starts a fake SpaceTraders API (`stcc-fake`, on `127.0.0.1:8090`) and runs `stcc` against it with data in `./data-dev`. The fake prints its account token on startup. Its ships and contracts change only when you act on them. Only the rivals' credits on the leaderboard move by themselves. Open `http://127.0.0.1:8080`, paste that token on the setup page and use any callsign. Stopping `just dev` stops both processes.
 
 ## Configuration
 

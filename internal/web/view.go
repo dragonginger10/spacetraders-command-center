@@ -180,6 +180,7 @@ type statusView struct {
 	Agents, Ships   int
 	APICalls        int64
 	APICallsUnknown bool
+	Paused          bool // automation is paused
 }
 
 const leaderRows = 5

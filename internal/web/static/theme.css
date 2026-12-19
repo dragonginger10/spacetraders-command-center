@@ -221,6 +221,11 @@ button.red:hover:not(:disabled) { background: var(--red); color: var(--bg-dark);
 .badge--contract { color: var(--yellow); border-color: var(--yellow); }
 .badge--engine { color: var(--purple); border-color: var(--purple); }
 .badge--error { color: var(--red); border-color: var(--red); }
+.badge--action { color: var(--pink); border-color: var(--pink); }
+.badge--control { color: var(--orange); border-color: var(--orange); }
+.badge--auto { color: var(--green); border-color: var(--green); }
+.badge--manual { color: var(--orange); border-color: var(--orange); }
+.strip__pause { margin-top: .75rem; }
 .chron { padding: .25rem 0; list-style: none; }
 .chron__time { color: var(--muted); font-variant-numeric: tabular-nums; }
 .chron__ship { color: var(--cyan); }

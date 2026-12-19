@@ -175,6 +175,13 @@ func (s *Server) PutContract(agent string, c Contract) {
 	s.contracts[agent] = append(list, c)
 }
 
+// Leaderboard returns a copy of the most-credits leaderboard.
+func (s *Server) Leaderboard() []Entry {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]Entry(nil), s.leaderbrd...)
+}
+
 // SetLeaderboard replaces the most-credits leaderboard.
 func (s *Server) SetLeaderboard(e []Entry) {
 	s.mu.Lock()

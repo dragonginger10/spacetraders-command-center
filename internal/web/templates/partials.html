@@ -47,6 +47,7 @@
   <p class="strip__universe">{{commas (int64 .Agents)}} agents · {{commas (int64 .Ships)}} ships in the universe</p>
   {{else}}<p class="empty">The void is silent.</p>{{end}}
   <p class="strip__calls">API calls this reset <span class="num">{{if .APICallsUnknown}}—{{else}}{{commas .APICalls}}{{end}}</span></p>
+  <form class="strip__pause" method="post" action="/fleet/{{if .Paused}}resume{{else}}pause{{end}}" hx-post="/fleet/{{if .Paused}}resume{{else}}pause{{end}}" hx-swap="none"><button type="submit"{{if not .Paused}} class="red"{{end}}>{{if .Paused}}Wake the Fleet{{else}}Still the Fleet{{end}}</button></form>
 </section>{{end}}
 
 {{define "chronicle-row"}}<li class="chron" data-id="{{.ID}}"><time class="chron__time" datetime="{{.Full}}" title="{{.Full}}">{{.Time}}</time> <span class="badge badge--{{.Kind}}">{{.Kind}}</span> {{if .Ship}}<span class="chron__ship">{{.Ship}}</span> {{end}}<span class="chron__msg">{{.Message}}</span></li>{{end}}
@@ -159,3 +160,5 @@
   </table>
   {{- end -}}
 </div>{{end}}
+
+{{define "pause-banner"}}{{if .}}<p class="banner" id="pause-banner" role="status">The fleet is stilled. Automation waits.</p>{{else}}<div id="pause-banner"></div>{{end}}{{end}}

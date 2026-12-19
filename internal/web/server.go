@@ -66,8 +66,10 @@ type view struct {
 	User  string
 	// Nav names the current nav item: "sanctum", "pacts", "chronicle",
 	// "settings", or "" for none.
-	Nav  string
-	Data any
+	Nav string
+	// Paused shows the pause banner under the header.
+	Paused bool
+	Data   any
 }
 
 // navLink is one header nav item.
@@ -129,6 +131,8 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("POST /ships/{symbol}/mode", s.shipMode)
 	mux.HandleFunc("POST /ships/{symbol}/role", s.shipRole)
 	mux.HandleFunc("POST /ships/{symbol}/act/{action}", s.shipAct)
+	mux.HandleFunc("POST /fleet/pause", s.fleetPause(true))
+	mux.HandleFunc("POST /fleet/resume", s.fleetPause(false))
 	mux.HandleFunc("GET /events", s.events)
 	mux.HandleFunc("GET /setup", s.setupGet)
 	mux.HandleFunc("POST /setup", s.setupPost)
@@ -157,7 +161,7 @@ func (s *server) render(w http.ResponseWriter, r *http.Request, page, title, nav
 // renderStatus writes a page with the given status code.
 func (s *server) renderStatus(w http.ResponseWriter, r *http.Request, code int, page, title, nav string, data any) {
 	buf := new(bufferedWriter)
-	v := view{Title: title, User: s.user(r), Nav: nav, Data: data}
+	v := view{Title: title, User: s.user(r), Nav: nav, Paused: s.paused(r.Context()), Data: data}
 	if err := s.pages[page].ExecuteTemplate(buf, "layout", v); err != nil {
 		s.Logger.Error("render failed", "page", page, "err", err)
 		http.Error(w, "Something went wrong.", http.StatusInternalServerError)

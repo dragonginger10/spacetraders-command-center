@@ -116,6 +116,13 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 
 // messages maps one bus event to the SSE messages it produces.
 func (s *server) messages(ctx context.Context, ev bus.Event) []sseMsg {
+	if ev.Type == control.EventPause {
+		paused, _ := ev.Payload.(bool)
+		st, _ := s.State.Status()
+		strip := s.stripView(ctx, st)
+		strip.Paused = paused
+		return append(s.swap("status-strip", "status-strip", strip), s.swap("pause-banner", "pause-banner", paused)...)
+	}
 	if ev.Type == fleet.EventShipRemoved {
 		sym, ok := ev.Payload.(string)
 		if !ok {
@@ -172,6 +179,7 @@ func (s *server) stripView(ctx context.Context, st fleet.Status) statusView {
 	agent, _ := s.State.Agent()
 	calls, err := s.Store.Q.GetAPICalls(ctx)
 	v := statusStrip(st, agent, calls)
+	v.Paused = s.paused(ctx)
 	if err != nil {
 		s.Logger.Warn("api call count failed", "err", err)
 		v.APICallsUnknown = true

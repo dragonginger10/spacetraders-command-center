@@ -109,3 +109,32 @@ func settingOr(all map[string]control.Setting, ship string) control.Setting {
 	}
 	return control.Setting{Ship: ship, Role: control.RoleNone, Mode: control.ModeAuto}
 }
+
+// paused reports the global pause. A failed read counts as running, and is logged.
+func (s *server) paused(ctx context.Context) bool {
+	p, err := s.Control.Paused(ctx)
+	if err != nil {
+		s.Logger.Warn("pause state failed", "err", err)
+	}
+	return p
+}
+
+// fleetPause serves POST /fleet/pause and /fleet/resume. The pages follow
+// over SSE, so htmx gets an empty answer and a plain form returns to the Sanctum.
+func (s *server) fleetPause(pause bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !s.ready(w, r) {
+			return
+		}
+		if err := s.Control.SetPaused(r.Context(), pause); err != nil {
+			s.Logger.Error("set pause failed", "err", err)
+			http.Error(w, "Something went wrong.", http.StatusInternalServerError)
+			return
+		}
+		if r.Header.Get("HX-Request") == "true" {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+	}
+}

@@ -34,6 +34,10 @@
 // The range button with aria-pressed="true" is the initial range (else All).
 // window.stcc.chart(el, points) draws into el (finding range buttons in the
 // closest .chart) and returns {append(t, credits), setRange(r)}.
+//   <div id="pause-banner">              empty while running, a banner while paused. With "status-strip"
+//                                        it is swapped in place on a pause event; an id
+//                                        that is not in the page is dropped (only "ship-"
+//                                        and "contract-" ids are appended).
 //   <div id="cargo-SYMBOL">              a ship's hold; swapped with its card, never appended
 //                                        (only "ship-" and "contract-" ids are).
 //   <article id="ship-SYMBOL" data-nav-status="DOCKED" data-waypoint="X1-A-B">
