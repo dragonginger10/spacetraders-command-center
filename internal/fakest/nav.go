@@ -202,7 +202,7 @@ func itemIndex(sh *Ship, good string) int {
 
 // priceLocked is what a ship pays for good at waypoint's market.
 func (s *Server) priceLocked(waypoint, good string) (int64, bool) {
-	for _, g := range s.world.markets[waypoint] {
+	for _, g := range s.goodsLocked(waypoint) {
 		if g.Symbol == good {
 			return g.Purchase, true
 		}

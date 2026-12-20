@@ -326,8 +326,8 @@ func TestFakeWorldEndpoints(t *testing.T) {
 	wps, err := c.GetSystemWaypointsWithResponse(ctx, "X1-TEST", &stapi.GetSystemWaypointsParams{Page: &page, Limit: &limit}, auth)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, wps.StatusCode())
-	assert.Len(t, wps.JSON200.Data, 10)
-	assert.Equal(t, 30, wps.JSON200.Meta.Total)
+	assert.Len(t, wps.JSON200.Data, 12)
+	assert.Equal(t, 32, wps.JSON200.Meta.Total)
 
 	other, err := c.GetSystemWaypointsWithResponse(ctx, "X1-NOPE", nil, auth)
 	require.NoError(t, err)

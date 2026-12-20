@@ -51,7 +51,7 @@ func (s *Server) trade(q *shipReq, b tradeBody) (Good, *apiErr) {
 	if b.Units < 1 {
 		return Good{}, fail(http.StatusUnprocessableEntity, 422, "Units must be at least 1.")
 	}
-	for _, g := range s.world.markets[sh.Waypoint] {
+	for _, g := range s.goodsLocked(sh.Waypoint) {
 		if g.Symbol != b.Symbol {
 			continue
 		}
@@ -96,6 +96,7 @@ func (s *Server) purchase(q *shipReq) (int, map[string]any, *apiErr) {
 	}
 	s.credits[q.agent] = s.creditsLocked(q.agent) - cost
 	addItem(sh, b.Symbol, b.Units)
+	s.stepLocked(sh.Waypoint, b.Symbol, +1)
 	return http.StatusCreated, tradeData(q, s, b.Symbol, "PURCHASE", b.Units, g.Purchase), nil
 }
 
@@ -114,6 +115,7 @@ func (s *Server) sell(q *shipReq) (int, map[string]any, *apiErr) {
 	}
 	s.credits[q.agent] = s.creditsLocked(q.agent) + g.Sell*int64(b.Units)
 	addItem(sh, b.Symbol, -b.Units)
+	s.stepLocked(sh.Waypoint, b.Symbol, -1)
 	return http.StatusCreated, tradeData(q, s, b.Symbol, "SELL", b.Units, g.Sell), nil
 }
 

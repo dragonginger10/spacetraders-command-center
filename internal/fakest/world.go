@@ -39,6 +39,7 @@ type worldData struct {
 	shipyards  map[string][]ShipOffer // waypoint symbol -> ships
 	jumpGates  map[string][]string    // waypoint symbol -> connected waypoints
 	waypointOf map[string]int         // symbol -> index in waypoints
+	steps      map[string]*priceStep  // "waypoint/good" -> price step, absent when 0
 }
 
 func fixtureWorld() *worldData {
@@ -47,6 +48,7 @@ func fixtureWorld() *worldData {
 		shipyards:  map[string][]ShipOffer{},
 		jumpGates:  map[string][]string{},
 		waypointOf: map[string]int{},
+		steps:      map[string]*priceStep{},
 	}
 	for _, wp := range []Waypoint{
 		{"X1-TEST-A1", "PLANET", 0, 0, []string{"HEADQUARTERS", "MARKETPLACE", "SHIPYARD"}},
@@ -54,6 +56,8 @@ func fixtureWorld() *worldData {
 		{"X1-TEST-C3", "ENGINEERED_ASTEROID", -20, 15, []string{"COMMON_METAL_DEPOSITS"}},
 		{"X1-TEST-D4", "GAS_GIANT", 60, -80, nil},
 		{"X1-TEST-E5", "JUMP_GATE", -90, 0, nil},
+		{"X1-TEST-F6", "ORBITAL_STATION", 50, 10, []string{"MARKETPLACE"}},
+		{"X1-TEST-G7", "PLANET", -40, -60, []string{"MARKETPLACE"}},
 	} {
 		w.put(wp)
 	}
@@ -66,9 +70,17 @@ func fixtureWorld() *worldData {
 	w.markets["X1-TEST-B2"] = []Good{
 		{"IRON_ORE", "IMPORT", 90, 45, "LIMITED", "STRONG", 60},
 		{"FUEL", "EXCHANGE", 75, 72, "ABUNDANT", "WEAK", 100},
+		{"ALUMINUM", "EXCHANGE", 140, 130, "MODERATE", "WEAK", 20},
 	}
 	w.shipyards["X1-TEST-A1"] = []ShipOffer{
 		{"SHIP_MINING_DRONE", 50000}, {"SHIP_PROBE", 20000}, {"SHIP_LIGHT_HAULER", 100000},
+	}
+	w.markets["X1-TEST-F6"] = []Good{
+		{"ALUMINUM", "EXPORT", 100, 95, "ABUNDANT", "STRONG", 20},
+		{"FUEL", "EXCHANGE", 72, 70, "MODERATE", "WEAK", 100},
+	}
+	w.markets["X1-TEST-G7"] = []Good{
+		{"ALUMINUM", "IMPORT", 160, 150, "SCARCE", "GROWING", 20},
 	}
 	w.jumpGates["X1-TEST-E5"] = []string{"X1-OTHER-G1"}
 	return w
@@ -95,6 +107,9 @@ func (s *Server) PutMarket(waypoint string, goods []Good) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.world.markets[waypoint] = append([]Good(nil), goods...)
+	for _, g := range goods {
+		delete(s.world.steps, waypoint+"/"+g.Symbol)
+	}
 }
 
 // MarshalJSON renders the spec's Waypoint shape.
@@ -153,12 +168,12 @@ func (s *Server) worldRoute(w http.ResponseWriter, r *http.Request, auth string)
 	}
 	switch parts[3] {
 	case "market":
-		goods, ok := s.world.markets[wp]
+		_, ok := s.world.markets[wp]
 		if !ok {
 			writeError(w, http.StatusNotFound, 4001, "Waypoint has no market.")
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"data": marketJSON(wp, goods, s.shipAtLocked(agent, wp))})
+		writeJSON(w, http.StatusOK, map[string]any{"data": marketJSON(wp, s.goodsLocked(wp), s.shipAtLocked(agent, wp))})
 	case "shipyard":
 		offers, ok := s.world.shipyards[wp]
 		if !ok {

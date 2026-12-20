@@ -135,7 +135,7 @@ func TestWaypointsFetchedOnce(t *testing.T) {
 	}
 	got, err := e.w.Waypoints(e.ctx, "X1-TEST")
 	require.NoError(t, err)
-	assert.Len(t, got, 30)
+	assert.Len(t, got, 32)
 	assert.Equal(t, 2, e.count("/systems/X1-TEST/waypoints"))
 	for i := 1; i < len(got); i++ {
 		assert.Less(t, got[i-1].Symbol, got[i].Symbol)
@@ -143,7 +143,7 @@ func TestWaypointsFetchedOnce(t *testing.T) {
 
 	again, err := e.w.Waypoints(e.ctx, "X1-TEST")
 	require.NoError(t, err)
-	assert.Len(t, again, 30)
+	assert.Len(t, again, 32)
 	assert.Equal(t, 2, e.count("/systems/X1-TEST/waypoints"), "second call is served from SQLite")
 
 	a1, ok, err := e.w.Waypoint(e.ctx, "X1-TEST-A1")
@@ -615,8 +615,10 @@ func TestMarketsListsSystemMarkets(t *testing.T) {
 	e.shipAt("X1-TEST-A1", "DOCKED")
 	got, err := e.w.Markets(e.ctx, "X1-TEST")
 	require.NoError(t, err)
-	require.Len(t, got, 2)
+	require.Len(t, got, 4)
 	assert.Equal(t, "X1-TEST-A1", got[0].Waypoint)
+	assert.Equal(t, "X1-TEST-F6", got[2].Waypoint)
+	assert.Equal(t, "X1-TEST-G7", got[3].Waypoint)
 	assert.Equal(t, "X1-TEST-B2", got[1].Waypoint)
 	assert.Equal(t, 1, e.count("/waypoints/X1-TEST-A1/market"))
 	assert.Equal(t, 1, e.count("/waypoints/X1-TEST-B2/market"))
