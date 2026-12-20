@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/actions"
@@ -25,6 +26,7 @@ import (
 	"github.com/dragonginger10/spacetraders-command-center/internal/history"
 	"github.com/dragonginger10/spacetraders-command-center/internal/notify"
 	"github.com/dragonginger10/spacetraders-command-center/internal/refresher"
+	"github.com/dragonginger10/spacetraders-command-center/internal/reset"
 	"github.com/dragonginger10/spacetraders-command-center/internal/stapi"
 	"github.com/dragonginger10/spacetraders-command-center/internal/store"
 	"github.com/dragonginger10/spacetraders-command-center/internal/tokens"
@@ -35,6 +37,12 @@ import (
 )
 
 const shutdownTimeout = 10 * time.Second
+
+// watcherTimeout is how long shutdown waits for the reset Watcher. A
+// registration in flight may run for reset.RegisterLimit and must finish, or
+// the new agent token is lost when the store closes; the margin covers the
+// writes around it.
+const watcherTimeout = reset.RegisterLimit + 5*time.Second
 
 // onListen, when set (by tests), receives the bound address once the server listens.
 var onListen func(addr string)
@@ -96,11 +104,20 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 
 	// The dispatcher outlives the HTTP server so in-flight handlers can finish their calls.
 	// Teardown is deferred so it runs on every return path, in reverse order of startup:
-	// engine stop, dispatcher stop (waited for), then store close.
+	// reset watcher stop, engine stop, dispatcher stop (waited for), then store close.
+	//
+	// The reset Watcher is built after the dispatcher it listens to, so the hook reads
+	// it through a pointer set once it exists. A 401 before then is ignored.
+	var watcher atomic.Pointer[reset.Watcher]
 	dispCtx, stopDisp := context.WithCancel(context.WithoutCancel(ctx))
 	disp := dispatch.New(dispatch.Options{
-		HTTP: &http.Client{Timeout: 30 * time.Second}, Tokens: tok, Counter: st.Q, Clock: clock.Real{},
+		HTTP: &http.Client{Timeout: 30 * time.Second}, BaseURL: cfg.APIBase, Tokens: tok, Counter: st.Q, Clock: clock.Real{},
 		Rate: cfg.Rate, Burst: cfg.Burst, Logger: log,
+		OnUnauthorized: func() {
+			if w := watcher.Load(); w != nil {
+				w.Unauthorized()
+			}
+		},
 	})
 	dispDone := make(chan struct{})
 	go func() { defer close(dispDone); disp.Run(dispCtx) }()
@@ -125,9 +142,10 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 		Client: client, State: state, History: hist, Clock: clock.Real{}, Logger: log,
 	})
 	tune := tunables.New(st)
+	notifier := notify.Log{Logger: log}
 	auto := automation.New(automation.Options{
 		Actions: acts, State: state, World: wld, Control: ctl, History: hist, Tunables: tune,
-		Store: st, Bus: events, Notifier: notify.Log{Logger: log}, Clock: clock.Real{}, Logger: log,
+		Store: st, Bus: events, Notifier: notifier, Clock: clock.Real{}, Logger: log,
 	})
 	eng := engine.Group(ref, auto)
 	// Stop on every return path, including when onboarding started the engine after boot.
@@ -136,6 +154,21 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 	if err != nil {
 		return fmt.Errorf("check setup: %w", err)
 	}
+	onb := game.NewOnboarder(client, tok, st, log)
+	// The Watcher stops and starts the whole group, refresher included. It runs
+	// beside the group and is stopped before it (defers run in reverse). Ready
+	// is read before the Watcher starts: a registration a restart interrupted
+	// leaves no agent token, so the group is not started here and the Watcher
+	// starts it once it has registered.
+	rw := reset.New(reset.Options{
+		Store: st, Client: client, Tokens: tok, Onboarder: onb, State: state, Engine: eng,
+		Control: ctl, History: hist, Notifier: notifier, Bus: events, Clock: clock.Real{}, Logger: log,
+	})
+	watcher.Store(rw)
+	watchCtx, stopWatch := context.WithCancel(context.WithoutCancel(ctx))
+	watchDone := make(chan struct{})
+	go func() { defer close(watchDone); rw.Run(watchCtx) }()
+	defer func() { stopWatcher(stopWatch, watchDone, log) }()
 	if ready {
 		if err := eng.Start(ctx); err != nil {
 			return fmt.Errorf("start engine: %w", err)
@@ -144,11 +177,11 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 	closing := make(chan struct{})
 	handler := web.New(web.Deps{
 		Closing: closing,
-		Config:  cfg, Onboarder: game.NewOnboarder(client, tok, st, log),
+		Config:  cfg, Onboarder: onb,
 		Tokens: tok, Store: st, Engine: eng, Logger: log,
 		State: state, Bus: events, History: hist,
 		Actions: acts, World: wld, Control: ctl,
-		Automation: auto, Tunables: tune,
+		Automation: auto, Tunables: tune, Reset: rw,
 	})
 
 	ln, err := net.Listen("tcp", cfg.Listen)
@@ -189,5 +222,19 @@ func stopEngine(ctx context.Context, eng engine.Engine, log *slog.Logger) {
 	defer cancel()
 	if err := eng.Stop(sctx); err != nil {
 		log.Error("engine stop", "err", err)
+	}
+}
+
+// stopWatcher ends the reset Watcher and waits for it, so it cannot start the
+// engine group again after that is stopped. A registration in flight is let
+// finish, up to watcherTimeout.
+func stopWatcher(stop context.CancelFunc, done <-chan struct{}, log *slog.Logger) {
+	stop()
+	t := time.NewTimer(watcherTimeout)
+	defer t.Stop()
+	select {
+	case <-done:
+	case <-t.C:
+		log.Error("reset watcher did not stop in time")
 	}
 }

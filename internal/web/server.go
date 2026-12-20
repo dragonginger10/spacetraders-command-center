@@ -20,6 +20,7 @@ import (
 	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
 	"github.com/dragonginger10/spacetraders-command-center/internal/game"
 	"github.com/dragonginger10/spacetraders-command-center/internal/history"
+	"github.com/dragonginger10/spacetraders-command-center/internal/reset"
 	"github.com/dragonginger10/spacetraders-command-center/internal/store"
 	"github.com/dragonginger10/spacetraders-command-center/internal/tokens"
 	"github.com/dragonginger10/spacetraders-command-center/internal/tunables"
@@ -54,6 +55,8 @@ type Deps struct {
 	// settings and Bind the Unbound. Either may be nil.
 	Automation *automation.Engine
 	Tunables   *tunables.Store
+	// Reset reports a refused agent token for the banner on every page. May be nil.
+	Reset *reset.Watcher
 	// Closing is closed when the HTTP server begins shutting down; long-lived
 	// streams end on it. May be nil.
 	Closing <-chan struct{}
@@ -70,12 +73,15 @@ type server struct {
 type view struct {
 	Title string
 	User  string
-	// Nav names the current nav item: "sanctum", "pacts", "chronicle",
+	// Nav names the current nav item: "sanctum", "pacts", "chronicle", "annals",
 	// "settings", or "" for none.
 	Nav string
 	// Paused shows the pause banner under the header.
 	Paused bool
-	Data   any
+	// Refused shows the refused-token banner: SpaceTraders refused the stored
+	// agent token.
+	Refused bool
+	Data    any
 }
 
 // navLink is one header nav item.
@@ -102,7 +108,7 @@ func New(d Deps) http.Handler {
 	}
 	s := &server{Deps: d, pages: map[string]*template.Template{}}
 	funcs := templateFuncs()
-	for _, p := range []string{"setup", "overview", "settings", "contracts", "log", "ship"} {
+	for _, p := range []string{"setup", "overview", "settings", "contracts", "log", "ship", "history"} {
 		t, err := template.New(p).Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/partials.html", "templates/"+p+".html")
 		if err != nil {
 			panic(fmt.Sprintf("web: parse template %s: %v", p, err))
@@ -132,6 +138,7 @@ func New(d Deps) http.Handler {
 	}))
 	mux.HandleFunc("GET /log", s.logPage)
 	mux.HandleFunc("GET /log/rows", s.logRows)
+	mux.HandleFunc("GET /history", s.historyPage)
 	mux.HandleFunc("GET /ships/{symbol}", s.shipPage)
 	mux.HandleFunc("GET /ships/{symbol}/panels", s.shipPanelsOOB)
 	mux.HandleFunc("POST /ships/{symbol}/mode", s.shipMode)
@@ -169,7 +176,7 @@ func (s *server) render(w http.ResponseWriter, r *http.Request, page, title, nav
 // renderStatus writes a page with the given status code.
 func (s *server) renderStatus(w http.ResponseWriter, r *http.Request, code int, page, title, nav string, data any) {
 	buf := new(bufferedWriter)
-	v := view{Title: title, User: s.user(r), Nav: nav, Paused: s.paused(r.Context()), Data: data}
+	v := view{Title: title, User: s.user(r), Nav: nav, Paused: s.paused(r.Context()), Refused: s.refused(r.Context()), Data: data}
 	if err := s.pages[page].ExecuteTemplate(buf, "layout", v); err != nil {
 		s.Logger.Error("render failed", "page", page, "err", err)
 		http.Error(w, "Something went wrong.", http.StatusInternalServerError)

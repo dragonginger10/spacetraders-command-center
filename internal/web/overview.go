@@ -122,6 +122,12 @@ func (s *server) paused(ctx context.Context) bool {
 	return p
 }
 
+// refused reports whether SpaceTraders refused the stored agent token. With no
+// reset Watcher there is no banner.
+func (s *server) refused(ctx context.Context) bool {
+	return s.Reset != nil && s.Reset.Refused(ctx)
+}
+
 // fleetPause serves POST /fleet/pause and /fleet/resume. The pages follow
 // over SSE, so htmx gets an empty answer and a plain form returns to the Sanctum.
 func (s *server) fleetPause(pause bool) http.HandlerFunc {

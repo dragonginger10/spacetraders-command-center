@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -18,6 +19,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/fakest"
+	"github.com/dragonginger10/spacetraders-command-center/internal/game"
+	"github.com/dragonginger10/spacetraders-command-center/internal/store"
+	"github.com/dragonginger10/spacetraders-command-center/internal/store/db"
+	"github.com/dragonginger10/spacetraders-command-center/internal/tokens"
 )
 
 type syncBuf struct {
@@ -258,4 +263,138 @@ func TestShutdownWithOpenEventStream(t *testing.T) {
 	}
 	assert.Less(t, time.Since(begin), shutdownTimeout/2, "an open /events stream must not hold shutdown")
 	assert.NotContains(t, in.out.String(), "http shutdown")
+}
+
+// registers counts the POST /register calls the fake has seen.
+func registers(fake *fakest.Server) int {
+	n := 0
+	for _, c := range fake.Calls() {
+		if c.Method == http.MethodPost && c.Path == "/register" {
+			n++
+		}
+	}
+	return n
+}
+
+// shipsFetchedAfterRegister reports whether, after the nth /register call, the
+// refresher fetched /my/ships with a token other than old.
+func shipsFetchedAfterRegister(fake *fakest.Server, nth int, old string) bool {
+	seen := 0
+	for _, c := range fake.Calls() {
+		if c.Method == http.MethodPost && c.Path == "/register" {
+			seen++
+			continue
+		}
+		if seen >= nth && c.Method == http.MethodGet && c.Path == "/my/ships" && c.Auth != old {
+			return true
+		}
+	}
+	return false
+}
+
+// shipsAuth is the Authorization header of the first /my/ships call.
+func shipsAuth(t *testing.T, fake *fakest.Server) string {
+	t.Helper()
+	for _, c := range fake.Calls() {
+		if c.Method == http.MethodGet && c.Path == "/my/ships" {
+			return c.Auth
+		}
+	}
+	t.Fatal("no /my/ships call")
+	return ""
+}
+
+func TestRunWiresWatcher(t *testing.T) {
+	fake := fakest.New(t)
+	in := start(t, "--api-base", fake.URL(), "--data-dir", t.TempDir())
+	resp, body := in.do(t, "POST", "/setup", url.Values{
+		"account_token": {fake.AccountToken}, "callsign": {"badger"}, "faction": {"COSMIC"},
+	})
+	require.Equal(t, http.StatusSeeOther, resp.code, body)
+	require.Eventually(t, func() bool {
+		resp, body := in.do(t, "GET", "/ships/BADGER-1", nil)
+		return resp.code == http.StatusOK && strings.Contains(body, "Helm")
+	}, 5*time.Second, 20*time.Millisecond, "the refresher should load ships after setup")
+	old := shipsAuth(t, fake)
+	require.Equal(t, 1, registers(fake))
+
+	fake.Reset("2027-01-03")
+	// The old agent token now gets a 401; the dispatcher hook wakes the Watcher.
+	in.do(t, "POST", "/ships/BADGER-1/act/orbit", url.Values{})
+
+	require.Eventually(t, func() bool { return registers(fake) == 2 }, 5*time.Second, 20*time.Millisecond,
+		"the Watcher should register again after the reset")
+	assert.Eventually(t, func() bool { return shipsFetchedAfterRegister(fake, 2, old) }, 5*time.Second, 20*time.Millisecond,
+		"the restarted refresher should load ships with the new agent token")
+	resp, body = in.do(t, "GET", "/history", nil)
+	require.Equal(t, http.StatusOK, resp.code)
+	assert.Contains(t, body, "BADGER")
+	assert.NotContains(t, body, "No reset has ended yet.")
+	assert.Equal(t, 2, registers(fake), "one reset registers once")
+	in.stop(t)
+	assert.NotContains(t, in.out.String(), fake.AccountToken)
+}
+
+func TestRunResumesPendingReset(t *testing.T) {
+	fake := fakest.New(t)
+	dir := t.TempDir()
+	args := []string{"--api-base", fake.URL(), "--data-dir", dir}
+	in := start(t, args...)
+	resp, body := in.do(t, "POST", "/setup", url.Values{
+		"account_token": {fake.AccountToken}, "callsign": {"badger"}, "faction": {"COSMIC"},
+	})
+	require.Equal(t, http.StatusSeeOther, resp.code, body)
+	require.Eventually(t, func() bool { return len(fake.Calls()) > 0 && shipsFetchedAfterRegister(fake, 1, "") },
+		5*time.Second, 20*time.Millisecond)
+	old := shipsAuth(t, fake)
+	in.stop(t)
+
+	// The process died after the reset cleared the data, before registering.
+	fake.Reset("2027-01-03")
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(dir, "stcc.db"))
+	require.NoError(t, err)
+	require.NoError(t, st.Q.DeleteToken(ctx, string(tokens.Agent)))
+	require.NoError(t, st.Q.DeleteAgent(ctx))
+	require.NoError(t, st.Q.PutSetting(ctx, db.PutSettingParams{Key: game.SettingResetPending, Value: "1"}))
+	require.NoError(t, st.Close())
+
+	in = start(t, args...)
+	require.Eventually(t, func() bool { return registers(fake) == 2 }, 5*time.Second, 20*time.Millisecond,
+		"the Watcher should finish the interrupted registration")
+	assert.Eventually(t, func() bool { return shipsFetchedAfterRegister(fake, 2, old) }, 5*time.Second, 20*time.Millisecond,
+		"the Watcher should start the engine group once registered")
+	resp, _ = in.do(t, "GET", "/", nil)
+	assert.Equal(t, http.StatusOK, resp.code)
+}
+
+// The real API lives under /v2. The status read must go out without a token
+// there too, or a token a reset made stale hides the reset.
+func TestRunReadsStatusWithoutTokenUnderV2(t *testing.T) {
+	fake := fakest.New(t)
+	v2 := httptest.NewServer(http.StripPrefix("/v2", fake.Handler()))
+	t.Cleanup(v2.Close)
+	in := start(t, "--api-base", v2.URL+"/v2", "--data-dir", t.TempDir())
+	resp, body := in.do(t, "POST", "/setup", url.Values{
+		"account_token": {fake.AccountToken}, "callsign": {"badger"}, "faction": {"COSMIC"},
+	})
+	require.Equal(t, http.StatusSeeOther, resp.code, body)
+	require.Eventually(t, func() bool {
+		resp, body := in.do(t, "GET", "/ships/BADGER-1", nil)
+		return resp.code == http.StatusOK && strings.Contains(body, "Helm")
+	}, 5*time.Second, 20*time.Millisecond, "the refresher should load ships after setup")
+
+	fake.Reset("2027-01-03")
+	in.do(t, "POST", "/ships/BADGER-1/act/orbit", url.Values{})
+	require.Eventually(t, func() bool { return registers(fake) == 2 }, 5*time.Second, 20*time.Millisecond,
+		"the reset should be confirmed and the agent registered again")
+
+	statuses := 0
+	for _, c := range fake.Calls() {
+		if c.Method == http.MethodGet && c.Path == "/" {
+			statuses++
+			assert.Empty(t, c.Auth, "GET /v2/ carries no Authorization header")
+		}
+	}
+	assert.Positive(t, statuses)
 }

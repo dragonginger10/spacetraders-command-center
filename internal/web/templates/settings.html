@@ -56,10 +56,12 @@
 
       <label><input type="checkbox" name="auto_assign"{{if .AutoAssign}} checked{{end}}> Bind new vessels on their own</label>
 
-      <p>Roles auto-assign may bind</p>
+      <fieldset class="roles">
+        <legend>Roles auto-assign may bind</legend>
       {{range .Roles}}<label><input type="checkbox" name="assign_roles" value="{{.Value}}"{{if .Checked}} checked{{end}}> {{.Label}}</label>
       {{end}}
-      {{with index .Errors "assign_roles"}}<p class="error">{{.}}</p>{{end}}
+        {{with index .Errors "assign_roles"}}<p class="error">{{.}}</p>{{end}}
+      </fieldset>
 
       <label for="max_ships">Fleet limit (0 = never buy)</label>
       <input id="max_ships" name="max_ships" value="{{.MaxShips}}" type="text" inputmode="numeric" autocomplete="off">

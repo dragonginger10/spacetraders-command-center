@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -31,8 +32,10 @@ import (
 	"github.com/dragonginger10/spacetraders-command-center/internal/game"
 	"github.com/dragonginger10/spacetraders-command-center/internal/history"
 	"github.com/dragonginger10/spacetraders-command-center/internal/notify"
+	"github.com/dragonginger10/spacetraders-command-center/internal/reset"
 	"github.com/dragonginger10/spacetraders-command-center/internal/stapi"
 	"github.com/dragonginger10/spacetraders-command-center/internal/store"
+	"github.com/dragonginger10/spacetraders-command-center/internal/store/db"
 	"github.com/dragonginger10/spacetraders-command-center/internal/tokens"
 	"github.com/dragonginger10/spacetraders-command-center/internal/tunables"
 	"github.com/dragonginger10/spacetraders-command-center/internal/vault"
@@ -85,6 +88,7 @@ type env struct {
 	ctl    *control.Control
 	tune   *tunables.Store
 	auto   *automation.Engine
+	deps   Deps
 	failed sync.Map // path -> status code the proxy injects
 	after  sync.Map // path -> func() the proxy runs after forwarding
 }
@@ -152,7 +156,7 @@ func newEnv(t *testing.T, o ...setupOpts) *env {
 		Store: st, Bus: e.bus, Notifier: notify.Log{Logger: logger}, Clock: clock.Real{}, Logger: logger,
 	})
 	t.Cleanup(func() { _ = e.auto.Stop(context.Background()) })
-	e.h = New(Deps{
+	e.deps = Deps{
 		Config:     config.Config{AuthHeader: "Remote-User", AuthDisabled: opt.authDisabled, KeyFile: "/data/secret.key"},
 		Onboarder:  game.NewOnboarder(client, tok, st, logger),
 		Tokens:     tok,
@@ -167,7 +171,9 @@ func newEnv(t *testing.T, o ...setupOpts) *env {
 		Control:    e.ctl,
 		Automation: e.auto,
 		Tunables:   e.tune,
-	})
+		Reset:      reset.New(reset.Options{Store: st, Logger: logger}),
+	}
+	e.h = New(e.deps)
 	return e
 }
 
@@ -296,6 +302,71 @@ func TestSetupErrorShownBesideField(t *testing.T) {
 	assert.EqualValues(t, 0, e.eng.starts.Load())
 }
 
+// failedReset leaves the env as a reset whose re-registration failed does:
+// account token stored, no agent token, reset_failed and reset_pending set.
+func (e *env) failedReset(t *testing.T, msg string) {
+	t.Helper()
+	ctx := context.Background()
+	e.onboard(t)
+	require.NoError(t, e.st.Q.DeleteToken(ctx, string(tokens.Agent)))
+	require.NoError(t, e.st.Q.DeleteAgent(ctx))
+	for k, v := range map[string]string{"reset_failed": msg, "reset_pending": "1"} {
+		require.NoError(t, e.st.Q.PutSetting(ctx, db.PutSettingParams{Key: k, Value: v}))
+	}
+}
+
+func TestSetupAfterFailedReset(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	const msg = "Agent symbol has already been claimed."
+	e.failedReset(t, msg)
+
+	w := e.do("GET", "/setup", nil, nil)
+	require.Equal(t, http.StatusOK, w.Code)
+	body := w.Body.String()
+	assert.Contains(t, body, "The universe was remade, and registering again failed: "+msg)
+	assert.Contains(t, body, "(leave blank to keep the stored one)")
+	assert.NotContains(t, body, e.fake.AccountToken)
+
+	form := url.Values{"callsign": {"phoenix"}, "faction": {"COSMIC"}}
+	w = e.do("POST", "/setup", form, nil)
+	require.Equal(t, http.StatusSeeOther, w.Code, w.Body.String())
+	for _, k := range []string{"reset_failed", "reset_pending"} {
+		_, err := e.st.Q.GetSetting(ctx, k)
+		assert.ErrorIs(t, err, sql.ErrNoRows, k)
+	}
+	row, err := e.st.Q.GetAgent(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, "PHOENIX", row.Symbol)
+}
+
+const waitingText = "The universe was remade. Registering again; the server is not answering yet."
+
+func TestSetupNoticeWhileReregistering(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	const msg = "Agent symbol has already been claimed."
+	e.failedReset(t, msg)
+	require.NoError(t, e.st.Q.DeleteSetting(ctx, "reset_failed"))
+
+	body := e.do("GET", "/setup", nil, nil).Body.String()
+	assert.Contains(t, body, waitingText)
+	assert.NotContains(t, body, "registering again failed")
+
+	require.NoError(t, e.st.Q.PutSetting(ctx, db.PutSettingParams{Key: "reset_failed", Value: msg}))
+	body = e.do("GET", "/setup", nil, nil).Body.String()
+	assert.NotContains(t, body, waitingText, "a failure replaces the waiting notice")
+	assert.Contains(t, body, "registering again failed")
+}
+
+func TestSetupNoNoticeOrHintOnFreshInstall(t *testing.T) {
+	e := newEnv(t)
+	body := e.do("GET", "/setup", nil, nil).Body.String()
+	assert.NotContains(t, body, "registering again failed")
+	assert.NotContains(t, body, "leave blank to keep")
+	assert.NotContains(t, body, waitingText)
+}
+
 func TestSetupUnexpectedErrorIsGeneric(t *testing.T) {
 	e := newEnv(t)
 	e.failed.Store("/register", 500)
@@ -419,7 +490,7 @@ func TestNoTokenInOutput(t *testing.T) {
 	e.state.SetContracts([]fleet.Contract{{ID: "c1", Faction: "COSMIC"}}, time.Now())
 	e.record(t, "arrival", "BADGER-1", "arrived")
 	e.loadFleet(t)
-	for _, p := range []string{"/", "/setup", "/settings", "/contracts", "/log", "/log/rows", "/ships/BADGER-1", "/ships/BADGER-1/panels"} {
+	for _, p := range []string{"/", "/setup", "/settings", "/contracts", "/log", "/log/rows", "/history", "/ships/BADGER-1", "/ships/BADGER-1/panels"} {
 		grab(e.do("GET", p, nil, nil))
 	}
 	// A failing action (navigate while docked), then succeeding ones.
@@ -451,9 +522,16 @@ func TestNoTokenInOutput(t *testing.T) {
 	e.failed.Store("/my/agent", 401)
 	grab(e.do("GET", "/", nil, nil))
 
+	// The setup page after a failed reset, and a failed post there.
+	e2 := newEnv(t)
+	e2.failedReset(t, "Agent symbol has already been claimed.")
+	grab(e2.do("GET", "/setup", nil, nil))
+	e2.fake.TakenSymbols["PHOENIX"] = true
+	grab(e2.do("POST", "/setup", url.Values{"callsign": {"phoenix"}, "faction": {"COSMIC"}}, nil))
+
 	agentTok, err := e.tok.Get(context.Background(), tokens.Agent)
 	require.NoError(t, err)
-	secrets := []string{e.fake.AccountToken, agentTok.Reveal(), "wrong-account-token-xyz"}
+	secrets := []string{e.fake.AccountToken, agentTok.Reveal(), "wrong-account-token-xyz", e2.fake.AccountToken}
 	require.NotEmpty(t, e.logs.String())
 	for _, s := range secrets {
 		assert.NotContains(t, e.logs.String(), s)
@@ -597,7 +675,7 @@ func TestSettingsDefaultsNeedSetupAndSameOrigin(t *testing.T) {
 func TestLayoutNav(t *testing.T) {
 	e := newEnv(t)
 	e.onboard(t)
-	links := map[string]string{"/": "The Sanctum", "/contracts": "Pacts", "/log": "The Chronicle", "/settings": "Settings"}
+	links := map[string]string{"/": "The Sanctum", "/contracts": "Pacts", "/log": "The Chronicle", "/history": "The Annals", "/settings": "Settings"}
 	for page, current := range map[string]string{"/": "/", "/settings": "/settings"} {
 		w := e.do("GET", page, nil, nil)
 		require.Equal(t, http.StatusOK, w.Code, page)

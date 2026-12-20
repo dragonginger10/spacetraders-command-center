@@ -662,3 +662,90 @@ func TestFakeSellCappedByAdvertisedVolume(t *testing.T) {
 	require.Equal(t, http.StatusCreated, ok.StatusCode(), string(ok.Body))
 	assert.Equal(t, 10, e.ship(t).Items[0].Units)
 }
+
+func TestFakeResetInvalidatesAgents(t *testing.T) {
+	s := fakest.New(t)
+	c := newClient(t, s)
+	ctx := context.Background()
+	body := stapi.RegisterJSONRequestBody{Symbol: "BADGER", Faction: "COSMIC"}
+	reg, err := c.RegisterWithResponse(ctx, body, bearer(s.AccountToken))
+	require.NoError(t, err)
+	require.Equal(t, http.StatusCreated, reg.StatusCode())
+	old := reg.JSON201.Data.Token
+	before := s.Leaderboard()
+
+	s.Reset("2027-01-03")
+
+	me, err := c.GetMyAgentWithResponse(ctx, bearer(old))
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusUnauthorized, me.StatusCode())
+	ex, err := c.GetMyAgentWithResponse(ctx, bearer(s.ExistingAgentToken))
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusUnauthorized, ex.StatusCode())
+	assert.Equal(t, before, s.Leaderboard())
+
+	st, err := c.GetStatusWithResponse(ctx)
+	require.NoError(t, err)
+	assert.Contains(t, string(st.Body), `"resetDate":"2027-01-03"`)
+
+	again, err := c.RegisterWithResponse(ctx, body, bearer(s.AccountToken))
+	require.NoError(t, err)
+	require.Equal(t, http.StatusCreated, again.StatusCode())
+	assert.NotEmpty(t, s.Ships("BADGER"))
+	ok, err := c.GetMyAgentWithResponse(ctx, bearer(again.JSON201.Data.Token))
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, ok.StatusCode())
+}
+
+func TestFakeRevokeAgentKeepsResetDate(t *testing.T) {
+	s := fakest.New(t)
+	c := newClient(t, s)
+	ctx := context.Background()
+	reg, err := c.RegisterWithResponse(ctx, stapi.RegisterJSONRequestBody{Symbol: "BADGER", Faction: "COSMIC"}, bearer(s.AccountToken))
+	require.NoError(t, err)
+	old := reg.JSON201.Data.Token
+	ships := s.Ships("BADGER")
+	require.NotEmpty(t, ships)
+
+	fresh := s.RevokeAgent("BADGER")
+
+	require.NotEmpty(t, fresh)
+	require.NotEqual(t, old, fresh)
+	me, err := c.GetMyAgentWithResponse(ctx, bearer(old))
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusUnauthorized, me.StatusCode())
+	me, err = c.GetMyAgentWithResponse(ctx, bearer(fresh))
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, me.StatusCode())
+	assert.Equal(t, "BADGER", me.JSON200.Data.Symbol)
+	assert.Equal(t, len(ships), len(s.Ships("BADGER")))
+
+	st, err := c.GetStatusWithResponse(ctx)
+	require.NoError(t, err)
+	assert.Contains(t, string(st.Body), `"resetDate":"2026-12-13"`)
+}
+
+// GET / answers like the real server: no token or a live token gets the
+// status, a token that is not live gets 401 with code 4100.
+func TestFakeStatusAuth(t *testing.T) {
+	s := fakest.New(t)
+	c := newClient(t, s)
+	ctx := context.Background()
+
+	for _, tok := range []string{s.ExistingAgentToken, s.AccountToken} {
+		r, err := c.GetStatusWithResponse(ctx, bearer(tok))
+		require.NoError(t, err)
+		assert.Equal(t, http.StatusOK, r.StatusCode())
+	}
+	r, err := c.GetStatusWithResponse(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, r.StatusCode())
+
+	s.Reset("2026-12-13")
+	for _, tok := range []string{s.ExistingAgentToken, "garbage"} {
+		r, err := c.GetStatusWithResponse(ctx, bearer(tok))
+		require.NoError(t, err)
+		assert.Equal(t, http.StatusUnauthorized, r.StatusCode())
+		assert.Contains(t, string(r.Body), "4100")
+	}
+}

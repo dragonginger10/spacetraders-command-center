@@ -3,6 +3,7 @@ package game
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 	"github.com/dragonginger10/spacetraders-command-center/internal/fakest"
 	"github.com/dragonginger10/spacetraders-command-center/internal/stapi"
 	"github.com/dragonginger10/spacetraders-command-center/internal/store"
+	"github.com/dragonginger10/spacetraders-command-center/internal/store/db"
 	"github.com/dragonginger10/spacetraders-command-center/internal/tokens"
 	"github.com/dragonginger10/spacetraders-command-center/internal/vault"
 )
@@ -317,4 +319,101 @@ func TestValidateDefaults(t *testing.T) {
 	_, _, err = ValidateDefaults("ab", "void")
 	require.NotNil(t, err)
 	assert.Equal(t, &FormError{Field: "callsign", Message: "Callsign must be 3 to 14 characters."}, err)
+}
+
+// afterReset puts the env in the state a reset leaves: agent token gone,
+// account token kept, the fake on a new reset date.
+func (e *env) afterReset(t *testing.T, callsign string) {
+	t.Helper()
+	ctx := context.Background()
+	_, err := e.o.Onboard(ctx, OnboardInput{AccountToken: e.fake.AccountToken, Callsign: callsign})
+	require.NoError(t, err)
+	e.fake.Reset("2027-01-10")
+	require.NoError(t, e.st.Q.DeleteToken(ctx, string(tokens.Agent)))
+	require.NoError(t, e.st.Q.DeleteAgent(ctx))
+}
+
+func TestReregisterUsesStoredAccountAndDefaults(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	_, err := e.o.Onboard(ctx, OnboardInput{AccountToken: e.fake.AccountToken, Callsign: "dragon", Faction: "VOID"})
+	require.NoError(t, err)
+	e.fake.Reset("2027-01-10")
+	require.NoError(t, e.st.Q.DeleteToken(ctx, string(tokens.Agent)))
+
+	info, err := e.o.Reregister(ctx, "OLDONE")
+	require.NoError(t, err)
+	assert.Equal(t, "DRAGON", info.Symbol)
+	assert.Equal(t, "VOID", info.Faction)
+	ag, err := e.tok.Get(ctx, tokens.Agent)
+	require.NoError(t, err)
+	assert.NotEmpty(t, ag.Reveal())
+	row, err := e.st.Q.GetAgent(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, "DRAGON", row.Symbol)
+	assert.Equal(t, "2027-01-10", row.ResetDate)
+}
+
+func TestReregisterFallsBackToOldSymbol(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.afterReset(t, "dragon")
+	require.NoError(t, e.st.Q.PutSetting(ctx, db.PutSettingParams{Key: "default_callsign", Value: ""}))
+	require.NoError(t, e.st.Q.PutSetting(ctx, db.PutSettingParams{Key: "default_faction", Value: ""}))
+	info, err := e.o.Reregister(ctx, "OLDONE")
+	require.NoError(t, err)
+	assert.Equal(t, "OLDONE", info.Symbol)
+	assert.Equal(t, "COSMIC", info.Faction)
+}
+
+func TestReregisterTakenIsFormError(t *testing.T) {
+	e := newEnv(t)
+	e.afterReset(t, "dragon")
+	e.fake.TakenSymbols["DRAGON"] = true
+	_, err := e.o.Reregister(context.Background(), "OLDONE")
+	fe := formErr(t, err)
+	assert.Equal(t, "Agent symbol has already been claimed.", fe.Message)
+}
+
+func TestReregisterNoAccountToken(t *testing.T) {
+	e := newEnv(t)
+	_, err := e.o.Reregister(context.Background(), "OLDONE")
+	assert.Equal(t, "No account token is stored.", formErr(t, err).Message)
+}
+
+func TestReregisterClearsRefused(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.afterReset(t, "dragon")
+	require.NoError(t, e.st.Q.PutSetting(ctx, db.PutSettingParams{Key: "agent_token_refused", Value: "1"}))
+	_, err := e.o.Reregister(ctx, "OLDONE")
+	require.NoError(t, err)
+	_, err = e.st.Q.GetSetting(ctx, "agent_token_refused")
+	assert.ErrorIs(t, err, sql.ErrNoRows)
+}
+
+func TestReplaceAgentTokenClearsRefused(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	_, err := e.o.Onboard(ctx, OnboardInput{AccountToken: e.fake.AccountToken, Callsign: "dragon"})
+	require.NoError(t, err)
+	require.NoError(t, e.st.Q.PutSetting(ctx, db.PutSettingParams{Key: "agent_token_refused", Value: "1"}))
+	_, err = e.o.ReplaceAgentToken(ctx, e.fake.ExistingAgentToken)
+	require.NoError(t, err)
+	_, err = e.st.Q.GetSetting(ctx, "agent_token_refused")
+	assert.ErrorIs(t, err, sql.ErrNoRows)
+}
+
+func TestOnboardBlankAccountUsesStored(t *testing.T) {
+	e := newEnv(t)
+	e.afterReset(t, "dragon")
+	info, err := e.o.Onboard(context.Background(), OnboardInput{Callsign: "newname"})
+	require.NoError(t, err)
+	assert.Equal(t, "NEWNAME", info.Symbol)
+}
+
+func TestOnboardBlankAccountNoneStored(t *testing.T) {
+	e := newEnv(t)
+	_, err := e.o.Onboard(context.Background(), OnboardInput{Callsign: "newname"})
+	assert.Equal(t, "Paste your account token.", formErr(t, err).Message)
 }

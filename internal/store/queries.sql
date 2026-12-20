@@ -193,3 +193,62 @@ DELETE FROM ship_runner WHERE symbol = ?;
 INSERT INTO ship_runner (symbol, step, detail, updated_at) VALUES (?, ?, ?, ?)
 ON CONFLICT (symbol) DO UPDATE SET
     step = excluded.step, detail = excluded.detail, updated_at = excluded.updated_at;
+
+-- name: InsertResetHistory :exec
+INSERT INTO reset_history (
+    callsign, faction, reset_date, started_at, ended_at,
+    final_credits, peak_credits, ships, contracts_fulfilled, api_calls
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- name: ListResetHistory :many
+SELECT id, callsign, faction, reset_date, started_at, ended_at,
+    final_credits, peak_credits, ships, contracts_fulfilled, api_calls
+FROM reset_history ORDER BY ended_at DESC, id DESC;
+
+-- name: PeakCreditSample :one
+SELECT CAST(COALESCE(MAX(credits), 0) AS INTEGER) AS peak FROM credit_samples;
+
+-- name: DeleteSetting :exec
+DELETE FROM settings WHERE key = ?;
+
+-- name: DeleteToken :exec
+DELETE FROM tokens WHERE kind = ?;
+
+-- name: ClearEvents :exec
+DELETE FROM events;
+
+-- name: ClearCreditSamples :exec
+DELETE FROM credit_samples;
+
+-- name: ClearWaypoints :exec
+DELETE FROM waypoints;
+
+-- name: ClearSystemFetches :exec
+DELETE FROM system_fetches;
+
+-- name: ClearMarkets :exec
+DELETE FROM markets;
+
+-- name: ClearMarketGoods :exec
+DELETE FROM market_goods;
+
+-- name: ClearShipyards :exec
+DELETE FROM shipyards;
+
+-- name: ClearShipyardShips :exec
+DELETE FROM shipyard_ships;
+
+-- name: ClearJumpGates :exec
+DELETE FROM jump_gates;
+
+-- name: ClearSurveys :exec
+DELETE FROM surveys;
+
+-- name: ClearTransactions :exec
+DELETE FROM transactions;
+
+-- name: ClearShipControl :exec
+DELETE FROM ship_control;
+
+-- name: ClearShipRunner :exec
+DELETE FROM ship_runner;

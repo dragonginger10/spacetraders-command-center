@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/game"
+	"github.com/dragonginger10/spacetraders-command-center/internal/tokens"
 )
 
 type setupData struct {
@@ -19,6 +20,13 @@ type setupData struct {
 	Callsign      string
 	Faction       string
 	Factions      []string
+	// ResetFailed is the plain message of a failed re-registration after a reset.
+	ResetFailed string
+	// ResetWaiting means a reset is still registering again, retrying while
+	// the server does not answer.
+	ResetWaiting bool
+	// HasAccount means an account token is stored, so the field may stay blank.
+	HasAccount bool
 }
 
 func (s *server) setupPage(r *http.Request, callsign, faction string) setupData {
@@ -32,9 +40,14 @@ func (s *server) setupPage(r *http.Request, callsign, faction string) setupData 
 	if faction == "" {
 		faction = "COSMIC"
 	}
+	resetFailed, _ := s.Store.Q.GetSetting(ctx, game.SettingResetFailed)
+	pending, _ := s.Store.Q.GetSetting(ctx, game.SettingResetPending)
+	_, accErr := s.Tokens.Get(ctx, tokens.Account)
 	return setupData{
 		Locked: s.Tokens.Locked(), Undecryptable: s.Tokens.Undecryptable(ctx), KeyFile: s.Config.KeyFile, Errors: map[string]string{},
 		Callsign: callsign, Faction: faction, Factions: game.Factions,
+		ResetFailed: resetFailed, ResetWaiting: pending == "1" && resetFailed == "",
+		HasAccount: accErr == nil,
 	}
 }
 
@@ -73,6 +86,7 @@ func (s *server) setupPost(w http.ResponseWriter, r *http.Request) {
 	var fe *game.FormError
 	switch {
 	case err == nil:
+		s.clearResetFlags(ctx)
 		s.startEngine(r)
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 	case errors.Is(err, game.ErrAlreadyOnboarded):
@@ -101,4 +115,13 @@ const onboardTimeout = 60 * time.Second
 // the browser goes away, or it is lost for good.
 func detached(r *http.Request) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(r.Context()), onboardTimeout)
+}
+
+// clearResetFlags drops the notices a failed reset left once setup succeeds.
+func (s *server) clearResetFlags(ctx context.Context) {
+	for _, k := range []string{game.SettingResetFailed, game.SettingResetPending} {
+		if err := s.Store.Q.DeleteSetting(ctx, k); err != nil {
+			s.Logger.Warn("clear setting failed", "key", k, "err", err)
+		}
+	}
 }

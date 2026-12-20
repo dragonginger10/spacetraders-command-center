@@ -56,7 +56,8 @@
 //                                        data-ready-at are removed. No request is made.
 //
 // SSE events (GET /events): swap {id, html}, credits {credits, perHour, t},
-// log {html, kind, ship}, remove {id}. remove deletes the element and, for a
+// log {html, kind, ship}, remove {id}, reset {}. reset reloads the page (a
+// server reset made every page stale). remove deletes the element and, for a
 // ship ("ship-X"), its hold "cargo-X"; a list left with no cards shows its
 // empty state again. On open after an error the page reloads, at most
 // once a minute (sessionStorage guard); a CLOSED stream retries with backoff.
@@ -316,6 +317,8 @@
     on("credits", onCredits);
     on("log", onLog);
     on("remove", onRemove);
+    // A server reset remade the universe: every page is stale.
+    es.addEventListener("reset", () => window.location.reload());
     es.addEventListener("error", () => {
       broken = true;
       if (es.readyState === EventSource.CLOSED) {

@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"time"
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/fakest"
@@ -34,7 +35,7 @@ func main() {
 	defer stop()
 	go simulate(ctx, srv)
 
-	hs := &http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	hs := &http.Server{Handler: devHandler(srv), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()
 		_ = hs.Close()
@@ -66,4 +67,37 @@ func step(srv *fakest.Server) {
 		lb[i].Credits += 500 + rand.Int64N(4501) //nolint:gosec // cosmetic dev data
 	}
 	srv.SetLeaderboard(lb)
+}
+
+// devHandler serves the dev-only reset controls before the fake API:
+// POST /_reset?date=YYYY-MM-DD resets the fake universe, and
+// POST /_revoke?agent=SYMBOL replaces that agent's token and returns the new one.
+func devHandler(srv *fakest.Server) http.Handler {
+	api := srv.Handler()
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /_reset", func(w http.ResponseWriter, r *http.Request) {
+		date := r.URL.Query().Get("date")
+		if _, err := time.Parse(time.DateOnly, date); err != nil {
+			http.Error(w, "date must be YYYY-MM-DD", http.StatusBadRequest)
+			return
+		}
+		srv.Reset(date)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /_revoke", func(w http.ResponseWriter, r *http.Request) {
+		agent := r.URL.Query().Get("agent")
+		if agent == "" {
+			http.Error(w, "agent is required", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = w.Write([]byte(srv.RevokeAgent(agent))) //nolint:gosec // plain text, dev-only fake token
+	})
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/_") {
+			mux.ServeHTTP(w, r)
+			return
+		}
+		api.ServeHTTP(w, r)
+	})
 }

@@ -11,6 +11,123 @@ import (
 	"time"
 )
 
+const clearCreditSamples = `-- name: ClearCreditSamples :exec
+DELETE FROM credit_samples
+`
+
+func (q *Queries) ClearCreditSamples(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, clearCreditSamples)
+	return err
+}
+
+const clearEvents = `-- name: ClearEvents :exec
+DELETE FROM events
+`
+
+func (q *Queries) ClearEvents(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, clearEvents)
+	return err
+}
+
+const clearJumpGates = `-- name: ClearJumpGates :exec
+DELETE FROM jump_gates
+`
+
+func (q *Queries) ClearJumpGates(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, clearJumpGates)
+	return err
+}
+
+const clearMarketGoods = `-- name: ClearMarketGoods :exec
+DELETE FROM market_goods
+`
+
+func (q *Queries) ClearMarketGoods(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, clearMarketGoods)
+	return err
+}
+
+const clearMarkets = `-- name: ClearMarkets :exec
+DELETE FROM markets
+`
+
+func (q *Queries) ClearMarkets(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, clearMarkets)
+	return err
+}
+
+const clearShipControl = `-- name: ClearShipControl :exec
+DELETE FROM ship_control
+`
+
+func (q *Queries) ClearShipControl(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, clearShipControl)
+	return err
+}
+
+const clearShipRunner = `-- name: ClearShipRunner :exec
+DELETE FROM ship_runner
+`
+
+func (q *Queries) ClearShipRunner(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, clearShipRunner)
+	return err
+}
+
+const clearShipyardShips = `-- name: ClearShipyardShips :exec
+DELETE FROM shipyard_ships
+`
+
+func (q *Queries) ClearShipyardShips(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, clearShipyardShips)
+	return err
+}
+
+const clearShipyards = `-- name: ClearShipyards :exec
+DELETE FROM shipyards
+`
+
+func (q *Queries) ClearShipyards(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, clearShipyards)
+	return err
+}
+
+const clearSurveys = `-- name: ClearSurveys :exec
+DELETE FROM surveys
+`
+
+func (q *Queries) ClearSurveys(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, clearSurveys)
+	return err
+}
+
+const clearSystemFetches = `-- name: ClearSystemFetches :exec
+DELETE FROM system_fetches
+`
+
+func (q *Queries) ClearSystemFetches(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, clearSystemFetches)
+	return err
+}
+
+const clearTransactions = `-- name: ClearTransactions :exec
+DELETE FROM transactions
+`
+
+func (q *Queries) ClearTransactions(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, clearTransactions)
+	return err
+}
+
+const clearWaypoints = `-- name: ClearWaypoints :exec
+DELETE FROM waypoints
+`
+
+func (q *Queries) ClearWaypoints(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, clearWaypoints)
+	return err
+}
+
 const creditSamplesSince = `-- name: CreditSamplesSince :many
 SELECT at, credits FROM credit_samples WHERE at >= ?1 ORDER BY at ASC
 `
@@ -56,6 +173,15 @@ func (q *Queries) DeleteMarketGoods(ctx context.Context, waypoint string) error 
 	return err
 }
 
+const deleteSetting = `-- name: DeleteSetting :exec
+DELETE FROM settings WHERE key = ?
+`
+
+func (q *Queries) DeleteSetting(ctx context.Context, key string) error {
+	_, err := q.db.ExecContext(ctx, deleteSetting, key)
+	return err
+}
+
 const deleteShipRunner = `-- name: DeleteShipRunner :exec
 DELETE FROM ship_runner WHERE symbol = ?
 `
@@ -80,6 +206,15 @@ DELETE FROM surveys WHERE signature = ?
 
 func (q *Queries) DeleteSurvey(ctx context.Context, signature string) error {
 	_, err := q.db.ExecContext(ctx, deleteSurvey, signature)
+	return err
+}
+
+const deleteToken = `-- name: DeleteToken :exec
+DELETE FROM tokens WHERE kind = ?
+`
+
+func (q *Queries) DeleteToken(ctx context.Context, kind string) error {
+	_, err := q.db.ExecContext(ctx, deleteToken, kind)
 	return err
 }
 
@@ -330,6 +465,42 @@ func (q *Queries) InsertEvent(ctx context.Context, arg InsertEventParams) (Event
 	return i, err
 }
 
+const insertResetHistory = `-- name: InsertResetHistory :exec
+INSERT INTO reset_history (
+    callsign, faction, reset_date, started_at, ended_at,
+    final_credits, peak_credits, ships, contracts_fulfilled, api_calls
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+`
+
+type InsertResetHistoryParams struct {
+	Callsign           string
+	Faction            string
+	ResetDate          string
+	StartedAt          time.Time
+	EndedAt            time.Time
+	FinalCredits       int64
+	PeakCredits        int64
+	Ships              int64
+	ContractsFulfilled int64
+	ApiCalls           int64
+}
+
+func (q *Queries) InsertResetHistory(ctx context.Context, arg InsertResetHistoryParams) error {
+	_, err := q.db.ExecContext(ctx, insertResetHistory,
+		arg.Callsign,
+		arg.Faction,
+		arg.ResetDate,
+		arg.StartedAt,
+		arg.EndedAt,
+		arg.FinalCredits,
+		arg.PeakCredits,
+		arg.Ships,
+		arg.ContractsFulfilled,
+		arg.ApiCalls,
+	)
+	return err
+}
+
 const insertTransaction = `-- name: InsertTransaction :exec
 INSERT INTO transactions (at, ship, waypoint, good, type, units, price_per_unit, total)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -369,6 +540,47 @@ func (q *Queries) LatestCreditSample(ctx context.Context) (CreditSample, error) 
 	var i CreditSample
 	err := row.Scan(&i.At, &i.Credits)
 	return i, err
+}
+
+const listResetHistory = `-- name: ListResetHistory :many
+SELECT id, callsign, faction, reset_date, started_at, ended_at,
+    final_credits, peak_credits, ships, contracts_fulfilled, api_calls
+FROM reset_history ORDER BY ended_at DESC, id DESC
+`
+
+func (q *Queries) ListResetHistory(ctx context.Context) ([]ResetHistory, error) {
+	rows, err := q.db.QueryContext(ctx, listResetHistory)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ResetHistory
+	for rows.Next() {
+		var i ResetHistory
+		if err := rows.Scan(
+			&i.ID,
+			&i.Callsign,
+			&i.Faction,
+			&i.ResetDate,
+			&i.StartedAt,
+			&i.EndedAt,
+			&i.FinalCredits,
+			&i.PeakCredits,
+			&i.Ships,
+			&i.ContractsFulfilled,
+			&i.ApiCalls,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listShipControl = `-- name: ListShipControl :many
@@ -512,6 +724,17 @@ func (q *Queries) MarketGoods(ctx context.Context, waypoint string) ([]MarketGoo
 		return nil, err
 	}
 	return items, nil
+}
+
+const peakCreditSample = `-- name: PeakCreditSample :one
+SELECT CAST(COALESCE(MAX(credits), 0) AS INTEGER) AS peak FROM credit_samples
+`
+
+func (q *Queries) PeakCreditSample(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, peakCreditSample)
+	var peak int64
+	err := row.Scan(&peak)
+	return peak, err
 }
 
 const putAgent = `-- name: PutAgent :exec

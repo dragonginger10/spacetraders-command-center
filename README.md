@@ -1,6 +1,6 @@
 # SpaceTraders Command Center
 
-A self-hosted dashboard and automation server for [SpaceTraders](https://spacetraders.io), written in Go. It is one binary (`stcc`) with an embedded web interface. Status: early development. It covers first-run setup, a live dashboard of your agent, fleet and contracts, and manual control of every ship.
+A self-hosted dashboard and automation server for [SpaceTraders](https://spacetraders.io), written in Go. It is one binary (`stcc`) with an embedded web interface. It covers first-run setup, a live dashboard of your agent, fleet and contracts, manual control of every ship, automation and server resets. The current release is v1.0.0.
 
 ## How it works
 
@@ -35,6 +35,7 @@ nix build              # ./result/bin/stcc
 - **Ship page** (`/ships/SYMBOL`): click a ship's name on the Sanctum. See "Manual control" below.
 - **Pacts** (`/contracts`): every contract with its terms, deliveries, deadline and payments.
 - **The Chronicle** (`/log`): a log of events such as arrivals and contract changes. It also records what you do (kind `action`, for example "BADGER-1 departs for X1-A-B2.") and mode and pause changes (kind `control`). New entries appear at the top live, older pages load on request, and it can be searched.
+- **The Annals** (`/history`): the totals of every finished server reset, newest first: callsign, faction, when it began and ended, final and peak credits, vessels, pacts sealed and API calls. It stays empty until the first reset.
 - **Settings** (`/settings`): replace the stored tokens, set the default callsign and faction for the next registration, set the automation tunables and bind unbound ships (The Fleet's Will, see "Automation" below), and wipe the stored tokens (this stops polling and returns to setup; credit history and the Chronicle are kept).
 
 The pages update live over a server-sent event stream, so you do not need to reload.
@@ -123,9 +124,34 @@ The server polls the SpaceTraders API in the background. All of these calls use 
 
 Each ship arrival also triggers one extra re-fetch of that ship. In steady state, with up to 20 ships and 20 contracts (one page each), this is about 3 to 4 requests per minute, far below the default limit of 2 requests per second. Credits per hour needs 5 minutes of credit samples before it shows a value.
 
+## Server resets
+
+SpaceTraders resets its universe from time to time. Every agent, ship and agent token is deleted. The command center handles a reset by itself:
+
+- **Detection.** A reset is confirmed only when the server status (`GET /`, fetched every 10 minutes) reports a reset date different from the stored one. A 401 on a call made with the stored agent token also triggers one status check, at most one per minute.
+- **What happens.** The engine stops. The old reset's totals (callsign, faction, dates, final and peak credits, ships, pacts sealed, API calls) are saved to **The Annals** (`/history`). The per-reset data (the agent, the Chronicle, credit history, waypoints, markets, shipyards, surveys, transactions, ship modes and roles, the API call count) is cleared. The server registers a new agent with the stored account token and the default callsign and faction from Settings, then starts the engine again. Open pages reload, and the Chronicle and the notifier report the reset. A stilled fleet stays stilled until you wake it.
+- **Kept.** Settings (including the pause, the defaults and the tunables), the account token and The Annals.
+- **Registration fails.** If SpaceTraders refuses the registration (for example, the default callsign is taken), every page goes to `/setup`, which explains why. Pick another callsign there; the stored account token is kept if you leave its field blank. A network or server error is retried after 1 minute, then twice as long each time, up to 30 minutes; meanwhile `/setup` says the server is not answering yet, and if you set up an agent there yourself, the retries stop. If the process stops mid-reset, it finishes the registration on the next start.
+- **Refused token, no reset.** If SpaceTraders refuses the agent token and the reset date has not changed, nothing is cleared. The fleet is stilled and every page shows a banner until you set a new agent token in Settings. Saving the token removes the banner; wake the fleet yourself.
+
 ## Trying it without a token
 
 `just dev` builds and starts a fake SpaceTraders API (`stcc-fake`, on `127.0.0.1:8090`) and runs `stcc` against it with data in `./data-dev`. The fake prints its account token on startup. Its ships and contracts change only when you act on them. Only the rivals' credits on the leaderboard move by themselves. Open `http://127.0.0.1:8080`, paste that token on the setup page and use any callsign. Stopping `just dev` stops both processes.
+
+The fake also has two dev-only routes, to try a server reset:
+
+- `POST /_reset?date=2027-01-03` resets the fake universe with that reset date. It answers 204. A missing or malformed date gets 400.
+- `POST /_revoke?agent=CALLSIGN` replaces that agent's token and leaves the reset date alone. It answers 200 with the new fake token as plain text. The token the app stored is now refused.
+
+For example: `curl -X POST 'http://127.0.0.1:8090/_reset?date=2027-01-03'`.
+
+## Use it from your NixOS flake
+
+```nix
+inputs.stcc.url = "github:dragonginger10/spacetraders-command-center/v1.0.0";
+```
+
+The package is `inputs.stcc.packages.x86_64-linux.default`. It provides the `stcc` binary. The NixOS module, the proxy and backups are yours to set up (see "Deployment behind Traefik and Authelia" below).
 
 ## Configuration
 

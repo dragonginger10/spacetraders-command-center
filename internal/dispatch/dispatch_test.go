@@ -528,3 +528,88 @@ func TestRegisterNotRetriedOn502(t *testing.T) {
 	assert.Equal(t, 502, r.code)
 	assert.Equal(t, []string{"POST /register"}, e.calls())
 }
+
+func TestOnUnauthorizedStoredAgentTokenOnly(t *testing.T) {
+	tests := []struct {
+		name   string
+		agent  secret.Secret
+		ctx    context.Context
+		path   string
+		method string
+		want   int32
+	}{
+		{"stored agent token", "refused", context.Background(), "/my/agent", http.MethodGet, 1},
+		{"WithToken override", "refused", WithToken(context.Background(), "other"), "/my/agent", http.MethodGet, 0},
+		{"register uses account token", "refused", context.Background(), "/register", http.MethodPost, 0},
+		{"no token stored", "", context.Background(), "/my/agent", http.MethodGet, 0},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t, nil)
+			var called atomic.Int32
+			e.d.onUnauthorized = func() { called.Add(1) }
+			e.tokens.agent = tc.agent
+			e.tokens.account = "refused-account"
+
+			body := ""
+			if tc.method == http.MethodPost {
+				body = registerBody
+			}
+			assert.Equal(t, 401, e.send(tc.ctx, tc.method, tc.path, body).code)
+			assert.Equal(t, tc.want, called.Load())
+		})
+	}
+}
+
+func TestOnUnauthorizedNilHookIgnored(t *testing.T) {
+	e := newEnv(t, nil)
+	e.tokens.agent = "refused"
+	assert.Equal(t, 401, e.send(context.Background(), http.MethodGet, "/my/agent", "").code)
+}
+
+func TestStatusRequestSendsNoToken(t *testing.T) {
+	var unauthorized atomic.Int32
+	e := newEnv(t, nil)
+	e.d.onUnauthorized = func() { unauthorized.Add(1) }
+	ctx := context.Background()
+	e.tokens.agent = "stale-agent-token"
+
+	// The stored token is stale: a status read must not carry it, so it works.
+	assert.Equal(t, 200, e.send(ctx, http.MethodGet, "/", "").code)
+	e.clk.Advance(time.Second)
+	// A ctx override must not reach the status endpoint either.
+	assert.Equal(t, 200, e.send(WithToken(ctx, "override-token"), http.MethodGet, "/", "").code)
+	e.clk.Advance(time.Second)
+	// A header set by the caller is replaced, as for every other path.
+	req := e.newRequest(ctx, http.MethodGet, "/", nil)
+	req.Header.Set("Authorization", "Bearer caller-set")
+	assert.Equal(t, 200, e.sendReq(req).code)
+
+	for _, c := range e.fake.Calls() {
+		assert.Empty(t, c.Auth, "%s %s", c.Method, c.Path)
+	}
+	assert.Zero(t, unauthorized.Load())
+}
+
+func TestStatusUnauthorizedDoesNotFireHook(t *testing.T) {
+	var unauthorized atomic.Int32
+	e := newEnv(t, nil)
+	e.d.onUnauthorized = func() { unauthorized.Add(1) }
+	e.tokens.agent = "stale-agent-token"
+	e.fake.SetNextStatus(401, 1)
+
+	assert.Equal(t, 401, e.send(context.Background(), http.MethodGet, "/", "").code)
+	assert.Zero(t, unauthorized.Load(), "a 401 on the status endpoint cannot come from the stored token")
+}
+
+func TestStatusPathFollowsBaseURL(t *testing.T) {
+	d := New(Options{BaseURL: "https://api.spacetraders.io/v2"})
+	assert.True(t, d.isStatus(http.MethodGet, "/v2/"))
+	assert.True(t, d.isStatus(http.MethodGet, "/v2"))
+	assert.False(t, d.isStatus(http.MethodGet, "/v2/my/agent"))
+	assert.False(t, d.isStatus(http.MethodGet, "/"))
+	assert.False(t, d.isStatus(http.MethodPost, "/v2/"))
+	root := New(Options{})
+	assert.True(t, root.isStatus(http.MethodGet, "/"))
+	assert.False(t, root.isStatus(http.MethodGet, "/my/agent"))
+}

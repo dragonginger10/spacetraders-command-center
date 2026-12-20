@@ -51,6 +51,7 @@ type Server struct {
 	seeded    map[string]bool
 	leaderbrd []Entry
 	nextReset time.Time
+	resetDate string
 	world     *worldData
 	surveys   map[string]*survey // signature -> issued survey
 }
@@ -85,6 +86,7 @@ func NewUnstarted() *Server {
 		leaderbrd:          fixtureLeaderboard(),
 		world:              fixtureWorld(),
 		nextReset:          time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC),
+		resetDate:          "2026-12-13",
 	}
 	s.agents[s.ExistingAgentToken] = "EXISTING"
 	s.TakenSymbols["EXISTING"] = true
@@ -194,6 +196,38 @@ func (s *Server) SetNextReset(t time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.nextReset = t
+}
+
+// Reset simulates a server reset: every agent (with its ships and contracts)
+// is dropped so its tokens get 401, every callsign is free again, and GET /
+// reports resetDate. The leaderboard stays.
+func (s *Server) Reset(resetDate string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.resetDate = resetDate
+	s.agents = map[string]string{}
+	s.TakenSymbols = map[string]bool{}
+	s.credits = map[string]int64{}
+	s.ships = map[string][]Ship{}
+	s.contracts = map[string][]Contract{}
+	s.seeded = map[string]bool{}
+}
+
+// RevokeAgent invalidates the agent's tokens without changing resetDate and
+// returns a fresh token for the same agent, which keeps its ships and
+// contracts.
+func (s *Server) RevokeAgent(symbol string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for tok, sym := range s.agents {
+		if sym == symbol {
+			delete(s.agents, tok)
+		}
+	}
+	s.seq++
+	tok := fmt.Sprintf("fake-agent-token-%d", s.seq)
+	s.agents[tok] = symbol
+	return tok
 }
 
 func (s *Server) creditsLocked(symbol string) int64 {
@@ -389,7 +423,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 
 	switch {
 	case r.Method == http.MethodGet && r.URL.Path == "/":
-		s.status(w)
+		s.status(w, auth)
 	case r.Method == http.MethodPost && r.URL.Path == "/register":
 		s.register(w, r, auth)
 	case r.Method == http.MethodGet && r.URL.Path == "/my/agent":
@@ -415,18 +449,31 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) status(w http.ResponseWriter) {
+// status answers GET / like the real server: no Authorization header gets the
+// status, and so does a live agent or account token, but any other bearer
+// token (such as one a reset made stale) gets 401 with code 4100.
+func (s *Server) status(w http.ResponseWriter, auth string) {
 	s.mu.Lock()
+	if auth != "" {
+		tok, _ := strings.CutPrefix(auth, "Bearer ")
+		_, live := s.agents[tok]
+		if !live && tok != s.AccountToken {
+			s.mu.Unlock()
+			writeError(w, http.StatusUnauthorized, 4100, "Failed to parse token.")
+			return
+		}
+	}
 	lb := make([]any, 0, len(s.leaderbrd))
 	for _, e := range s.leaderbrd {
 		lb = append(lb, map[string]any{"agentSymbol": e.AgentSymbol, "credits": e.Credits})
 	}
 	next := ts(s.nextReset)
+	resetDate := s.resetDate
 	s.mu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":      "SpaceTraders is currently online and available to play",
 		"version":     "v2.3.0",
-		"resetDate":   "2026-12-13",
+		"resetDate":   resetDate,
 		"description": "fake",
 		"stats":       map[string]any{"agents": 1, "ships": 1, "systems": 1, "waypoints": 1},
 		"leaderboards": map[string]any{
