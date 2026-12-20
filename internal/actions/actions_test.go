@@ -281,6 +281,8 @@ func TestStoppedDispatcherMessage(t *testing.T) {
 	e.stopDispatch()
 	_, err := e.svc.Orbit(e.ctx, ship1)
 	assert.Equal(t, "The command center is shutting down.", actionError(t, err))
+	assert.True(t, actions.IsStopped(err))
+	assert.False(t, actions.IsNetwork(err))
 }
 
 func TestNetworkErrorMessage(t *testing.T) {
@@ -288,6 +290,9 @@ func TestNetworkErrorMessage(t *testing.T) {
 	e.srv.Close()
 	_, err := e.svc.Orbit(e.ctx, ship1)
 	assert.Equal(t, "SpaceTraders could not be reached. Try again in a moment.", actionError(t, err))
+	assert.True(t, actions.IsNetwork(err))
+	assert.False(t, actions.IsStopped(err))
+	assert.False(t, actions.IsNetwork(errors.New("other")))
 }
 
 const msgUnread = "SpaceTraders accepted the order, but its answer could not be read. Reload before trying again."

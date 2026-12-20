@@ -54,8 +54,9 @@ func (s *server) overview(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.Logger.Warn("overview: ship control failed", "err", err)
 	}
+	states := s.runnerStates(ctx)
 	for _, sh := range s.State.Ships() {
-		d.Ships = append(d.Ships, shipCard(sh, settingOr(settings, sh.Symbol), now))
+		d.Ships = append(d.Ships, shipCard(sh, settingOr(settings, sh.Symbol), states[sh.Symbol], now))
 	}
 	for _, c := range s.State.Contracts() {
 		if !c.Fulfilled && !contractExpired(c, now) {
@@ -110,11 +111,13 @@ func settingOr(all map[string]control.Setting, ship string) control.Setting {
 	return control.Setting{Ship: ship, Role: control.RoleNone, Mode: control.ModeAuto}
 }
 
-// paused reports the global pause. A failed read counts as running, and is logged.
+// paused reports the global pause. A failed read counts as paused (fail
+// safe, as automation treats it), and is logged.
 func (s *server) paused(ctx context.Context) bool {
 	p, err := s.Control.Paused(ctx)
 	if err != nil {
 		s.Logger.Warn("pause state failed", "err", err)
+		return true
 	}
 	return p
 }

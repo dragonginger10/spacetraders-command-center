@@ -32,6 +32,52 @@
 
     <button type="submit">Save defaults</button>
   </form>
+  <section class="will" aria-labelledby="will-title">
+    <h2 id="will-title">The Fleet's Will</h2>
+    {{if .WillMissing}}<p class="note">{{.WillMissing}}</p>{{end}}
+    {{with .Will}}
+    {{if .Note}}<p class="error">{{.Note}}</p>{{end}}
+    <form method="post" action="/settings/automation">
+      <label for="credit_reserve">Credit reserve</label>
+      <input id="credit_reserve" name="credit_reserve" value="{{.CreditReserve}}" type="text" inputmode="numeric" autocomplete="off">
+      {{with index .Errors "credit_reserve"}}<p class="error">{{.}}</p>{{end}}
+
+      <label for="sell_at">Sell when the hold is this full (%)</label>
+      <input id="sell_at" name="sell_at" value="{{.SellAt}}" type="text" inputmode="numeric" autocomplete="off">
+      {{with index .Errors "sell_at"}}<p class="error">{{.}}</p>{{end}}
+
+      <label for="refuel_at">Refuel when the tank is this low (%)</label>
+      <input id="refuel_at" name="refuel_at" value="{{.RefuelAt}}" type="text" inputmode="numeric" autocomplete="off">
+      {{with index .Errors "refuel_at"}}<p class="error">{{.}}</p>{{end}}
+
+      <label for="junk">Junk to cast out, comma-separated</label>
+      <input id="junk" name="junk" value="{{.Junk}}" type="text" placeholder="ICE_WATER,QUARTZ_SAND" autocomplete="off">
+      {{with index .Errors "junk"}}<p class="error">{{.}}</p>{{end}}
+
+      <label><input type="checkbox" name="auto_assign"{{if .AutoAssign}} checked{{end}}> Bind new vessels on their own</label>
+
+      <p>Roles auto-assign may bind</p>
+      {{range .Roles}}<label><input type="checkbox" name="assign_roles" value="{{.Value}}"{{if .Checked}} checked{{end}}> {{.Label}}</label>
+      {{end}}
+      {{with index .Errors "assign_roles"}}<p class="error">{{.}}</p>{{end}}
+
+      <label for="max_ships">Fleet limit (0 = never buy)</label>
+      <input id="max_ships" name="max_ships" value="{{.MaxShips}}" type="text" inputmode="numeric" autocomplete="off">
+      {{with index .Errors "max_ships"}}<p class="error">{{.}}</p>{{end}}
+
+      <label for="buy_type">Ship type to buy</label>
+      <input id="buy_type" name="buy_type" value="{{.BuyType}}" type="text" autocomplete="off">
+      {{with index .Errors "buy_type"}}<p class="error">{{.}}</p>{{end}}
+      {{with index $.Data.Done "will"}}<p class="ok">{{.}}</p>{{end}}
+
+      <button type="submit">Set the fleet's will</button>
+    </form>
+    {{end}}
+    <form method="post" action="/fleet/assign" hx-post="/fleet/assign" hx-target="#action-result" hx-swap="outerHTML">
+      <button type="submit">Bind the Unbound</button>
+    </form>
+    {{template "action-result" .Bind}}
+  </section>
   <form method="post" action="/settings/wipe" class="danger">
     <h2>Wipe</h2>
     <p>This forgets both tokens. If this app registered your agent, you never saw its agent token, so you won't be able to control that agent again until the next server reset.</p>

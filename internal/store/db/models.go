@@ -70,6 +70,14 @@ type ShipControl struct {
 	UpdatedAt time.Time
 }
 
+type ShipRunner struct {
+	Symbol    string
+	Step      string
+	Detail    string
+	Data      string
+	UpdatedAt time.Time
+}
+
 type Shipyard struct {
 	Waypoint  string
 	FetchedAt time.Time

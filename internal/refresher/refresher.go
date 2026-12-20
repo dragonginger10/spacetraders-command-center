@@ -37,7 +37,7 @@ const (
 	arrivalSlack  = time.Second
 	pageLimit     = 20
 	statusTransit = "IN_TRANSIT"
-	eventBuffer   = 64
+	eventBuffer   = 256
 )
 
 // Chronicle kinds.

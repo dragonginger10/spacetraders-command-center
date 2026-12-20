@@ -35,6 +35,7 @@ type shipCardView struct {
 	ID, Symbol, Name, Role, Frame   string
 	RoleLabel                       string // the control role's label, e.g. "Unbound"
 	Manual                          bool   // mode badge: MANUAL, else AUTO
+	State                           string // the runner's Detail, empty before its first step
 	Status, StatusLabel, FlightMode string
 	Location, Origin, Destination   string
 	Fuel, Cargo                     gaugeView
@@ -48,10 +49,11 @@ type shipCardView struct {
 	CooldownPct                     int
 }
 
-func shipCard(s fleet.Ship, set control.Setting, now time.Time) shipCardView {
+// shipCard builds a ship card. state is the runner's Detail, shown verbatim.
+func shipCard(s fleet.Ship, set control.Setting, state string, now time.Time) shipCardView {
 	v := shipCardView{
 		ID: "ship-" + s.Symbol, Symbol: s.Symbol, Name: s.Name, Role: s.Role, Frame: s.Frame,
-		RoleLabel: control.RoleLabel(set.Role), Manual: set.Mode == control.ModeManual,
+		RoleLabel: control.RoleLabel(set.Role), Manual: set.Mode == control.ModeManual, State: state,
 		Status: s.Nav.Status, StatusLabel: strings.ReplaceAll(s.Nav.Status, "_", " "), FlightMode: s.Nav.FlightMode, Location: s.Nav.Waypoint,
 		Origin: s.Nav.Origin, Destination: s.Nav.Destination,
 		Fuel: gauge(s.Fuel), Cargo: gauge(s.Cargo),

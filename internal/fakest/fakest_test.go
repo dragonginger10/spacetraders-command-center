@@ -644,3 +644,21 @@ func TestFakeFixturePactsPlayable(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, http.StatusOK, ful.StatusCode(), string(ful.Body))
 }
+
+func TestFakeSellCappedByAdvertisedVolume(t *testing.T) {
+	e := newNavEnv(t, fakest.Ship{Status: "DOCKED", Waypoint: "X1-TEST-A1", CargoMax: 80,
+		Items: []fakest.Item{{Symbol: "IRON_ORE", Units: 70}}})
+	sell := func(units int) *stapi.SellCargoResponse {
+		r, err := e.c.SellCargoWithResponse(e.ctx, "EXISTING-1",
+			stapi.SellCargoJSONRequestBody{Symbol: "IRON_ORE", Units: units}, e.auth)
+		require.NoError(t, err)
+		return r
+	}
+	over := sell(61) // A1 advertises a trade volume of 60 for IRON_ORE
+	assert.Equal(t, http.StatusBadRequest, over.StatusCode())
+	assert.Equal(t, "Market transaction failed. Trade good IRON_ORE has a trade volume of 60. Cannot trade 61 units.",
+		errMessage(t, over.Body))
+	ok := sell(60)
+	require.Equal(t, http.StatusCreated, ok.StatusCode(), string(ok.Body))
+	assert.Equal(t, 10, e.ship(t).Items[0].Units)
+}

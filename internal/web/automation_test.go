@@ -1,0 +1,337 @@
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/dragonginger10/spacetraders-command-center/internal/automation"
+	"github.com/dragonginger10/spacetraders-command-center/internal/bus"
+	"github.com/dragonginger10/spacetraders-command-center/internal/config"
+	"github.com/dragonginger10/spacetraders-command-center/internal/control"
+	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
+	"github.com/dragonginger10/spacetraders-command-center/internal/store/db"
+	"github.com/dragonginger10/spacetraders-command-center/internal/tunables"
+)
+
+// tuneForm is a valid Fleet's Will form that differs from the defaults.
+func tuneForm() url.Values {
+	return url.Values{
+		"credit_reserve": {"45000"},
+		"sell_at":        {"80"},
+		"refuel_at":      {"40"},
+		"junk":           {"ICE_WATER, QUARTZ_SAND"},
+		"assign_roles":   {control.RoleMiner, control.RoleHauler},
+		"max_ships":      {"12"},
+		"buy_type":       {"SHIP_LIGHT_HAULER"},
+	}
+}
+
+// putRunner stores a runner status for ship, as the runner would.
+func (e *env) putRunner(t *testing.T, ship, step, detail string) {
+	t.Helper()
+	require.NoError(t, e.st.Q.PutShipRunnerStatus(context.Background(), db.PutShipRunnerStatusParams{
+		Symbol: ship, Step: step, Detail: detail, UpdatedAt: time.Now(),
+	}))
+}
+
+func TestShipCardShowsRunnerState(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	e.state.SetShips(twoShips(), time.Now())
+	e.putRunner(t, "BADGER-1", "navigate", "Bound for X1-T-B2.")
+
+	body := e.overviewBody(t)
+	one, _, _ := strings.Cut(element(t, body, "ship-BADGER-1"), "</article>")
+	assert.Contains(t, one, `<p class="ship__state">Bound for X1-T-B2.</p>`)
+	// The line sits below the role and mode badges.
+	assert.Less(t, strings.Index(one, "ship__control"), strings.Index(one, "ship__state"))
+	// No status yet: the line is there and empty.
+	two, _, _ := strings.Cut(element(t, body, "ship-BADGER-2"), "</article>")
+	assert.Contains(t, two, `<p class="ship__state"></p>`)
+
+	// Copy is escaped, never trusted.
+	e.putRunner(t, "BADGER-2", "idle", "<b>No asteroid is known.</b>")
+	body = e.overviewBody(t)
+	assert.Contains(t, body, "&lt;b&gt;No asteroid is known.&lt;/b&gt;")
+
+	css, err := staticFS.ReadFile("static/theme.css")
+	require.NoError(t, err)
+	assert.Contains(t, string(css), ".ship__state")
+}
+
+func TestShipPageCardShowsRunnerState(t *testing.T) {
+	e := shipEnv(t, orbiting("X1-TEST-A1"))
+	e.putRunner(t, "BADGER-1", "manual", "In your hands.")
+	assert.Contains(t, e.page(t, "BADGER-1"), `<p class="ship__state">In your hands.</p>`)
+}
+
+func TestSSERunnerSwapsCard(t *testing.T) {
+	e, srv := sseServer(t)
+	e.state.SetShips([]fleet.Ship{{Symbol: "BADGER-1", Name: "Badger"}}, time.Now())
+	require.NoError(t, e.ctl.SetRole(context.Background(), "BADGER-1", control.RoleMiner))
+	c := e.openSSE(t, srv)
+	waitSubs(t, e.bus, 1)
+
+	e.bus.Publish(bus.Event{Type: automation.EventRunner, Payload: automation.Status{
+		Ship: "BADGER-1", Step: "extract", Detail: "Mining at X1-TEST-A1.", Updated: time.Now(),
+	}})
+	ev := c.next(t)
+	require.Equal(t, "swap", ev.name)
+	var p map[string]string
+	require.NoError(t, json.Unmarshal([]byte(ev.data), &p))
+	assert.Equal(t, "ship-BADGER-1", p["id"])
+	assert.Contains(t, p["html"], `<p class="ship__state">Mining at X1-TEST-A1.</p>`)
+	assert.Contains(t, p["html"], ">Miner<")
+
+	// A ship swap keeps the stored state line.
+	e.putRunner(t, "BADGER-1", "extract", "Mining at X1-TEST-A1.")
+	e.bus.Publish(bus.Event{Type: fleet.EventShip, Payload: fleet.Ship{Symbol: "BADGER-1", Name: "Badger"}})
+	ev = c.next(t)
+	require.Equal(t, "swap", ev.name)
+	require.NoError(t, json.Unmarshal([]byte(ev.data), &p))
+	assert.Equal(t, "ship-BADGER-1", p["id"])
+	assert.Contains(t, p["html"], `<p class="ship__state">Mining at X1-TEST-A1.</p>`)
+	// Then the hold swap, which is not a card.
+	ev = c.next(t)
+	require.NoError(t, json.Unmarshal([]byte(ev.data), &p))
+	assert.Equal(t, "cargo-BADGER-1", p["id"])
+
+	// A status for a ship not in State swaps nothing; the next event still arrives.
+	e.bus.Publish(bus.Event{Type: automation.EventRunner, Payload: automation.Status{Ship: "GONE-9", Detail: "Stilled."}})
+	e.bus.Publish(bus.Event{Type: fleet.EventShipRemoved, Payload: "BADGER-1"})
+	ev = c.next(t)
+	assert.Equal(t, "remove", ev.name)
+}
+
+func TestSettingsShowsTunableDefaults(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	body := e.do("GET", "/settings", nil, nil).Body.String()
+	assert.Contains(t, body, "The Fleet's Will")
+	f := forms(body, "/settings/automation")
+	require.Len(t, f, 1)
+	form := f[0]
+	for name, want := range map[string]string{
+		"credit_reserve": "30000", "sell_at": "90", "refuel_at": "50", "max_ships": "20",
+		"junk": "", "buy_type": "SHIP_MINING_DRONE",
+	} {
+		assert.Equal(t, []string{want}, fieldValues(f, name), name)
+		assert.Contains(t, form, `id="`+name+`"`, name)
+		assert.Contains(t, form, `for="`+name+`"`, name)
+	}
+	assert.Regexp(t, `name="auto_assign"[^>]*checked`, form)
+	for _, r := range []string{control.RoleContractor, control.RoleMiner, control.RoleHauler} {
+		assert.Regexp(t, `name="assign_roles" value="`+r+`"[^>]*checked`, form, r)
+		assert.Contains(t, form, control.RoleLabel(r))
+	}
+	assert.NotContains(t, form, `value="`+control.RoleNone+`"`)
+	// Bind the Unbound sits in the same section.
+	bind := forms(body, "/fleet/assign")
+	require.Len(t, bind, 1)
+	assert.Contains(t, bind[0], `hx-post="/fleet/assign"`)
+	assert.Contains(t, bind[0], `hx-target="#action-result"`)
+	assert.Contains(t, bind[0], "Bind the Unbound")
+	assert.Contains(t, body, `id="action-result"`)
+}
+
+func TestSettingsSavesTunables(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	w := e.do("POST", "/settings/automation", tuneForm(), nil)
+	require.Equal(t, http.StatusOK, w.Code)
+	body := w.Body.String()
+	assert.Contains(t, body, "The fleet&#39;s will is set.")
+
+	got, err := e.tune.Load(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, tunables.Tunables{
+		CreditReserve: 45000, SellAt: 80, RefuelAt: 40, MaxShips: 12,
+		Junk: []string{"ICE_WATER", "QUARTZ_SAND"}, AssignRoles: []string{control.RoleMiner, control.RoleHauler},
+		AutoAssign: false, BuyType: "SHIP_LIGHT_HAULER",
+	}, got)
+
+	// The page shows what was saved.
+	f := forms(body, "/settings/automation")
+	require.Len(t, f, 1)
+	assert.Equal(t, []string{"45000"}, fieldValues(f, "credit_reserve"))
+	assert.Equal(t, []string{"ICE_WATER,QUARTZ_SAND"}, fieldValues(f, "junk"))
+	assert.NotRegexp(t, `name="auto_assign"[^>]*checked`, f[0])
+	assert.NotRegexp(t, `value="CONTRACTOR"[^>]*checked`, f[0])
+	assert.Regexp(t, `value="MINER"[^>]*checked`, f[0])
+
+	// A later GET reads them back.
+	body = e.do("GET", "/settings", nil, nil).Body.String()
+	assert.Equal(t, []string{"12"}, fieldValues(forms(body, "/settings/automation"), "max_ships"))
+	assert.NotContains(t, body, "The fleet&#39;s will is set.")
+}
+
+func TestSettingsTunableErrors(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	ctx := context.Background()
+	before, err := e.tune.Load(ctx)
+	require.NoError(t, err)
+
+	bad := tuneForm()
+	bad.Set("sell_at", "0")
+	bad.Set("max_ships", "many")
+	bad.Set("junk", "ice water")
+	w := e.do("POST", "/settings/automation", bad, nil)
+	require.Equal(t, http.StatusOK, w.Code)
+	body := w.Body.String()
+	assert.NotContains(t, body, "The fleet&#39;s will is set.")
+	f := forms(body, "/settings/automation")
+	require.Len(t, f, 1)
+	// Each error sits right after its own field.
+	for field, msg := range map[string]string{
+		"sell_at":   "Sell threshold must be between 1 and 100.",
+		"max_ships": "Fleet limit must be between 0 and 500.",
+		"junk":      "Junk must be good symbols separated by commas.",
+	} {
+		i := strings.Index(f[0], `name="`+field+`"`)
+		require.GreaterOrEqual(t, i, 0, field)
+		rest := f[0][i:]
+		next := strings.Index(rest[1:], "<label")
+		require.Greater(t, next, 0, field)
+		assert.Contains(t, rest[:next+1], `<p class="error">`+msg+`</p>`, field)
+	}
+	assert.NotContains(t, f[0], "Credit reserve must be")
+	// What was typed is kept, so it can be fixed.
+	assert.Equal(t, []string{"many"}, fieldValues(f, "max_ships"))
+	assert.Equal(t, []string{"ice water"}, fieldValues(f, "junk"))
+	assert.Equal(t, []string{"45000"}, fieldValues(f, "credit_reserve"))
+
+	// Nothing was saved.
+	after, err := e.tune.Load(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, before, after)
+	_, err = e.st.Q.GetSetting(ctx, "tune_credit_reserve")
+	assert.Error(t, err)
+}
+
+// bindEnv is an onboarded agent with ships in State, the fleet stilled so
+// the commander binds nothing on its own, and the automation engine running.
+func bindEnv(t *testing.T, ships []fleet.Ship) *env {
+	t.Helper()
+	e := newEnv(t)
+	e.onboard(t)
+	ctx := context.Background()
+	require.NoError(t, e.ctl.SetPaused(ctx, true))
+	e.state.SetAgent(fleet.Agent{Symbol: "BADGER", Credits: 1000}, time.Now())
+	e.state.SetShips(ships, time.Now())
+	e.state.SetContracts(nil, time.Now()) // the engine waits for contracts too
+	require.NoError(t, e.auto.Start(ctx))
+	return e
+}
+
+// bind posts Bind the Unbound once the engine is running and returns the answer.
+func (e *env) bind(t *testing.T) string {
+	t.Helper()
+	var body string
+	require.Eventually(t, func() bool {
+		w := e.do("POST", "/fleet/assign", url.Values{}, htmx)
+		require.Equal(t, http.StatusOK, w.Code)
+		body = w.Body.String()
+		return !strings.Contains(body, "Automation is not running yet.")
+	}, 3*time.Second, 10*time.Millisecond)
+	return body
+}
+
+func TestBindTheUnbound(t *testing.T) {
+	command := fleet.Ship{Symbol: "BADGER-1", Role: "COMMAND", Cargo: fleet.Gauge{Capacity: 40}}
+	hauler := fleet.Ship{Symbol: "BADGER-2", Role: "HAULER", Cargo: fleet.Gauge{Capacity: 60}}
+	probe := fleet.Ship{Symbol: "BADGER-3", Role: "SATELLITE"}
+
+	t.Run("none", func(t *testing.T) {
+		e := bindEnv(t, []fleet.Ship{probe})
+		body := e.bind(t)
+		assert.Contains(t, body, `id="action-result"`)
+		assert.Contains(t, body, "No unbound vessel could be bound.")
+	})
+	t.Run("one", func(t *testing.T) {
+		e := bindEnv(t, []fleet.Ship{command, probe})
+		body := e.bind(t)
+		assert.Contains(t, body, "result--ok")
+		assert.Contains(t, body, ">1 vessel bound.<")
+		set, err := e.ctl.Get(context.Background(), "BADGER-1")
+		require.NoError(t, err)
+		assert.Equal(t, control.RoleContractor, set.Role)
+	})
+	t.Run("two", func(t *testing.T) {
+		e := bindEnv(t, []fleet.Ship{command, hauler})
+		body := e.bind(t)
+		assert.Contains(t, body, ">2 vessels bound.<")
+		// A plain post answers with the settings page.
+		w := e.do("POST", "/fleet/assign", url.Values{}, nil)
+		require.Equal(t, http.StatusOK, w.Code)
+		assert.Contains(t, w.Body.String(), "The Fleet's Will")
+		assert.Contains(t, w.Body.String(), "No unbound vessel could be bound.")
+	})
+}
+
+func TestBindTheUnboundNotRunning(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	w := e.do("POST", "/fleet/assign", url.Values{}, htmx)
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), "result--error")
+	assert.Contains(t, w.Body.String(), "Automation is not running yet.")
+}
+
+func TestAutomationPostsSameOrigin(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	command := fleet.Ship{Symbol: "BADGER-1", Role: "COMMAND", Cargo: fleet.Gauge{Capacity: 40}}
+	e.state.SetShips([]fleet.Ship{command}, time.Now())
+	for _, hdr := range []map[string]string{
+		{"Origin": "https://evil.example"},
+		{"Sec-Fetch-Site": "cross-site"},
+	} {
+		for _, p := range []string{"/settings/automation", "/fleet/assign"} {
+			w := e.do("POST", p, tuneForm(), hdr)
+			assert.Equal(t, http.StatusForbidden, w.Code, p)
+		}
+	}
+	_, err := e.st.Q.GetSetting(context.Background(), "tune_credit_reserve")
+	assert.Error(t, err, "nothing saved")
+}
+
+func TestPauseBannerFailsSafe(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	// The settings table is unreadable; the token gate still passes.
+	_, err := e.st.DB.Exec(`ALTER TABLE settings RENAME TO settings_gone`)
+	require.NoError(t, err)
+	w := e.do("GET", "/", nil, nil)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), bannerText)
+	assert.Contains(t, w.Body.String(), "Wake the Fleet")
+	assert.Contains(t, e.logs.String(), "pause state failed")
+}
+
+func TestSettingsWithoutAutomationDeps(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	e.h = New(Deps{
+		Config: config.Config{AuthHeader: "Remote-User"}, Tokens: e.tok, Store: e.st,
+		Logger: slog.New(slog.DiscardHandler), State: e.state, Bus: e.bus, History: e.hist, Control: e.ctl,
+	})
+	w := e.do("GET", "/settings", nil, nil)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Empty(t, forms(w.Body.String(), "/settings/automation"))
+	w = e.do("POST", "/fleet/assign", url.Values{}, htmx)
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), "Automation is not running yet.")
+	w = e.do("POST", "/settings/automation", tuneForm(), nil)
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.NotContains(t, w.Body.String(), "The fleet&#39;s will is set.")
+}

@@ -31,11 +31,11 @@ nix build              # ./result/bin/stcc
 
 ## Pages
 
-- **The Sanctum** (`/`, the overview): your credits (live, with credits per hour and a chart), the fleet as ship cards (status, flight mode, location, fuel and cargo bars, a travel progress bar and countdown while in transit, cooldowns), open contracts, and the galaxy leaderboard from the server status.
+- **The Sanctum** (`/`, the overview): your credits (live, with credits per hour and a chart), the fleet as ship cards (what automation is doing with the ship, status, flight mode, location, fuel and cargo bars, a travel progress bar and countdown while in transit, cooldowns), open contracts, and the galaxy leaderboard from the server status.
 - **Ship page** (`/ships/SYMBOL`): click a ship's name on the Sanctum. See "Manual control" below.
 - **Pacts** (`/contracts`): every contract with its terms, deliveries, deadline and payments.
 - **The Chronicle** (`/log`): a log of events such as arrivals and contract changes. It also records what you do (kind `action`, for example "BADGER-1 departs for X1-A-B2.") and mode and pause changes (kind `control`). New entries appear at the top live, older pages load on request, and it can be searched.
-- **Settings** (`/settings`): replace the stored tokens, set the default callsign and faction for the next registration, and wipe the stored tokens (this stops polling and returns to setup; credit history and the Chronicle are kept).
+- **Settings** (`/settings`): replace the stored tokens, set the default callsign and faction for the next registration, set the automation tunables and bind unbound ships (The Fleet's Will, see "Automation" below), and wipe the stored tokens (this stops polling and returns to setup; credit history and the Chronicle are kept).
 
 The pages update live over a server-sent event stream, so you do not need to reload.
 
@@ -53,15 +53,62 @@ Each ship card on the Sanctum shows a role (Unbound, Contractor, Miner or Hauler
 
 Any action on a ship switches it to Manual first, and it stays Manual until you choose Resume Auto. A failed action shows the SpaceTraders error message. Jettison and scrap ask you to confirm.
 
-**Still the Fleet** in The Void panel pauses automation for every ship. A banner on every page shows that the fleet is paused. **Wake the Fleet** ends the pause. Manual actions work while paused. Nothing automated runs yet: Auto mode and the pause are stored and shown, and automation arrives in Plan 4.
+**Still the Fleet** in The Void panel pauses automation for every ship. A banner on every page shows that the fleet is paused. **Wake the Fleet** ends the pause. Manual actions work while paused. See "Automation" below for what Auto ships do.
 
-The server saves the waypoints, markets, shipyards and surveys it sees, ready for that work.
+The server saves the waypoints, markets, shipyards and surveys it sees. Automation plans from them.
 
 ### Fetch budget
 
 - A ship page load costs at most 2 market or shipyard calls.
 - The waypoints of a system and the links of a jump gate are fetched one time only. After that, they come from the database.
 - Market and shipyard prices come only while one of your ships is at that waypoint. They are kept for 60 seconds. If a market has no prices yet and a ship is there, the server tries again after 5 seconds.
+
+## Automation
+
+Once the token is in, every ship in Auto mode with a role works on its own. Each ship card shows a state line with what the ship is doing, for example `Mining at X1-A-B3.`, `Resting 30s.`, `Stilled.` or `In your hands.`. It changes live.
+
+### Roles
+
+- **Contractor**: takes procurement pacts at the headquarters, buys or mines the goods, delivers them, and waits for the commander to seal the pact.
+- **Miner**: mines at a known asteroid, casts out junk, passes a full hold to a waiting Hauler at the same waypoint, or sells it: where it is docked if that market buys, else at the known market that pays most. Goods no known market buys are cast out.
+- **Hauler**: waits in orbit at the mining site for the miners' cargo, and sells when its hold is full or no miner is left.
+- **Unbound**: does nothing.
+
+Ships stay in the system they are in. Automation never jumps or warps. A ship refuels when its tank is low and flies DRIFT when it has too little fuel to cruise.
+
+### The commander
+
+A commander checks the fleet when something changes, and at least once a minute. It:
+
+- binds roles to unbound Auto ships, when auto-assign is on;
+- seals (fulfills) a pact when all of its goods are delivered, and accepts a new pact;
+- buys ships of the chosen type at a known shipyard while the fleet is below its limit and the credits stay above the reserve.
+
+A failed commander action waits 5 minutes before it is tried again.
+
+### The Fleet's Will (tunables)
+
+Settings has a section **The Fleet's Will**:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| Credit reserve | 30000 | The commander never spends below this. |
+| Sell threshold (%) | 90 | Sell when the hold is this full. |
+| Refuel threshold (%) | 50 | Refuel when the tank is at or below this. |
+| Junk | none | Goods cast out, not sold (for example `ICE_WATER,QUARTZ_SAND`). |
+| Auto-assign | on | The commander binds unbound ships on its own. |
+| Auto-assign roles | Contractor, Miner, Hauler | The roles auto-assign may use. |
+| Fleet limit | 20 | The commander buys ships up to this size. 0 means never buy. |
+| Ship type | `SHIP_MINING_DRONE` | The ship type the commander buys. |
+
+A bad value shows its error next to the field, and nothing is saved. **Bind the Unbound** binds every unbound Auto ship now, even when auto-assign is off. It uses only the auto-assign roles.
+
+### Pause, manual control and failures
+
+- **Still the Fleet** stops all automated calls. Runners and the commander wait until **Wake the Fleet**. If the pause setting cannot be read, the fleet counts as stilled, and the banner shows.
+- A ship in Manual mode is never touched by automation, and automation never switches a ship back to Auto. A ship that is flying or cooling down when you take it in hand makes no further automated call. Choose **Resume Auto** to give it back.
+- A failed step waits 30 seconds, then twice as long each time, up to 10 minutes. After 5 failures in a row the ship is *stuck*: it is switched to Manual, and the Chronicle says why. Network errors wait but do not count.
+- Runners wait exactly until an arrival or a cooldown ends. They do not poll the API.
 
 ## Refresh and API budget
 

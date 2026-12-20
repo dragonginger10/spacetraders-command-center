@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/dragonginger10/spacetraders-command-center/internal/automation"
 	"github.com/dragonginger10/spacetraders-command-center/internal/bus"
 	"github.com/dragonginger10/spacetraders-command-center/internal/control"
 	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
@@ -132,7 +133,7 @@ func (s *server) messages(ctx context.Context, ev bus.Event) []sseMsg {
 	}
 	switch p := ev.Payload.(type) {
 	case fleet.Ship:
-		card := shipCard(p, s.setting(ctx, p.Symbol), time.Now())
+		card := shipCard(p, s.setting(ctx, p.Symbol), s.runnerState(ctx, p.Symbol), time.Now())
 		hold := s.liveHold(ctx, p)
 		return append(s.swap(card.ID, "ship-card", card), s.swap(hold.ID, "ship-hold", hold)...)
 	case control.Setting:
@@ -140,9 +141,16 @@ func (s *server) messages(ctx context.Context, ev bus.Event) []sseMsg {
 		if !ok {
 			return nil
 		}
-		card := shipCard(sh, p, time.Now())
+		card := shipCard(sh, p, s.runnerState(ctx, p.Ship), time.Now())
 		ctl := shipControl(p)
 		return append(s.swap(card.ID, "ship-card", card), s.swap(ctl.ID, "ship-control", ctl)...)
+	case automation.Status:
+		sh, ok := s.State.Ship(p.Ship)
+		if !ok {
+			return nil
+		}
+		card := shipCard(sh, s.setting(ctx, p.Ship), p.Detail, time.Now())
+		return s.swap(card.ID, "ship-card", card)
 	case fleet.Contract:
 		card := contractCard(p, time.Now())
 		return s.swap(card.ID, "contract-card", card)

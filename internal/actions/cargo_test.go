@@ -55,8 +55,8 @@ func TestBuyAddsCargoAndSpends(t *testing.T) {
 func TestBuyRespectsVolumeError(t *testing.T) {
 	e := newEnv(t, dockedAt())
 	before := e.ship(t)
-	_, err := e.svc.Buy(e.ctx, ship1, "IRON_ORE", 25)
-	assert.Equal(t, "Market transaction failed. Trade good IRON_ORE has a trade volume of 20. Cannot trade 25 units.", actionError(t, err))
+	_, err := e.svc.Buy(e.ctx, ship1, "IRON_ORE", 61)
+	assert.Equal(t, "Market transaction failed. Trade good IRON_ORE has a trade volume of 60. Cannot trade 61 units.", actionError(t, err))
 	assert.Equal(t, before, e.ship(t))
 	assert.Empty(t, e.entries(t, "action"))
 	txs, err := e.world.Transactions(e.ctx, 10)

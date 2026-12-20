@@ -12,6 +12,7 @@ import (
 	"net/http"
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/actions"
+	"github.com/dragonginger10/spacetraders-command-center/internal/automation"
 	"github.com/dragonginger10/spacetraders-command-center/internal/bus"
 	"github.com/dragonginger10/spacetraders-command-center/internal/config"
 	"github.com/dragonginger10/spacetraders-command-center/internal/control"
@@ -21,6 +22,7 @@ import (
 	"github.com/dragonginger10/spacetraders-command-center/internal/history"
 	"github.com/dragonginger10/spacetraders-command-center/internal/store"
 	"github.com/dragonginger10/spacetraders-command-center/internal/tokens"
+	"github.com/dragonginger10/spacetraders-command-center/internal/tunables"
 	"github.com/dragonginger10/spacetraders-command-center/internal/world"
 )
 
@@ -48,6 +50,10 @@ type Deps struct {
 	Actions *actions.Service
 	World   *world.World
 	Control *control.Control
+	// Automation and Tunables serve the runner state line, the Fleet's Will
+	// settings and Bind the Unbound. Either may be nil.
+	Automation *automation.Engine
+	Tunables   *tunables.Store
 	// Closing is closed when the HTTP server begins shutting down; long-lived
 	// streams end on it. May be nil.
 	Closing <-chan struct{}
@@ -133,12 +139,14 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("POST /ships/{symbol}/act/{action}", s.shipAct)
 	mux.HandleFunc("POST /fleet/pause", s.fleetPause(true))
 	mux.HandleFunc("POST /fleet/resume", s.fleetPause(false))
+	mux.HandleFunc("POST /fleet/assign", s.fleetAssign)
 	mux.HandleFunc("GET /events", s.events)
 	mux.HandleFunc("GET /setup", s.setupGet)
 	mux.HandleFunc("POST /setup", s.setupPost)
 	mux.HandleFunc("GET /settings", s.settingsGet)
 	mux.HandleFunc("POST /settings/tokens", s.settingsTokens)
 	mux.HandleFunc("POST /settings/defaults", s.settingsDefaults)
+	mux.HandleFunc("POST /settings/automation", s.settingsAutomation)
 	mux.HandleFunc("POST /settings/wipe", s.settingsWipe)
 
 	return noFraming(s.recoverer(s.requireAuth(s.sameOrigin(mux))))

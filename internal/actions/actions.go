@@ -68,6 +68,8 @@ type Error struct {
 	// code is the API's own error code, 0 when the failure was not an
 	// API answer.
 	code int
+	// status is the HTTP status of an API answer, 0 otherwise.
+	status int
 }
 
 func (e *Error) Error() string { return e.Message }
@@ -82,9 +84,9 @@ func apiError(status int, body []byte) *Error {
 		} `json:"error"`
 	}
 	if json.Unmarshal(body, &e) == nil && e.Error.Message != "" {
-		return &Error{Message: e.Error.Message, code: e.Error.Code}
+		return &Error{Message: e.Error.Message, code: e.Error.Code, status: status}
 	}
-	return &Error{Message: fmt.Sprintf("SpaceTraders returned %d.", status)}
+	return &Error{Message: fmt.Sprintf("SpaceTraders returned %d.", status), status: status}
 }
 
 // send is one API request, made with the context it is given.
@@ -95,6 +97,9 @@ type send func(ctx context.Context) (*http.Response, error)
 func (s *Service) take(ctx context.Context, ship string) error {
 	if _, ok := s.o.State.Ship(ship); !ok {
 		return &Error{Message: msgUnknownShip}
+	}
+	if IsAuto(ctx) {
+		return s.gateShip(ctx, ship)
 	}
 	changed, err := s.o.Control.SetMode(ctx, ship, control.ModeManual)
 	switch {
@@ -110,7 +115,11 @@ func (s *Service) take(ctx context.Context, ship string) error {
 // raw sends one request at Manual priority and returns a 2xx answer's body.
 // A non-2xx answer becomes an *Error with the API's message.
 func (s *Service) raw(ctx context.Context, do send) ([]byte, error) {
-	resp, err := do(dispatch.WithPriority(ctx, dispatch.Manual))
+	prio := dispatch.Manual
+	if IsAuto(ctx) {
+		prio = dispatch.Automation
+	}
+	resp, err := do(dispatch.WithPriority(ctx, prio))
 	switch {
 	case errors.Is(err, dispatch.ErrStopped):
 		return nil, &Error{Message: msgStopped}

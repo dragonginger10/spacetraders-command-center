@@ -55,7 +55,10 @@ type env struct {
 	ctx   context.Context
 }
 
-func newEnv(t *testing.T) *env {
+func newEnv(t *testing.T) *env { t.Helper(); return newEnvWrapped(t, nil) }
+
+// newEnvWrapped is newEnv with the fake served behind wrap, if given.
+func newEnvWrapped(t *testing.T, wrap func(http.Handler) http.Handler) *env {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -77,7 +80,13 @@ func newEnv(t *testing.T) *env {
 	go func() { defer close(done); disp.Run(ctx) }()
 	t.Cleanup(func() { cancel(); <-done })
 
-	client, err := stapi.NewClientWithResponses(srv.URL(), stapi.WithHTTPClient(disp))
+	url := srv.URL()
+	if wrap != nil {
+		front := httptest.NewServer(wrap(srv.Handler()))
+		t.Cleanup(front.Close)
+		url = front.URL
+	}
+	client, err := stapi.NewClientWithResponses(url, stapi.WithHTTPClient(disp))
 	require.NoError(t, err)
 
 	// Park the fixture ship away from the markets under test.
@@ -524,4 +533,113 @@ func TestCachedMarketDoesNotWaitForFetch(t *testing.T) {
 	}
 	close(release)
 	require.NoError(t, <-fetched)
+}
+
+// holdA1 wraps the fake so the A1 market GET blocks until release is closed.
+// entered is closed when the first such request arrives.
+func holdA1(entered, release chan struct{}) func(http.Handler) http.Handler {
+	var once sync.Once
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "/waypoints/X1-TEST-A1/market") {
+				once.Do(func() { close(entered) })
+				<-release
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+func TestFetchesForDifferentKeysRunConcurrently(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	open := func() { once.Do(func() { close(release) }) }
+	e := newEnvWrapped(t, holdA1(entered, release))
+	t.Cleanup(open)
+
+	a1 := make(chan error, 1)
+	go func() { _, err := e.w.Market(e.ctx, "X1-TEST-A1"); a1 <- err }()
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the A1 fetch never started")
+	}
+
+	b2 := make(chan error, 1)
+	go func() { _, err := e.w.Market(e.ctx, "X1-TEST-B2"); b2 <- err }()
+	select {
+	case err := <-b2:
+		require.NoError(t, err)
+	case <-time.After(2 * time.Second):
+		t.Fatal("B2 waited for the blocked A1 fetch")
+	}
+	assert.Empty(t, a1, "A1 returned while it should still be blocked")
+	open()
+	require.NoError(t, <-a1)
+}
+
+func TestSameKeySharesOneFetch(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	open := func() { once.Do(func() { close(release) }) }
+	e := newEnvWrapped(t, holdA1(entered, release))
+	t.Cleanup(open)
+	e.shipAt("X1-TEST-A1", "DOCKED")
+
+	var wg sync.WaitGroup
+	errs := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func() { defer wg.Done(); _, err := e.w.Market(e.ctx, "X1-TEST-A1"); errs <- err }()
+	}
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the fetch never started")
+	}
+	time.Sleep(100 * time.Millisecond) // let the second caller reach the lock
+	open()
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		require.NoError(t, err)
+	}
+	assert.Equal(t, 1, e.count("/systems/X1-TEST/waypoints/X1-TEST-A1/market"))
+}
+
+func TestMarketsListsSystemMarkets(t *testing.T) {
+	e := newEnv(t)
+	e.shipAt("X1-TEST-A1", "DOCKED")
+	got, err := e.w.Markets(e.ctx, "X1-TEST")
+	require.NoError(t, err)
+	require.Len(t, got, 2)
+	assert.Equal(t, "X1-TEST-A1", got[0].Waypoint)
+	assert.Equal(t, "X1-TEST-B2", got[1].Waypoint)
+	assert.Equal(t, 1, e.count("/waypoints/X1-TEST-A1/market"))
+	assert.Equal(t, 1, e.count("/waypoints/X1-TEST-B2/market"))
+
+	e.clk.Advance(time.Hour) // stale with a ship present: Market would refetch A1
+	again, err := e.w.Markets(e.ctx, "X1-TEST")
+	require.NoError(t, err)
+	assert.Equal(t, got, again)
+	assert.Equal(t, 1, e.count("/waypoints/X1-TEST-A1/market"))
+	assert.Equal(t, 1, e.count("/waypoints/X1-TEST-B2/market"))
+}
+
+func TestCachedShipyardNeverFetches(t *testing.T) {
+	e := newEnv(t)
+	e.shipAt("X1-TEST-A1", "DOCKED")
+	_, ok, err := e.w.CachedShipyard(e.ctx, "X1-TEST-A1")
+	require.NoError(t, err)
+	assert.False(t, ok, "never fetched")
+	assert.Zero(t, e.count("/shipyard"))
+
+	first, err := e.w.Shipyard(e.ctx, "X1-TEST-A1")
+	require.NoError(t, err)
+	e.clk.Advance(time.Hour)
+	got, ok, err := e.w.CachedShipyard(e.ctx, "X1-TEST-A1")
+	require.NoError(t, err)
+	assert.True(t, ok)
+	assert.Equal(t, first, got)
+	assert.Equal(t, 1, e.count("/shipyard"))
 }

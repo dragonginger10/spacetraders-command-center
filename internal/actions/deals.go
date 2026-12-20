@@ -17,6 +17,9 @@ type Quote struct{ Credits int64 }
 // plain is the shared flow of an action not tied to one ship: it locks
 // nothing, but is otherwise sent and written like a ship action.
 func (s *Service) plain(ctx context.Context, do send) (fleet.Action, error) {
+	if err := s.gate(ctx); err != nil {
+		return fleet.Action{}, err
+	}
 	observed := s.o.Clock.Now()
 	a, err := s.call(ctx, do)
 	if err != nil {
