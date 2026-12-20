@@ -41,6 +41,9 @@ func tuneForm() url.Values {
 		"type_hauler":    {"SHIP_LIGHT_HAULER"},
 		"probe_interval": {"3"},
 		"price_max_age":  {"20"},
+		"min_margin":     {"12"},
+		"min_profit":     {"800"},
+		"max_spend":      {"40000"},
 	}
 }
 
@@ -133,7 +136,7 @@ func TestSettingsShowsTunableDefaults(t *testing.T) {
 		"credit_reserve": "30000", "sell_at": "90", "refuel_at": "50", "max_ships": "20",
 		"junk": "", "target_probe": "auto", "target_trader": "2", "target_miner": "6", "target_hauler": "1",
 		"type_probe": "SHIP_PROBE", "type_trader": "SHIP_LIGHT_HAULER", "type_miner": "SHIP_MINING_DRONE", "type_hauler": "SHIP_LIGHT_HAULER",
-		"probe_interval": "5", "price_max_age": "15",
+		"probe_interval": "5", "price_max_age": "15", "min_margin": "10", "min_profit": "1000", "max_spend": "50000",
 	} {
 		assert.Equal(t, []string{want}, fieldValues(f, name), name)
 		assert.Contains(t, form, `id="`+name+`"`, name)
@@ -175,6 +178,7 @@ func TestSettingsSavesTunables(t *testing.T) {
 		Targets:       map[string]int{"PROBE": tunables.TargetAuto, "TRADER": 2, "MINER": 6, "HAULER": 1},
 		ShipTypes:     map[string]string{"PROBE": "SHIP_PROBE", "TRADER": "SHIP_LIGHT_HAULER", "MINER": "SHIP_ORE_HOUND", "HAULER": "SHIP_LIGHT_HAULER"},
 		ProbeInterval: 3 * time.Minute, PriceMaxAge: 20 * time.Minute,
+		MinMargin: 12, MinProfit: 800, MaxSpend: 40000,
 	}, got)
 
 	// The page shows what was saved.
@@ -429,4 +433,28 @@ func TestSettingsFleetMixForm(t *testing.T) {
 
 	body = e.do("POST", "/settings/automation", tuneForm(), nil).Body.String()
 	assert.Contains(t, body, "The fleet&#39;s will is set.")
+}
+
+func TestSettingsTradeTunables(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	body := e.do("GET", "/settings", nil, nil).Body.String()
+	f := forms(body, "/settings/automation")
+	require.Len(t, f, 1)
+	for _, l := range []string{"Minimum margin (%)", "Minimum profit per trip", "Max spend per trip"} {
+		assert.Contains(t, f[0], l)
+	}
+
+	bad := tuneForm()
+	bad.Set("max_spend", "0")
+	body = e.do("POST", "/settings/automation", bad, nil).Body.String()
+	assert.Contains(t, body, "Max spend per trip must be a whole number, 1 or more.")
+	assert.Equal(t, []string{"0"}, fieldValues(forms(body, "/settings/automation"), "max_spend"))
+	_, err := e.st.Q.GetSetting(context.Background(), "tune_max_spend")
+	assert.Error(t, err, "nothing saved")
+
+	e.do("POST", "/settings/automation", tuneForm(), nil)
+	v, err := e.st.Q.GetSetting(context.Background(), "tune_min_margin")
+	require.NoError(t, err)
+	assert.Equal(t, "12", v)
 }

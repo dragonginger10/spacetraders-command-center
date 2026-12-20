@@ -287,3 +287,64 @@ DELETE FROM probe_posts WHERE ship = ?;
 
 -- name: ClearProbePosts :exec
 DELETE FROM probe_posts;
+
+-- name: ListTradeJobs :many
+SELECT * FROM trade_jobs ORDER BY ship;
+
+-- name: InsertTradeJob :exec
+INSERT INTO trade_jobs (ship, kind, phase, good, buy_market, sell_market, target, max_price, spend_limit, started_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- name: AddTradeBuy :exec
+UPDATE trade_jobs SET units_bought = units_bought + sqlc.arg(units), spent_goods = spent_goods + sqlc.arg(total),
+    last_buy_price = sqlc.arg(price), last_trade_at = sqlc.arg(at)
+WHERE ship = sqlc.arg(ship);
+
+-- name: AddTradeSell :exec
+UPDATE trade_jobs SET units_sold = units_sold + sqlc.arg(units), earned = earned + sqlc.arg(total),
+    last_sell_price = sqlc.arg(price), last_trade_at = sqlc.arg(at)
+WHERE ship = sqlc.arg(ship);
+
+-- name: AddTradeFuel :exec
+UPDATE trade_jobs SET spent_fuel = spent_fuel + sqlc.arg(total) WHERE ship = sqlc.arg(ship);
+
+-- name: EndTradeBuying :exec
+UPDATE trade_jobs SET phase = 'sell' WHERE ship = ?;
+
+-- name: RetargetTradeJob :exec
+UPDATE trade_jobs SET target = sqlc.arg(target), retargeted = 1 WHERE ship = sqlc.arg(ship);
+
+-- name: DeleteTradeJob :exec
+DELETE FROM trade_jobs WHERE ship = ?;
+
+-- name: ClearTradeJobs :exec
+DELETE FROM trade_jobs;
+
+-- name: InsertTradeResult :one
+INSERT INTO trade_results (ship, kind, good, buy_market, sell_market, sell_markets, units_bought, units_sold,
+    spent_goods, spent_fuel, earned, started_at, ended_at, outcome)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id;
+
+-- name: LatestRouteResults :many
+SELECT r.* FROM trade_results r
+WHERE r.outcome IN ('done', 'failed') AND r.ended_at >= sqlc.arg(since)
+  AND r.id = (
+    SELECT r2.id FROM trade_results r2
+    WHERE r2.good = r.good AND r2.buy_market = r.buy_market AND r2.sell_market = r.sell_market
+      AND r2.outcome IN ('done', 'failed')
+    ORDER BY r2.ended_at DESC, r2.id DESC LIMIT 1);
+
+-- name: RouteTotals :many
+SELECT good, buy_market, sell_market,
+    CAST(COUNT(*) AS INTEGER) AS jobs,
+    CAST(SUM(units_sold) AS INTEGER) AS units,
+    CAST(SUM(spent_goods + spent_fuel) AS INTEGER) AS spent,
+    CAST(SUM(earned) AS INTEGER) AS earned,
+    CAST(MAX(id) AS INTEGER) AS last_id
+FROM trade_results WHERE kind = 'trade'
+GROUP BY good, buy_market, sell_market
+ORDER BY last_id DESC;
+
+-- name: ClearTradeResults :exec
+DELETE FROM trade_results;

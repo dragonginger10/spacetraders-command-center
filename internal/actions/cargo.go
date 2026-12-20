@@ -34,7 +34,7 @@ func (s *Service) trade(ctx context.Context, ship, verb, good string, units int,
 		units, total = t.Units, t.Total
 	}
 	msg := fmt.Sprintf("%s %s %s %s for %s credits.", ship, verb, format.Commas(int64(units)), good, format.Commas(total))
-	return s.done(ctx, "action", ship, msg, nil), nil
+	return s.done(ctx, "action", ship, msg, a.Transaction), nil
 }
 
 // Buy buys units of good at the market where the ship is docked.

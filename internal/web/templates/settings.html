@@ -87,6 +87,18 @@
       <label for="price_max_age">Price max age (minutes)</label>
       <input id="price_max_age" name="price_max_age" value="{{.PriceMaxAge}}" type="text" inputmode="numeric" autocomplete="off">
       {{with index .Errors "price_max_age"}}<p class="error">{{.}}</p>{{end}}
+
+      <label for="min_margin">Minimum margin (%)</label>
+      <input id="min_margin" name="min_margin" value="{{.MinMargin}}" type="text" inputmode="numeric" autocomplete="off">
+      {{with index .Errors "min_margin"}}<p class="error">{{.}}</p>{{end}}
+
+      <label for="min_profit">Minimum profit per trip</label>
+      <input id="min_profit" name="min_profit" value="{{.MinProfit}}" type="text" inputmode="numeric" autocomplete="off">
+      {{with index .Errors "min_profit"}}<p class="error">{{.}}</p>{{end}}
+
+      <label for="max_spend">Max spend per trip</label>
+      <input id="max_spend" name="max_spend" value="{{.MaxSpend}}" type="text" inputmode="numeric" autocomplete="off">
+      {{with index .Errors "max_spend"}}<p class="error">{{.}}</p>{{end}}
       {{with index $.Data.Done "will"}}<p class="ok">{{.}}</p>{{end}}
 
       <button type="submit">Set the fleet's will</button>

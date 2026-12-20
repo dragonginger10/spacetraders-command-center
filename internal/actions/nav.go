@@ -71,7 +71,7 @@ func (s *Service) Refuel(ctx context.Context, ship string, units int, fromCargo 
 		cost = a.Transaction.Total
 	}
 	msg := fmt.Sprintf("%s refueled %s for %s credits.", ship, format.Commas(int64(added)), format.Commas(cost))
-	return s.done(ctx, "action", ship, msg, nil), nil
+	return s.done(ctx, "action", ship, msg, a.Transaction), nil
 }
 
 // FlightMode sets the ship's flight mode: one of FlightModes.

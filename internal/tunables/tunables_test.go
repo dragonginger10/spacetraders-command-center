@@ -35,6 +35,7 @@ func TestDefaults(t *testing.T) {
 		Targets:       map[string]int{"PROBE": tunables.TargetAuto, "TRADER": 2, "MINER": 6, "HAULER": 1},
 		ShipTypes:     map[string]string{"PROBE": "SHIP_PROBE", "TRADER": "SHIP_LIGHT_HAULER", "MINER": "SHIP_MINING_DRONE", "HAULER": "SHIP_LIGHT_HAULER"},
 		ProbeInterval: 5 * time.Minute, PriceMaxAge: 15 * time.Minute,
+		MinMargin: 10, MinProfit: 1000, MaxSpend: 50000,
 	}
 	d := tunables.Defaults()
 	if !reflect.DeepEqual(d, want) || len(d.Junk) != 0 {
@@ -55,6 +56,7 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 		Targets:       map[string]int{"PROBE": 3, "TRADER": 0, "MINER": 8, "HAULER": 2},
 		ShipTypes:     map[string]string{"PROBE": "SHIP_PROBE", "TRADER": "SHIP_COMMAND_FRIGATE", "MINER": "SHIP_ORE_HOUND", "HAULER": "SHIP_LIGHT_HAULER"},
 		ProbeInterval: 2 * time.Minute, PriceMaxAge: 30 * time.Minute,
+		MinMargin: 0, MinProfit: 500, MaxSpend: 1,
 	}
 	if err := ts.Save(ctx, in); err != nil {
 		t.Fatal(err)

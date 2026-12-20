@@ -8,6 +8,7 @@ import (
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/control"
 	"github.com/dragonginger10/spacetraders-command-center/internal/fakest"
+	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
 )
 
 func dockedAt(items ...fakest.Item) fakest.Ship {
@@ -137,4 +138,30 @@ func TestUnitsValidated(t *testing.T) {
 	}
 	assert.Empty(t, e.requests())
 	assert.Equal(t, control.ModeAuto, e.mode(t))
+}
+
+func TestBuySellRefuelReturnTransaction(t *testing.T) {
+	e := newEnv(t, fakest.Ship{Status: "DOCKED", Waypoint: "X1-TEST-A1", FuelCurrent: 250, FuelMax: 400, CargoMax: 40,
+		Items: []fakest.Item{{Symbol: "IRON_ORE", Units: 15}}})
+
+	res, err := e.svc.Buy(e.ctx, ship1, "IRON_ORE", 10)
+	require.NoError(t, err)
+	tx, ok := res.Detail.(*fleet.Transaction)
+	require.True(t, ok, "buy detail is %T", res.Detail)
+	assert.Equal(t, 10, tx.Units)
+	assert.Equal(t, int64(800), tx.Total)
+	assert.Equal(t, int64(80), tx.PricePerUnit)
+
+	res, err = e.svc.Sell(e.ctx, ship1, "IRON_ORE", 12)
+	require.NoError(t, err)
+	tx, ok = res.Detail.(*fleet.Transaction)
+	require.True(t, ok, "sell detail is %T", res.Detail)
+	assert.Equal(t, 12, tx.Units)
+	assert.Equal(t, int64(504), tx.Total, "the buy raised the price one step: 40 × 105%")
+
+	res, err = e.svc.Refuel(e.ctx, ship1, 0, false)
+	require.NoError(t, err)
+	tx, ok = res.Detail.(*fleet.Transaction)
+	require.True(t, ok, "refuel detail is %T", res.Detail)
+	assert.Positive(t, tx.Total)
 }
