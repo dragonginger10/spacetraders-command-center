@@ -58,6 +58,20 @@ type MarketGood struct {
 	Volume   sql.NullInt64
 }
 
+type ResetHistory struct {
+	ID                 int64
+	Callsign           string
+	Faction            string
+	ResetDate          string
+	StartedAt          time.Time
+	EndedAt            time.Time
+	FinalCredits       int64
+	PeakCredits        int64
+	Ships              int64
+	ContractsFulfilled int64
+	ApiCalls           int64
+}
+
 type Setting struct {
 	Key   string
 	Value string
