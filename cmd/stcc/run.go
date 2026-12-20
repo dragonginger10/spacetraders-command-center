@@ -38,6 +38,12 @@ import (
 
 const shutdownTimeout = 10 * time.Second
 
+// watcherTimeout is how long shutdown waits for the reset Watcher. A
+// registration in flight may run for reset.RegisterLimit and must finish, or
+// the new agent token is lost when the store closes; the margin covers the
+// writes around it.
+const watcherTimeout = reset.RegisterLimit + 5*time.Second
+
 // onListen, when set (by tests), receives the bound address once the server listens.
 var onListen func(addr string)
 
@@ -221,10 +227,10 @@ func stopEngine(ctx context.Context, eng engine.Engine, log *slog.Logger) {
 
 // stopWatcher ends the reset Watcher and waits for it, so it cannot start the
 // engine group again after that is stopped. A registration in flight is let
-// finish, up to shutdownTimeout.
+// finish, up to watcherTimeout.
 func stopWatcher(stop context.CancelFunc, done <-chan struct{}, log *slog.Logger) {
 	stop()
-	t := time.NewTimer(shutdownTimeout)
+	t := time.NewTimer(watcherTimeout)
 	defer t.Stop()
 	select {
 	case <-done:

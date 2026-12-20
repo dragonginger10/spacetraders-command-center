@@ -34,12 +34,16 @@ import (
 // old reset's Summary.
 const EventReset = "reset"
 
+// RegisterLimit is the longest one registration attempt may take. It runs
+// detached from the Watcher's context, so a shutdown must wait this long for
+// the new agent token to be saved.
+const RegisterLimit = 60 * time.Second
+
 const (
-	checkEvery    = 60 * time.Second
-	firstRetry    = time.Minute
-	maxRetry      = 30 * time.Minute
-	registerLimit = 60 * time.Second
-	subBuffer     = 64
+	checkEvery = 60 * time.Second
+	firstRetry = time.Minute
+	maxRetry   = 30 * time.Minute
+	subBuffer  = 64
 )
 
 // Summary is the totals of one finished reset, as stored in reset_history.
@@ -375,7 +379,7 @@ func (w *Watcher) register(ctx context.Context, fallback string) (game.AgentInfo
 // attempt makes one registration that a stopping Run cannot cut short once
 // started: a new agent token exists nowhere else until it is stored.
 func (w *Watcher) attempt(ctx context.Context, fallback string) (game.AgentInfo, error) {
-	actx, cancel := context.WithTimeout(context.WithoutCancel(ctx), registerLimit)
+	actx, cancel := context.WithTimeout(context.WithoutCancel(ctx), RegisterLimit)
 	defer cancel()
 	return w.o.Onboarder.Reregister(actx, fallback)
 }

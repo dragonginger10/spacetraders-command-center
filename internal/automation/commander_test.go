@@ -549,3 +549,32 @@ func TestCommanderAcceptSkipsUnreachableOffer(t *testing.T) {
 	assert.Zero(t, e.count(http.MethodPost, contractPath("far", "accept")))
 	assert.Equal(t, 1, e.count(http.MethodPost, contractPath(pact2, "accept")))
 }
+
+// The fleet-wide skip key of a lost purchase answer: State still shows the
+// old credits, so a buy at a second shipyard would be as doomed.
+func TestLostPurchaseBlocksAllBuys(t *testing.T) {
+	e := newCenv(t, both(withCredits(80_000), withShips(haulerShip("EXISTING-4")), func(s *fakest.Server) {
+		s.PutWaypoint(fakest.Waypoint{Symbol: B2, Type: "MOON", X: 30, Y: 40, Traits: []string{"MARKETPLACE", "SHIPYARD"}})
+		s.PutShipyard(B2, []fakest.ShipOffer{{Type: "SHIP_MINING_DRONE", Price: 50_000}})
+	}))
+	e.dropPOST.Store(1)
+	e.evaluate()
+	require.Equal(t, 1, e.count(http.MethodPost, buyPath))
+
+	e.evaluate()
+	e.clk.Advance(retryAfter - time.Second)
+	e.evaluate()
+	assert.Equal(t, 1, e.count(http.MethodPost, buyPath), "no buy at the second shipyard within 5 min")
+}
+
+// A Contractor with no known system is left out of contractorSystems, so it
+// cannot make accept read the waypoints of the empty system and fail.
+func TestAcceptIgnoresEmptySystem(t *testing.T) {
+	e := newCenv(t, both(sealed, withCredits(0)))
+	e.evaluate() // binds EXISTING-1 as Contractor and accepts
+	require.Equal(t, 1, e.count(http.MethodPost, contractPath(pact2, "accept")))
+	require.NotEmpty(t, e.c.contractorSystems(e.ctx))
+
+	require.True(t, e.d.State.UpdateShip(cmdShip, t0, func(sh *fleet.Ship) { sh.Nav.System = "" }))
+	assert.Empty(t, e.c.contractorSystems(e.ctx), "a ship with no system is left out")
+}

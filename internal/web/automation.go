@@ -18,10 +18,11 @@ import (
 
 // Fleet's Will and Bind the Unbound copy.
 const (
-	msgWillSet     = "The fleet's will is set."
-	msgWillUnread  = "The fleet's will could not be read; the defaults are shown."
-	msgWillMissing = "Automation settings are not available."
-	msgNotRunning  = "Automation is not running yet."
+	msgWillSet      = "The fleet's will is set."
+	msgWillUnread   = "The fleet's will could not be read; the defaults are shown."
+	msgWillMissing  = "Automation settings are not available."
+	msgWillNotSaved = "The fleet's will could not be saved."
+	msgNotRunning   = "Automation is not running yet."
 )
 
 // runnerState is a ship's runner Detail, empty when it has none or the
@@ -156,7 +157,7 @@ func (s *server) settingsAutomation(w http.ResponseWriter, r *http.Request) {
 	if err := s.Tunables.Save(r.Context(), t); err != nil {
 		s.Logger.Error("save tunables failed", "err", err)
 		d.Will = willPosted(r.PostForm, nil)
-		d.Will.Note = "Something went wrong."
+		d.Will.Note = msgWillNotSaved
 		s.renderSettings(w, r, d)
 		return
 	}

@@ -35,6 +35,7 @@ nix build              # ./result/bin/stcc
 - **Ship page** (`/ships/SYMBOL`): click a ship's name on the Sanctum. See "Manual control" below.
 - **Pacts** (`/contracts`): every contract with its terms, deliveries, deadline and payments.
 - **The Chronicle** (`/log`): a log of events such as arrivals and contract changes. It also records what you do (kind `action`, for example "BADGER-1 departs for X1-A-B2.") and mode and pause changes (kind `control`). New entries appear at the top live, older pages load on request, and it can be searched.
+- **The Annals** (`/history`): the totals of every finished server reset, newest first: callsign, faction, when it began and ended, final and peak credits, vessels, pacts sealed and API calls. It stays empty until the first reset.
 - **Settings** (`/settings`): replace the stored tokens, set the default callsign and faction for the next registration, set the automation tunables and bind unbound ships (The Fleet's Will, see "Automation" below), and wipe the stored tokens (this stops polling and returns to setup; credit history and the Chronicle are kept).
 
 The pages update live over a server-sent event stream, so you do not need to reload.

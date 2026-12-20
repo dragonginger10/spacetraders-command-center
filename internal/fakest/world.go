@@ -257,3 +257,10 @@ func shipyardJSON(wp string, offers []ShipOffer, withShips bool) map[string]any 
 	}
 	return y
 }
+
+// PutShipyard sets the ships a waypoint's shipyard sells.
+func (s *Server) PutShipyard(waypoint string, offers []ShipOffer) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.world.shipyards[waypoint] = append([]ShipOffer(nil), offers...)
+}

@@ -335,3 +335,50 @@ func TestSettingsWithoutAutomationDeps(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.NotContains(t, w.Body.String(), "The fleet&#39;s will is set.")
 }
+
+func TestSettingsSaveFailureCopy(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	_, err := e.st.DB.Exec(`CREATE TRIGGER no_tunables BEFORE INSERT ON settings
+		WHEN NEW.key LIKE 'tune_%' BEGIN SELECT RAISE(ABORT, 'refused'); END`)
+	require.NoError(t, err)
+
+	w := e.do("POST", "/settings/automation", tuneForm(), nil)
+	require.Equal(t, http.StatusOK, w.Code)
+	body := w.Body.String()
+	assert.Contains(t, body, "The fleet&#39;s will could not be saved.")
+	assert.NotContains(t, body, "Something went wrong.")
+	assert.NotContains(t, body, "The fleet&#39;s will is set.")
+	f := forms(body, "/settings/automation")
+	require.Len(t, f, 1)
+	assert.Equal(t, []string{"45000"}, fieldValues(f, "credit_reserve"), "what was typed is kept")
+}
+
+func TestSettingsSavesAutoAssignOn(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	form := tuneForm()
+	form.Set("auto_assign", "on")
+	w := e.do("POST", "/settings/automation", form, nil)
+	require.Equal(t, http.StatusOK, w.Code)
+
+	got, err := e.tune.Load(context.Background())
+	require.NoError(t, err)
+	assert.True(t, got.AutoAssign)
+	f := forms(w.Body.String(), "/settings/automation")
+	require.Len(t, f, 1)
+	assert.Regexp(t, `name="auto_assign"[^>]*checked`, f[0])
+
+	body := e.do("GET", "/settings", nil, nil).Body.String()
+	assert.Regexp(t, `name="auto_assign"[^>]*checked`, forms(body, "/settings/automation")[0])
+}
+
+func TestRolesFieldset(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	body := e.do("GET", "/settings", nil, nil).Body.String()
+	f := forms(body, "/settings/automation")
+	require.Len(t, f, 1)
+	assert.Regexp(t, `(?s)<fieldset[^>]*>\s*<legend>Roles auto-assign may bind</legend>.*name="assign_roles".*</fieldset>`, f[0])
+	assert.NotContains(t, f[0], "<p>Roles auto-assign may bind</p>")
+}

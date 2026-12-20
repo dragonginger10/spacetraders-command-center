@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -24,6 +23,10 @@ const (
 )
 
 const traitShipyard = "SHIPYARD"
+
+// purchaseKey is the skip key of a ship purchase. It is fleet-wide: a lost
+// answer leaves State on the old credits at every shipyard.
+const purchaseKey = "purchase"
 
 // commanderProbe records whether the commander sleeps and how many
 // evaluations it made, so tests on a fake clock can tell when it is quiet.
@@ -207,7 +210,7 @@ func (c *commander) skipped(key string) bool {
 // (so the pass ends); err is set only when the commander must stop. A
 // refusal or unreadable answer is not tried again under key for
 // retryAfter; a yield or network failure simply ends the pass, except a
-// purchase: its POST may land with the answer lost while State still shows
+// purchase (purchaseKey): its POST may land with the answer lost while State still shows
 // the old credits and fleet, so it waits retryAfter too.
 func (c *commander) act(ctx context.Context, key string, do func() error) (acted bool, err error) {
 	err = do()
@@ -219,7 +222,7 @@ func (c *commander) act(ctx context.Context, key string, do func() error) (acted
 	case errors.Is(err, actions.ErrYielded):
 		return true, nil
 	}
-	if _, counted := failure(err); counted || (actions.IsNetwork(err) && strings.HasPrefix(key, "purchase:")) {
+	if _, counted := failure(err); counted || (actions.IsNetwork(err) && key == purchaseKey) {
 		c.mu.Lock()
 		c.skip[key] = c.now().Add(retryAfter)
 		c.mu.Unlock()
@@ -324,7 +327,7 @@ func (c *commander) contractorSystems(ctx context.Context) []string {
 	var out []string
 	for _, sh := range c.d.State.Ships() {
 		set, ok := settings[sh.Symbol]
-		if ok && set.Role == control.RoleContractor && set.Mode == control.ModeAuto && !slices.Contains(out, sh.Nav.System) {
+		if ok && set.Role == control.RoleContractor && set.Mode == control.ModeAuto && sh.Nav.System != "" && !slices.Contains(out, sh.Nav.System) {
 			out = append(out, sh.Nav.System)
 		}
 	}
@@ -351,7 +354,7 @@ func (c *commander) reachable(ctx context.Context, systems []string) (map[string
 // fleet is under MaxShips and the price leaves CreditReserve.
 func (c *commander) buy(ctx context.Context, tune tunables.Tunables, credits int64) (bool, error) {
 	ships := c.d.State.Ships()
-	if tune.MaxShips <= len(ships) {
+	if tune.MaxShips <= len(ships) || c.skipped(purchaseKey) {
 		return false, nil
 	}
 	actx := actions.Auto(ctx)
@@ -395,7 +398,7 @@ func (c *commander) buy(ctx context.Context, tune tunables.Tunables, credits int
 		if !ok || credits < tune.CreditReserve+price {
 			continue
 		}
-		return c.act(ctx, key, func() error {
+		return c.act(ctx, purchaseKey, func() error {
 			res, err := c.d.Actions.PurchaseShip(actx, tune.BuyType, wp)
 			if err == nil {
 				c.notify(ctx, notify.KindShipBought, res.Message)
