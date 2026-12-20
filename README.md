@@ -126,11 +126,11 @@ The commander gives each Auto Trader with no job one route of its home system: a
 - a route whose last trip lost money or bought nothing in the last 30 minutes (the cool-off);
 - a route below the minimum margin or the minimum profit.
 
-A job's **spend limit** is the smaller of *Max spend per trip* and the credits above the reserve that other jobs do not already hold. While a job is still buying, its unspent limit is *held*: the commander does not spend it on ships, and the next job is planned without it. Its **price limit** keeps the minimum margin over the price the route was planned on.
+A job's **spend limit** is the smaller of *Max spend per trip* and the credits above the reserve that other jobs do not already hold. While a job is still buying, its unspent limit is *held*: the commander does not spend it on ships, and the next job is planned without it. Its **price limit** keeps the minimum margin over the price the route was planned on. Buying moves a market's price up, so each batch is sized, and checked against the price limit, as if the price had already risen 10%: the last batch never takes credits below the reserve or pays past the limit.
 
 A trader taken in hand, rebound or stuck loses its job (the result is kept as *interrupted*, with no cool-off), and the route is free for another trader at the next check. A job that bought nothing and whose market prices went stale before the trader set out is planned again.
 
-Every finished job is kept with its units, spend, earnings and outcome. The Bazaar's Routes section adds them up per route.
+Every finished job is kept with its units, spend, earnings and outcome. The Bazaar's Routes section adds them up per route, leaving out interrupted jobs, whose goods are sold off apart.
 
 ### The Heralds (XMPP notifications)
 

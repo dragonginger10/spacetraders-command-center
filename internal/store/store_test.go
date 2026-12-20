@@ -125,3 +125,32 @@ func TestTxReadThenWriteUnderConcurrentWrite(t *testing.T) {
 		require.NoError(t, <-other)
 	}
 }
+
+// A read-only transaction on DB never waits for a writer: only Tx takes the
+// write lock when it begins.
+func TestReadTxDoesNotWaitForTx(t *testing.T) {
+	s := openTemp(t)
+	ctx := context.Background()
+	holding, release := make(chan struct{}), make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- s.Tx(ctx, func(q *db.Queries) error {
+			if err := q.PutSetting(ctx, db.PutSettingParams{Key: "k", Value: "v"}); err != nil {
+				return err
+			}
+			close(holding)
+			<-release
+			return nil
+		})
+	}()
+	<-holding
+	start := time.Now()
+	tx, err := s.DB.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	_, err = s.Q.WithTx(tx).ListTradeJobs(ctx)
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit())
+	assert.Less(t, time.Since(start), time.Second, "the read waited for the writer")
+	close(release)
+	require.NoError(t, <-done)
+}

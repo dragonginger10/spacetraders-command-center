@@ -10,7 +10,7 @@ import (
 // Tx runs fn in one transaction: it commits if fn returns nil and rolls back
 // otherwise.
 func (s *Store) Tx(ctx context.Context, fn func(q *db.Queries) error) error {
-	t, err := s.DB.BeginTx(ctx, nil)
+	t, err := s.writer.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin: %w", err)
 	}

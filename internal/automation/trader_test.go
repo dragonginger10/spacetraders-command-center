@@ -75,7 +75,7 @@ func TestTraderBuyCappedBySpendLimit(t *testing.T) {
 	j.SpentGoods = 50_000 - 1_500
 	m := planTrader(tsnap(hauler(F6, docked()), j))
 	assert.Equal(t, OpBuy, m.Op)
-	assert.Equal(t, 15, m.Units)
+	assert.Equal(t, 13, m.Units, "1,500 at 100 plus the rise a batch can bring (110)")
 }
 
 func TestTraderBatchKeepsReserve(t *testing.T) {
@@ -83,7 +83,7 @@ func TestTraderBatchKeepsReserve(t *testing.T) {
 	s.Agent.Credits = 31_000
 	m := planTrader(s)
 	assert.Equal(t, OpBuy, m.Op)
-	assert.Equal(t, 10, m.Units)
+	assert.Equal(t, 9, m.Units, "1,000 above the reserve at 110, the price a rise can bring")
 
 	s.Agent.Credits = 30_050
 	assert.Equal(t, OpEndJob, planTrader(s).Op, "nothing bought and nothing affordable")
@@ -214,4 +214,12 @@ func TestTraderShortOfCreditsIsNotTheRoutesFault(t *testing.T) {
 func TestTraderBuyCarriesPrice(t *testing.T) {
 	m := planTrader(tsnap(hauler(F6, docked()), buyJob()))
 	assert.Equal(t, int64(100), m.Price)
+}
+
+func TestTraderStopsBeforeARiseWouldPassMaxPrice(t *testing.T) {
+	j := buyJob() // MaxPrice 136
+	j.UnitsBought, j.SpentGoods = 20, 2_400
+	j.LastBuyPrice, j.LastTradeAt = 125, t0.Add(30*time.Second) // newer than the market copy
+	m := planTrader(tsnap(hauler(F6, docked(), hold(80, item("ALUMINUM", 20))), j))
+	assert.Equal(t, OpEndBuy, m.Op, "125 rising 10% would pass 136")
 }

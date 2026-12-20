@@ -115,14 +115,14 @@ func buyUnits(s Snapshot, j Job) (units int, price int64, priced bool) {
 		return 0, 0, false
 	}
 	price = latest(j, m, g.Purchase, j.LastBuyPrice)
-	if price <= 0 || price > j.MaxPrice {
+	if price <= 0 || risen(price) > j.MaxPrice {
 		return 0, price, false
 	}
 	n := int64(s.Ship.Cargo.Capacity - s.Ship.Cargo.Current)
 	if g.Volume > 0 {
 		n = min(n, g.Volume)
 	}
-	n = min(n, (j.SpendLimit-j.SpentGoods)/price, (s.Agent.Credits-s.Tune.CreditReserve)/price)
+	n = min(n, (j.SpendLimit-j.SpentGoods)/risen(price), (s.Agent.Credits-s.Tune.CreditReserve)/risen(price))
 	return int(max(n, 0)), price, true
 }
 
@@ -211,3 +211,13 @@ func bestSellMarket(s Snapshot, j Job, paying bool) (string, bool) {
 	})
 	return best.sym, true
 }
+
+// priceRise is the percent a good's price may climb during one batch: a
+// purchase moves the market, so the next batch costs more than the last
+// transaction said. Batches are sized, and MaxPrice checked, at the risen
+// price, so neither the reserve nor the price limit is passed.
+const priceRise = 10
+
+// risen is price after the largest rise one batch is allowed for, rounded
+// up.
+func risen(price int64) int64 { return (price*(100+priceRise) + 99) / 100 }

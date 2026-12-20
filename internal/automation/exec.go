@@ -123,7 +123,7 @@ func (r *runner) buy(ctx context.Context, mv Move) (actions.Result, error) {
 		if !ok {
 			return actions.Result{}, fmt.Errorf("no agent in State")
 		}
-		units = min(units, int((agent.Credits-tune.CreditReserve)/mv.Price))
+		units = min(units, int((agent.Credits-tune.CreditReserve)/risen(mv.Price)))
 		if units < 1 {
 			return actions.Result{}, nil
 		}

@@ -123,7 +123,7 @@ func TestRankRoutesFilters(t *testing.T) {
 		{"min profit", func(in *routeIn) { in.Tune.MinProfit = 2_000 }, []Route{f6g7}},
 		{"min margin", func(in *routeIn) { in.Tune.MinMargin = 35 }, []Route{f6g7}},
 		{"margin 100 still leaves a price to pay", func(in *routeIn) { in.Tune.MinMargin = 100; in.Markets[3].Goods[0].Sell = 400 }, []Route{f6g7, b2g7}},
-		{"low margin and profit floors", func(in *routeIn) { in.Tune.MinMargin, in.Tune.MinProfit = 5, 0 }, []Route{f6g7, f6b2, b2g7}},
+		{"low margin and profit floors", func(in *routeIn) { in.Tune.MinMargin, in.Tune.MinProfit = 5, 0 }, []Route{f6g7, f6b2}}, // b2g7: a 10% rise on its buy would pass MaxPrice
 		{"spend limit below one batch", func(in *routeIn) { in.SpendLimit = 1_999 }, nil},
 		{"other system", func(in *routeIn) { in.Waypoints[3].System = "X1-OTHER" }, []Route{f6b2}},
 	}

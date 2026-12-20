@@ -342,7 +342,7 @@ SELECT good, buy_market, sell_market,
     CAST(SUM(spent_goods + spent_fuel) AS INTEGER) AS spent,
     CAST(SUM(earned) AS INTEGER) AS earned,
     CAST(MAX(id) AS INTEGER) AS last_id
-FROM trade_results WHERE kind = 'trade'
+FROM trade_results WHERE kind = 'trade' AND outcome IN ('done', 'failed')
 GROUP BY good, buy_market, sell_market
 ORDER BY last_id DESC;
 

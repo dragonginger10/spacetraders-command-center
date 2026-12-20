@@ -180,7 +180,7 @@ func rankRoutes(in routeIn) []scored {
 				}
 				// The most a unit may cost and still make MinMargin on sell.
 				maxPrice := sg.Sell * 100 / int64(100+in.Tune.MinMargin)
-				if maxPrice < bg.Purchase {
+				if maxPrice < risen(bg.Purchase) {
 					continue
 				}
 				batch := bg.Purchase * min(bg.Volume, int64(sh.Cargo.Capacity))

@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"errors"
 	"fmt"
 	"net/url"
 	"sync"
@@ -25,16 +26,19 @@ var gooseMu sync.Mutex
 type Store struct {
 	DB *sql.DB
 	Q  *db.Queries
+	// writer serves Tx only. Its transactions take the write lock at BEGIN
+	// (_txlock=immediate), waiting out busy_timeout: a deferred one that
+	// reads and then writes fails at once with SQLITE_BUSY when another
+	// connection committed in between. DB stays deferred, so a read-only
+	// transaction never queues behind a writer.
+	writer *sql.DB
 }
 
 // Open opens (creating if needed) the database at path and runs migrations.
 // The PRAGMAs are set in the DSN so every pooled connection gets them.
-// _txlock=immediate makes every transaction take the write lock at BEGIN,
-// waiting out busy_timeout: a deferred one that reads and then writes fails
-// at once with SQLITE_BUSY when another connection committed in between.
 func Open(ctx context.Context, path string) (*Store, error) {
 	dsn := "file:" + url.PathEscape(path) +
-		"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)&_txlock=immediate"
+		"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)"
 	sdb, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
@@ -47,7 +51,12 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		_ = sdb.Close()
 		return nil, err
 	}
-	return &Store{DB: sdb, Q: db.New(sdb)}, nil
+	writer, err := sql.Open("sqlite", dsn+"&_txlock=immediate")
+	if err != nil {
+		_ = sdb.Close()
+		return nil, fmt.Errorf("open database: %w", err)
+	}
+	return &Store{DB: sdb, Q: db.New(sdb), writer: writer}, nil
 }
 
 func migrate(ctx context.Context, sdb *sql.DB) error {
@@ -65,4 +74,10 @@ func migrate(ctx context.Context, sdb *sql.DB) error {
 }
 
 // Close closes the underlying database.
-func (s *Store) Close() error { return s.DB.Close() }
+func (s *Store) Close() error {
+	err := s.DB.Close()
+	if s.writer != nil {
+		err = errors.Join(err, s.writer.Close())
+	}
+	return err
+}

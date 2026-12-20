@@ -137,6 +137,9 @@ func TestRouteTotals(t *testing.T) {
 	for _, r := range []db.InsertTradeResultParams{
 		tradeResult("ALUMINUM", "X1-F6", "X1-G7", "done", tradeAt.Add(-20*time.Minute), 3000),
 		tradeResult("ALUMINUM", "X1-F6", "X1-G7", "done", tradeAt.Add(-15*time.Minute), 2500),
+		// Taken in hand mid-route: its goods are sold under a sell-off row, so
+		// counting it would show the route at a loss.
+		tradeResult("ALUMINUM", "X1-F6", "X1-G7", "interrupted", tradeAt.Add(-10*time.Minute), 0),
 		tradeResult("ALUMINUM", "X1-F6", "X1-B2", "done", tradeAt.Add(-5*time.Minute), 2200),
 		off,
 	} {

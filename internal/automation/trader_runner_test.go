@@ -191,11 +191,26 @@ func TestTraderBuyRechecksLiveCredits(t *testing.T) {
 	txs, err := e.d.World.Transactions(e.ctx, 10)
 	require.NoError(t, err)
 	require.Len(t, txs, 1)
-	assert.Equal(t, 5, txs[0].Units, "the batch was cut to the live credits")
+	assert.Equal(t, 4, txs[0].Units, "the batch was cut to the live credits, allowing for a rise (500 / 110)")
 
 	ag, _ = e.d.State.Agent()
 	ag.Credits = 30_050
 	e.d.State.SetAgent(ag, t0.Add(2*time.Second))
 	require.NoError(t, r.exec(actions.Auto(e.ctx), Move{Op: OpBuy, Good: "ALUMINUM", Units: 20, Price: 100}))
 	assert.Len(t, e.postsTo("purchase"), 1, "nothing affordable: no purchase at all")
+}
+
+func TestTraderNeverBuysIntoReserve(t *testing.T) {
+	// The fake raises a good's price 5% per purchase, so every batch after
+	// the first costs more than the last transaction said.
+	j := aluJob("")
+	j.MaxPrice, j.StartedAt = 136, t0
+	e := newTraderEnv(t, &j)
+	ag, _ := e.d.State.Agent()
+	ag.Credits = 30_000 + 3_000
+	e.srv.SetCredits("EXISTING", ag.Credits)
+	e.d.State.SetAgent(ag, t0)
+	e.runRunner()
+	e.until(3*time.Hour, func() bool { got, _ := e.job(); return got.Phase == PhaseSell })
+	assert.GreaterOrEqual(t, e.srv.Credits("EXISTING"), int64(30_000), "no batch went into the reserve")
 }
