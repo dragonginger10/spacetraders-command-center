@@ -57,7 +57,7 @@ func (s *server) overview(w http.ResponseWriter, r *http.Request) {
 	states := s.runnerStates(ctx)
 	for _, sh := range s.State.Ships() {
 		set := settingOr(settings, sh.Symbol)
-		d.Ships = append(d.Ships, s.withPost(ctx, shipCard(sh, set, states[sh.Symbol], now), set.Role))
+		d.Ships = append(d.Ships, s.withAuto(ctx, shipCard(sh, set, states[sh.Symbol], now), set.Role))
 	}
 	for _, c := range s.State.Contracts() {
 		if !c.Fulfilled && !contractExpired(c, now) {

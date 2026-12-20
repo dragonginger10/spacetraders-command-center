@@ -142,7 +142,11 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 		Client: client, State: state, History: hist, Clock: clock.Real{}, Logger: log,
 	})
 	tune := tunables.New(st)
-	notifier := notify.Log{Logger: log}
+	herald := notify.NewHerald(tok, log)
+	// Registered before the engine stop, so it runs after it: pushes in flight
+	// (each bounded at 20 s) finish once no more events can start.
+	defer herald.Wait()
+	notifier := herald
 	auto := automation.New(automation.Options{
 		Actions: acts, State: state, World: wld, Control: ctl, History: hist, Tunables: tune,
 		Store: st, Bus: events, Notifier: notifier, Clock: clock.Real{}, Logger: log,
@@ -181,7 +185,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 		Tokens: tok, Store: st, Engine: eng, Logger: log,
 		State: state, Bus: events, History: hist,
 		Actions: acts, World: wld, Control: ctl,
-		Automation: auto, Tunables: tune, Reset: rw,
+		Automation: auto, Tunables: tune, Reset: rw, Herald: herald,
 	})
 
 	ln, err := net.Listen("tcp", cfg.Listen)

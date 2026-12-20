@@ -156,3 +156,35 @@ func TestReadyReportsDBError(t *testing.T) {
 	assert.Error(t, err)
 	assert.False(t, ok)
 }
+
+func TestXMPPToken(t *testing.T) {
+	ts, s, _ := setup(t)
+	ctx := context.Background()
+	url := secret.Secret("xmpps://alice:secret@chat.example.org/jp@chat.example.org")
+	require.NoError(t, ts.Put(ctx, tokens.XMPP, url))
+	got, err := ts.Get(ctx, tokens.XMPP)
+	require.NoError(t, err)
+	assert.Equal(t, url.Reveal(), got.Reveal())
+	requireReady(t, ts, ctx, false) // the herald is not an agent token
+
+	require.NoError(t, s.ClearPerReset(ctx, s.Q))
+	_, err = ts.Get(ctx, tokens.XMPP)
+	require.NoError(t, err, "the herald survives a reset")
+
+	require.NoError(t, ts.Wipe(ctx))
+	_, err = ts.Get(ctx, tokens.XMPP)
+	assert.ErrorIs(t, err, tokens.ErrNotFound, "Wipe dismisses the herald too")
+}
+
+func TestDeleteOneKind(t *testing.T) {
+	ts, _, _ := setup(t)
+	ctx := context.Background()
+	require.NoError(t, ts.Put(ctx, tokens.Agent, secret.Secret("a")))
+	require.NoError(t, ts.Put(ctx, tokens.XMPP, secret.Secret("x")))
+	require.NoError(t, ts.Delete(ctx, tokens.XMPP))
+	_, err := ts.Get(ctx, tokens.XMPP)
+	assert.ErrorIs(t, err, tokens.ErrNotFound)
+	_, err = ts.Get(ctx, tokens.Agent)
+	assert.NoError(t, err, "the other kinds stay")
+	assert.NoError(t, ts.Delete(ctx, tokens.XMPP), "deleting a missing token is fine")
+}

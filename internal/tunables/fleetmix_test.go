@@ -20,6 +20,7 @@ func withFleet(form url.Values) url.Values {
 		"type_probe": "SHIP_PROBE", "type_trader": "SHIP_LIGHT_HAULER",
 		"type_miner": "SHIP_MINING_DRONE", "type_hauler": "SHIP_LIGHT_HAULER",
 		"probe_interval": "5", "price_max_age": "15",
+		"min_margin": "10", "min_profit": "1000", "max_spend": "50000",
 	}
 	for k, v := range defaults {
 		if _, ok := form[k]; !ok {

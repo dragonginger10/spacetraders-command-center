@@ -40,6 +40,9 @@ type Tunables struct {
 	ShipTypes     map[string]string // buyable role -> ship type bought for it
 	ProbeInterval time.Duration     // how often a probe re-reads its market
 	PriceMaxAge   time.Duration     // prices older than this are stale
+	MinMargin     int               // least margin a route needs, in percent
+	MinProfit     int64             // least estimated profit a trip needs
+	MaxSpend      int64             // most a trade job may spend on goods
 }
 
 // Settings keys.
@@ -53,6 +56,9 @@ const (
 	keyMaxShips   = "tune_max_ships"
 	keyInterval   = "tune_probe_interval"
 	keyMaxAge     = "tune_price_max_age"
+	keyMinMargin  = "tune_min_margin"
+	keyMinProfit  = "tune_min_profit"
+	keyMaxSpend   = "tune_max_spend"
 )
 
 // Error copy, shown to the user verbatim.
@@ -66,6 +72,9 @@ const (
 	msgInterval = "Probe interval must be between 1 and 60 minutes."
 	msgMaxAge   = "Price max age must be between 1 and 1440 minutes."
 	msgAgeOver  = "Price max age must be longer than the probe interval."
+	msgMargin   = "Minimum margin must be between 0 and 100."
+	msgProfit   = "Minimum profit per trip must be a whole number, 0 or more."
+	msgSpend    = "Max spend per trip must be a whole number, 1 or more."
 )
 
 const maxTarget = 500
@@ -99,6 +108,9 @@ func Defaults() Tunables {
 		ShipTypes:     maps.Clone(defaultTypes),
 		ProbeInterval: 5 * time.Minute,
 		PriceMaxAge:   15 * time.Minute,
+		MinMargin:     10,
+		MinProfit:     1000,
+		MaxSpend:      50000,
 	}
 }
 
@@ -137,7 +149,7 @@ func fieldOrder() []string {
 	for _, r := range Buyable {
 		order = append(order, targetField(r), typeField(r))
 	}
-	return append(order, "probe_interval", "price_max_age")
+	return append(order, "probe_interval", "price_max_age", "min_margin", "min_profit", "max_spend")
 }
 
 // Validate returns one error per invalid field, in form order.
@@ -185,6 +197,15 @@ func (t Tunables) Validate() []FieldError {
 		add("price_max_age", msgMaxAge)
 	case okInterval && t.PriceMaxAge <= t.ProbeInterval:
 		add("price_max_age", msgAgeOver)
+	}
+	if t.MinMargin < 0 || t.MinMargin > 100 {
+		add("min_margin", msgMargin)
+	}
+	if t.MinProfit < 0 {
+		add("min_profit", msgProfit)
+	}
+	if t.MaxSpend < 1 {
+		add("max_spend", msgSpend)
 	}
 	return errs
 }
@@ -269,6 +290,23 @@ func Parse(form url.Values) (Tunables, []FieldError) {
 		t.PriceMaxAge = time.Duration(n) * time.Minute
 	} else {
 		errs = append(errs, FieldError{"price_max_age", msgMaxAge})
+	}
+	if n, ok := atoi("min_margin"); ok {
+		t.MinMargin = n
+	} else {
+		errs = append(errs, FieldError{"min_margin", msgMargin})
+	}
+	if n, err := strconv.ParseInt(strings.TrimSpace(form.Get("min_profit")), 10, 64); err == nil {
+		t.MinProfit = n
+	} else {
+		bad["min_profit"] = true
+		errs = append(errs, FieldError{"min_profit", msgProfit})
+	}
+	if n, err := strconv.ParseInt(strings.TrimSpace(form.Get("max_spend")), 10, 64); err == nil {
+		t.MaxSpend = n
+	} else {
+		bad["max_spend"] = true
+		errs = append(errs, FieldError{"max_spend", msgSpend})
 	}
 
 	for _, e := range t.Validate() {
@@ -408,6 +446,30 @@ func (s *Store) Load(ctx context.Context) (Tunables, error) {
 			t.PriceMaxAge = time.Duration(n) * time.Minute
 			return true
 		}},
+		{keyMinMargin, func(v string) bool {
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 0 || n > 100 {
+				return false
+			}
+			t.MinMargin = n
+			return true
+		}},
+		{keyMinProfit, func(v string) bool {
+			n, err := strconv.ParseInt(v, 10, 64)
+			if err != nil || n < 0 {
+				return false
+			}
+			t.MinProfit = n
+			return true
+		}},
+		{keyMaxSpend, func(v string) bool {
+			n, err := strconv.ParseInt(v, 10, 64)
+			if err != nil || n < 1 {
+				return false
+			}
+			t.MaxSpend = n
+			return true
+		}},
 	}
 	for _, r := range Buyable {
 		keys = append(keys,
@@ -476,6 +538,9 @@ func (s *Store) Save(ctx context.Context, t Tunables) error {
 		{keyMaxShips, strconv.Itoa(t.MaxShips)},
 		{keyInterval, strconv.Itoa(int(t.ProbeInterval / time.Minute))},
 		{keyMaxAge, strconv.Itoa(int(t.PriceMaxAge / time.Minute))},
+		{keyMinMargin, strconv.Itoa(t.MinMargin)},
+		{keyMinProfit, strconv.FormatInt(t.MinProfit, 10)},
+		{keyMaxSpend, strconv.FormatInt(t.MaxSpend, 10)},
 	}
 	for _, r := range Buyable {
 		vals = append(vals, struct{ k, v string }{targetKey(r), formatTarget(t.Targets[r])}, struct{ k, v string }{typeKey(r), t.ShipTypes[r]})

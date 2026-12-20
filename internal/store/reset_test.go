@@ -32,6 +32,12 @@ func fillEveryTable(t *testing.T, s *Store) {
 		`INSERT INTO markets (waypoint, fetched_at) VALUES ('X1-A-1', CURRENT_TIMESTAMP)`,
 		`INSERT INTO market_prices VALUES ('X1-A-1', 'FUEL', CURRENT_TIMESTAMP, 70, 68, 'MODERATE', 'WEAK', 100)`,
 		`INSERT INTO probe_posts VALUES ('ZED-2', 'X1-A-1', CURRENT_TIMESTAMP)`,
+		`INSERT INTO trade_jobs (ship, kind, phase, good, buy_market, sell_market, target, max_price, spend_limit, started_at)
+			VALUES ('ZED-3', 'trade', 'buy', 'ALUMINUM', 'X1-A-1', 'X1-A-2', 'X1-A-2', 135, 50000, CURRENT_TIMESTAMP)`,
+		`INSERT INTO trade_results (ship, kind, good, buy_market, sell_market, sell_markets, units_bought, units_sold,
+			spent_goods, spent_fuel, earned, started_at, ended_at, outcome)
+			VALUES ('ZED-3', 'trade', 'ALUMINUM', 'X1-A-1', 'X1-A-2', 'X1-A-2', 20, 20, 2000, 0, 3000,
+			CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'done')`,
 		`INSERT INTO market_goods (waypoint, good, kind) VALUES ('X1-A-1', 'FUEL', 'EXPORT')`,
 		`INSERT INTO shipyards VALUES ('X1-A-1', CURRENT_TIMESTAMP)`,
 		`INSERT INTO shipyard_ships (waypoint, type, name) VALUES ('X1-A-1', 'SHIP_PROBE', 'Probe')`,

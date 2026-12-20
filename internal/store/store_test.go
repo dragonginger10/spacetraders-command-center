@@ -105,3 +105,52 @@ func TestAPICallsIncrement(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(0), n)
 }
+
+// A transaction that reads, then writes after another connection committed,
+// must wait for the lock rather than fail with SQLITE_BUSY.
+func TestTxReadThenWriteUnderConcurrentWrite(t *testing.T) {
+	s := openTemp(t)
+	ctx := context.Background()
+	for i := 0; i < 5; i++ {
+		other := make(chan error, 1)
+		err := s.Tx(ctx, func(q *db.Queries) error {
+			if _, err := q.ListTradeJobs(ctx); err != nil {
+				return err
+			}
+			go func() { other <- s.Q.PutSetting(ctx, db.PutSettingParams{Key: "k", Value: "v"}) }()
+			time.Sleep(50 * time.Millisecond) // let the other write land, if it can
+			return q.PutSetting(ctx, db.PutSettingParams{Key: "mine", Value: "v"})
+		})
+		require.NoError(t, err)
+		require.NoError(t, <-other)
+	}
+}
+
+// A read-only transaction on DB never waits for a writer: only Tx takes the
+// write lock when it begins.
+func TestReadTxDoesNotWaitForTx(t *testing.T) {
+	s := openTemp(t)
+	ctx := context.Background()
+	holding, release := make(chan struct{}), make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- s.Tx(ctx, func(q *db.Queries) error {
+			if err := q.PutSetting(ctx, db.PutSettingParams{Key: "k", Value: "v"}); err != nil {
+				return err
+			}
+			close(holding)
+			<-release
+			return nil
+		})
+	}()
+	<-holding
+	start := time.Now()
+	tx, err := s.DB.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	_, err = s.Q.WithTx(tx).ListTradeJobs(ctx)
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit())
+	assert.Less(t, time.Since(start), time.Second, "the read waited for the writer")
+	close(release)
+	require.NoError(t, <-done)
+}

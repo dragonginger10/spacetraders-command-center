@@ -34,7 +34,7 @@ func (s *Service) trade(ctx context.Context, ship, verb, good string, units int,
 		units, total = t.Units, t.Total
 	}
 	msg := fmt.Sprintf("%s %s %s %s for %s credits.", ship, verb, format.Commas(int64(units)), good, format.Commas(total))
-	return s.done(ctx, "action", ship, msg, nil), nil
+	return s.done(ctx, "action", ship, msg, txDetail(a.Transaction)), nil
 }
 
 // Buy buys units of good at the market where the ship is docked.
@@ -130,4 +130,14 @@ func (s *Service) Refine(ctx context.Context, ship, produce string) (Result, err
 	}
 	msg := fmt.Sprintf("%s refined %s into %s %s.", ship, in, format.Commas(int64(out.Units)), out.Good)
 	return s.done(ctx, "action", ship, msg, nil), nil
+}
+
+// txDetail is the Result.Detail for a transaction: the transaction, or an
+// untyped nil when the answer had none, so a type check on Detail never
+// yields a nil pointer.
+func txDetail(t *fleet.Transaction) any {
+	if t == nil {
+		return nil
+	}
+	return t
 }

@@ -79,6 +79,7 @@ type willView struct {
 	CreditReserve, SellAt, RefuelAt, MaxShips string
 	Junk                                      string
 	ProbeInterval, PriceMaxAge                string
+	MinMargin, MinProfit, MaxSpend            string
 	AutoAssign                                bool
 	Roles                                     []roleCheck
 	Fleet                                     []fleetRow
@@ -119,6 +120,9 @@ func willFrom(t tunables.Tunables) *willView {
 		Junk:          strings.Join(t.Junk, ","),
 		ProbeInterval: minutes(t.ProbeInterval),
 		PriceMaxAge:   minutes(t.PriceMaxAge),
+		MinMargin:     strconv.Itoa(t.MinMargin),
+		MinProfit:     strconv.FormatInt(t.MinProfit, 10),
+		MaxSpend:      strconv.FormatInt(t.MaxSpend, 10),
 		AutoAssign:    t.AutoAssign,
 		Roles:         roleChecks(t.AssignRoles),
 		Fleet: fleetRows(func(r string) string {
@@ -141,6 +145,9 @@ func willPosted(f url.Values, errs []tunables.FieldError) *willView {
 		Junk:          f.Get("junk"),
 		ProbeInterval: f.Get("probe_interval"),
 		PriceMaxAge:   f.Get("price_max_age"),
+		MinMargin:     f.Get("min_margin"),
+		MinProfit:     f.Get("min_profit"),
+		MaxSpend:      f.Get("max_spend"),
 		AutoAssign:    f.Get("auto_assign") == "on",
 		Roles:         roleChecks(f["assign_roles"]),
 		Fleet: fleetRows(

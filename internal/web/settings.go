@@ -23,6 +23,8 @@ type settingsData struct {
 	WillMissing string
 	// Bind is the Bind the Unbound result.
 	Bind resultView
+	// Herald is The Heralds section's status.
+	Herald heraldView
 }
 
 func newSettingsData() settingsData {
@@ -50,6 +52,7 @@ func (s *server) renderSettings(w http.ResponseWriter, r *http.Request, d settin
 	case d.Will == nil:
 		d.Will = s.loadWill(ctx)
 	}
+	d.Herald = s.heraldView(ctx)
 	s.render(w, r, "settings", "Settings", "settings", d)
 }
 

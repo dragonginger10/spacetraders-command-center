@@ -124,7 +124,7 @@ func (c *commander) evaluate(ctx context.Context) bool {
 		}
 	}
 	for _, step := range []func(context.Context, tunables.Tunables, int64) (bool, error){
-		c.fulfill, c.accept, c.postProbes, c.buy,
+		c.fulfill, c.accept, c.postProbes, c.trade, c.buy,
 	} {
 		acted, err := step(ctx, tune, agent.Credits)
 		if err != nil {
@@ -344,14 +344,6 @@ func (c *commander) reachable(ctx context.Context, systems []string) (map[string
 	return out, nil
 }
 
-// hotWaypoints are waypoints a probe should watch before any other. Plan 6
-// has none; Plan 7 returns the waypoints active trade jobs use.
-func (c *commander) hotWaypoints() map[string]bool { return nil }
-
-// spendable is how many of credits the commander may spend. Plan 7
-// subtracts the credits held for trade jobs.
-func (c *commander) spendable(credits int64) int64 { return credits }
-
 // postProbes keeps one post per auto Probe. A post is dropped when its
 // ship left State, is no longer a Probe or is Manual; then each unposted
 // auto Probe, in symbol order, gets the best unwatched waypoint of its
@@ -517,7 +509,7 @@ func (c *commander) buy(ctx context.Context, tune tunables.Tunables, credits int
 		if !ok || c.spendable(credits)-price < tune.CreditReserve {
 			continue
 		}
-		return c.purchase(ctx, role, shipType, wp)
+		return c.purchase(ctx, tune, role, shipType, wp, price)
 	}
 	return false, nil
 }
@@ -525,9 +517,16 @@ func (c *commander) buy(ctx context.Context, tune tunables.Tunables, credits int
 // purchase buys shipType at wp and binds the new ship to role. assignMu is
 // held from the purchase to the binding, so neither auto-assign nor Bind
 // the Unbound can bind the new ship first.
-func (c *commander) purchase(ctx context.Context, role, shipType, wp string) (bool, error) {
+func (c *commander) purchase(ctx context.Context, tune tunables.Tunables, role, shipType, wp string, price int64) (bool, error) {
 	c.assignMu.Lock()
 	defer c.assignMu.Unlock()
+	// The credits this pass began with may since have gone to a trader's
+	// purchase: check the live ones under the lock traders buy under.
+	c.d.spend.Lock()
+	defer c.d.spend.Unlock()
+	if agent, ok := c.d.State.Agent(); !ok || c.spendable(agent.Credits)-price < tune.CreditReserve {
+		return false, nil
+	}
 	return c.act(ctx, purchaseKey, func() error {
 		res, err := c.d.Actions.PurchaseShip(actions.Auto(ctx), shipType, wp)
 		if err != nil {

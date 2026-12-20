@@ -35,8 +35,9 @@ nix build              # ./result/bin/stcc
 - **Ship page** (`/ships/SYMBOL`): click a ship's name on the Sanctum. See "Manual control" below.
 - **Pacts** (`/contracts`): every contract with its terms, deliveries, deadline and payments.
 - **The Chronicle** (`/log`): a log of events such as arrivals and contract changes. It also records what you do (kind `action`, for example "BADGER-1 departs for X1-A-B2.") and mode and pause changes (kind `control`). New entries appear at the top live, older pages load on request, and it can be searched.
+- **The Bazaar** (`/markets`): every market of the home system from the cache, with each good's buy and sell price, supply and volume, how old the prices are (stale ones are marked), and the probe that watches it. Below the markets, **Routes** shows every route a trader has finished a job on: good, from, to, jobs, units, spent, earned and profit, newest first. A loss is marked in red. It fills in live as trades finish.
 - **The Annals** (`/history`): the totals of every finished server reset, newest first: callsign, faction, when it began and ended, final and peak credits, vessels, pacts sealed and API calls. It stays empty until the first reset.
-- **Settings** (`/settings`): replace the stored tokens, set the default callsign and faction for the next registration, set the automation tunables and bind unbound ships (The Fleet's Will, see "Automation" below), and wipe the stored tokens (this stops polling and returns to setup; credit history and the Chronicle are kept).
+- **Settings** (`/settings`): replace the stored tokens, set the default callsign and faction for the next registration, set the automation tunables and bind unbound ships (The Fleet's Will, see "Automation" below), set up XMPP notifications (The Heralds), and wipe the stored tokens (this stops polling and returns to setup; credit history and the Chronicle are kept).
 
 The pages update live over a server-sent event stream, so you do not need to reload.
 
@@ -73,7 +74,11 @@ Once the token is in, every ship in Auto mode with a role works on its own. Each
 - **Contractor**: takes procurement pacts at the headquarters, buys or mines the goods, delivers them, and waits for the commander to seal the pact.
 - **Miner**: mines at a known asteroid, casts out junk, passes a full hold to a waiting Hauler at the same waypoint, or sells it: where it is docked if that market buys, else at the known market that pays most. Goods no known market buys are cast out.
 - **Hauler**: waits in orbit at the mining site for the miners' cargo, and sells when its hold is full or no miner is left.
+- **Probe**: sits at one waypoint of the home system (its *post*) and reads its market every probe interval, and its shipyard every hour, so automation always has fresh prices. The commander gives each probe the best post no other probe watches: the markets of current trade jobs first, then the headquarters, then the nearest.
+- **Trader**: takes a route from the commander, buys one good at one market in batches, flies it to another market and sells it. It never pays more than the job's price limit, never spends past the job's spend limit, and keeps credits at or above the reserve. If the sell market pays less than it paid on arrival, it tries one better market, then sells at a loss rather than carry the goods forever. A trader with goods aboard and no job sells them off first.
 - **Unbound**: does nothing.
+
+On its card, a Trader shows its job, for example `ALUMINUM X1-A-F6 → X1-A-G7 · 40 held`, or `Selling off the hold`.
 
 Ships stay in the system they are in. Automation never jumps or warps. A ship refuels when its tank is low and flies DRIFT when it has too little fuel to cruise.
 
@@ -83,7 +88,9 @@ A commander checks the fleet when something changes, and at least once a minute.
 
 - binds roles to unbound Auto ships, when auto-assign is on;
 - seals (fulfills) a pact when all of its goods are delivered, and accepts a new pact;
-- buys ships of the chosen type at a known shipyard while the fleet is below its limit and the credits stay above the reserve.
+- keeps one post per Probe;
+- gives each Trader with no job the best route (see "Trading" below);
+- buys ships toward the fleet mix: the role furthest below its target (Probe first) whose ship type a known shipyard of the home system sells. It saves up for that ship rather than buy a cheaper one, and never spends into the reserve or the credits held for trade jobs.
 
 A failed commander action waits 5 minutes before it is tried again.
 
@@ -98,11 +105,44 @@ Settings has a section **The Fleet's Will**:
 | Refuel threshold (%) | 50 | Refuel when the tank is at or below this. |
 | Junk | none | Goods cast out, not sold (for example `ICE_WATER,QUARTZ_SAND`). |
 | Auto-assign | on | The commander binds unbound ships on its own. |
-| Auto-assign roles | Contractor, Miner, Hauler | The roles auto-assign may use. |
+| Auto-assign roles | all five | The roles auto-assign may use. |
 | Fleet limit | 20 | The commander buys ships up to this size. 0 means never buy. |
-| Ship type | `SHIP_MINING_DRONE` | The ship type the commander buys. |
+| Targets | Probe auto, Trader 2, Miner 6, Hauler 1 | How many ships of each role the commander buys toward. Probe "auto" means one per market of the home system. 0 means never buy that role. |
+| Ship types | Probe `SHIP_PROBE`, Trader and Hauler `SHIP_LIGHT_HAULER`, Miner `SHIP_MINING_DRONE` | The ship type bought for each role. |
+| Probe interval (minutes) | 5 | How often a probe reads its market. |
+| Price max age (minutes) | 15 | Prices older than this are stale: traders do not plan on them. Must be longer than the probe interval. |
+| Minimum margin (%) | 10 | A route must sell at least this much above its buy price. |
+| Minimum profit per trip | 1000 | A route must make at least this much on one trip, after fuel. |
+| Max spend per trip | 50000 | The most one trade job may spend on goods. |
 
 A bad value shows its error next to the field, and nothing is saved. **Bind the Unbound** binds every unbound Auto ship now, even when auto-assign is off. It uses only the auto-assign roles.
+
+### Trading
+
+The commander gives each Auto Trader with no job one route of its home system: a good, a market that sells it and a market that buys it. It ranks the routes by profit per hour, using only fresh prices, the trader's hold, the trade volumes, the fuel the trip costs, and the credits it may spend. It skips:
+
+- a route another trader already buys or sells on (no two traders work the same supply or the same buyer);
+- goods an open pact still needs, and junk;
+- a route whose last trip lost money or bought nothing in the last 30 minutes (the cool-off);
+- a route below the minimum margin or the minimum profit.
+
+A job's **spend limit** is the smaller of *Max spend per trip* and the credits above the reserve that other jobs do not already hold. While a job is still buying, its unspent limit is *held*: the commander does not spend it on ships, and the next job is planned without it. Its **price limit** keeps the minimum margin over the price the route was planned on. Buying moves a market's price up, so each batch is sized, and checked against the price limit, as if the price had already risen 10%: the last batch never takes credits below the reserve or pays past the limit.
+
+A trader taken in hand, rebound or stuck loses its job (the result is kept as *interrupted*, with no cool-off), and the route is free for another trader at the next check. A job that bought nothing and whose market prices went stale before the trader set out is planned again.
+
+Every finished job is kept with its units, spend, earnings and outcome. The Bazaar's Routes section adds them up per route, leaving out interrupted jobs, whose goods are sold off apart.
+
+### The Heralds (XMPP notifications)
+
+Notable events (a reset, a pact sealed, a ship bought, a ship stuck, a credit milestone) are always logged. To also get them as XMPP chat messages, enter one XMPP URL in Settings, **The Heralds**, in the Apprise form:
+
+```
+xmpps://user:password@host[:port]/recipient@host
+```
+
+`xmpps://` uses TLS from the start (port 5223 by default); `xmpp://` uses STARTTLS (port 5222) and refuses a server that does not offer it. Each event opens one connection, logs in, sends one message and closes, within 20 seconds. A failed push is logged with the step that failed and dropped; it never slows automation. **Send a test** sends `Test from the command center.` and shows the result. **Dismiss** forgets the URL.
+
+The URL is encrypted with the token key, never sent to the browser and never logged. Messages are protected by TLS only: there is no end-to-end encryption (OMEMO).
 
 ### Pause, manual control and failures
 
@@ -122,7 +162,17 @@ The server polls the SpaceTraders API in the background. All of these calls use 
 | Contracts | 5 min |
 | Server status and leaderboard | 10 min |
 
-Each ship arrival also triggers one extra re-fetch of that ship. In steady state, with up to 20 ships and 20 contracts (one page each), this is about 3 to 4 requests per minute, far below the default limit of 2 requests per second. Credits per hour needs 5 minutes of credit samples before it shows a value.
+Each ship arrival also triggers one extra re-fetch of that ship. In steady state, with up to 20 ships and 20 contracts (one page each), this is about 3 to 4 requests per minute, far below the default limit of 2 requests per second.
+
+A busy fleet stays well under the limit too. These are the figures `TestBusyFleetBudget` checks:
+
+| Ships | Calls | Requests per minute |
+| --- | --- | --- |
+| 8 Probes | a market read every 5 minutes, a shipyard read every hour | 1.7 |
+| 4 Traders | about 30 calls per trip (2 legs of navigate, dock and orbit, and about 4 batches of 3 calls), one trip about every 7 minutes on the test route | 17.6 |
+| 8 Miners and Haulers | about 2 calls a minute each | 16.0 |
+| Background polling | as above | 4.0 |
+| **Total** | | **39.4 (0.66 per second)** | Credits per hour needs 5 minutes of credit samples before it shows a value.
 
 ## Server resets
 
@@ -136,7 +186,7 @@ SpaceTraders resets its universe from time to time. Every agent, ship and agent 
 
 ## Trying it without a token
 
-`just dev` builds and starts a fake SpaceTraders API (`stcc-fake`, on `127.0.0.1:8090`) and runs `stcc` against it with data in `./data-dev`. The fake prints its account token on startup. Its ships and contracts change only when you act on them. Only the rivals' credits on the leaderboard move by themselves. Open `http://127.0.0.1:8080`, paste that token on the setup page and use any callsign. Stopping `just dev` stops both processes.
+`just dev` builds and starts a fake SpaceTraders API (`stcc-fake`, on `127.0.0.1:8090`) and runs `stcc` against it with data in `./data-dev`. The fake prints its account token on startup. Its ships and contracts change only when you act on them. Market prices move with trade: each purchase raises a good's price at that market by 5% of its base, each sale lowers it by 5%, up to 50% either way, and every 5 minutes it drifts one step back toward the base. The rivals' credits on the leaderboard move by themselves. Open `http://127.0.0.1:8080`, paste that token on the setup page and use any callsign. Stopping `just dev` stops both processes.
 
 The fake also has two dev-only routes, to try a server reset:
 

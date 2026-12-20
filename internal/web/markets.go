@@ -28,6 +28,7 @@ type marketRow struct {
 
 type marketsData struct {
 	Markets []marketView
+	Routes  routesView
 }
 
 // ageLabel is a short age: seconds below a minute, minutes below an hour,
@@ -57,6 +58,7 @@ func (s *server) markets(w http.ResponseWriter, r *http.Request) {
 			d.Markets = append(d.Markets, s.marketView(ctx, wp, probes[wp], maxAge, now))
 		}
 	}
+	d.Routes = s.routesView(ctx)
 	s.render(w, r, "markets", "The Bazaar", "bazaar", d)
 }
 
@@ -149,8 +151,12 @@ func (s *server) marketSwap(ctx context.Context, wp string) []sseMsg {
 	return s.swap(v.ID, "market-section", v)
 }
 
-// withPost adds a Probe's post to its card.
-func (s *server) withPost(ctx context.Context, card shipCardView, role string) shipCardView {
+// withAuto adds a Probe's post or a Trader's job to its card.
+func (s *server) withAuto(ctx context.Context, card shipCardView, role string) shipCardView {
+	if role == control.RoleTrader {
+		card.Job = s.jobLine(ctx, card.Symbol)
+		return card
+	}
 	if role != control.RoleProbe || s.Automation == nil || s.Automation.Posts() == nil {
 		return card
 	}

@@ -71,7 +71,7 @@ func New(o Options) *Engine {
 		statuses: st,
 		d: &deps{
 			Actions: o.Actions, State: o.State, World: o.World, Control: o.Control,
-			History: o.History, Tunables: o.Tunables, Statuses: st, Posts: NewPosts(o.Store), Notifier: o.Notifier,
+			History: o.History, Tunables: o.Tunables, Statuses: st, Posts: NewPosts(o.Store), Jobs: NewJobs(o.Store), Notifier: o.Notifier,
 			Milestones: notify.NewMilestones(o.Store, o.History, o.Notifier),
 			Clock:      o.Clock, Logger: o.Logger, Bus: o.Bus,
 		},
@@ -83,6 +83,9 @@ func (e *Engine) Statuses() *Statuses { return e.statuses }
 
 // Posts returns the probe posts the commander hands out.
 func (e *Engine) Posts() *Posts { return e.d.Posts }
+
+// Jobs returns the trade jobs the commander hands out and their results.
+func (e *Engine) Jobs() *Jobs { return e.d.Jobs }
 
 // Assign binds every unbound auto ship it can, ignoring the AutoAssign
 // tunable, and returns how many it bound. It fails while the engine is not
@@ -247,6 +250,13 @@ func (rn *engineRun) route(ctx context.Context, ev bus.Event) {
 				s.r.kickControl()
 			}
 		}
+	case EventJob:
+		if p, ok := ev.Payload.(JobChange); ok {
+			if s := rn.get(p.Ship); s != nil {
+				s.r.kickControl()
+			}
+		}
+		rn.cmd.kick() // a trader without a job may be given one
 	case fleet.EventAgent, fleet.EventContract, fleet.EventStatus:
 		rn.kickWorld()
 	}

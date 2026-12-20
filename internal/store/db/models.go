@@ -143,6 +143,46 @@ type Token struct {
 	UpdatedAt time.Time
 }
 
+type TradeJob struct {
+	Ship          string
+	Kind          string
+	Phase         string
+	Good          string
+	BuyMarket     string
+	SellMarket    string
+	Target        string
+	Retargeted    bool
+	MaxPrice      int64
+	SpendLimit    int64
+	UnitsBought   int64
+	UnitsSold     int64
+	SpentGoods    int64
+	SpentFuel     int64
+	Earned        int64
+	LastBuyPrice  int64
+	LastSellPrice int64
+	LastTradeAt   sql.NullTime
+	StartedAt     time.Time
+}
+
+type TradeResult struct {
+	ID          int64
+	Ship        string
+	Kind        string
+	Good        string
+	BuyMarket   string
+	SellMarket  string
+	SellMarkets string
+	UnitsBought int64
+	UnitsSold   int64
+	SpentGoods  int64
+	SpentFuel   int64
+	Earned      int64
+	StartedAt   time.Time
+	EndedAt     time.Time
+	Outcome     string
+}
+
 type Transaction struct {
 	ID           int64
 	At           time.Time

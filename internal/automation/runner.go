@@ -46,11 +46,16 @@ type deps struct {
 	Tunables   *tunables.Store
 	Statuses   *Statuses
 	Posts      *Posts
+	Jobs       *Jobs
 	Notifier   notify.Notifier
 	Milestones *notify.Milestones
 	Clock      clock.Clock
 	Logger     *slog.Logger
 	Bus        *bus.Bus
+
+	// spend is held from a trader's live credit check to its purchase, so
+	// two traders never spend the same credits above the reserve.
+	spend sync.Mutex
 }
 
 // waitProbe records what the runner sleeps on, so tests on a fake clock
@@ -264,6 +269,15 @@ func (r *runner) snapshot(ctx context.Context) (Snapshot, error) {
 			return Snapshot{}, err
 		}
 	}
+	if s.Settings[r.ship].Role == control.RoleTrader && r.d.Jobs != nil {
+		j, ok, err := r.d.Jobs.Get(ctx, r.ship)
+		if err != nil {
+			return Snapshot{}, err
+		}
+		if ok {
+			s.Job = &j
+		}
+	}
 	return s, nil
 }
 
@@ -356,7 +370,7 @@ func (r *runner) handle(ctx context.Context, mv Move, err error) bool {
 		// Only a game action that worked clears the failures: a market
 		// read between refusals must not, or a step refused forever never
 		// goes stuck.
-		if mv.Op != OpMarket && mv.Op != OpShipyard {
+		if !readOnly(mv.Op) {
 			r.fails, r.counted, r.restUntil = 0, 0, time.Time{}
 		}
 		return true

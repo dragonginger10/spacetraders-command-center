@@ -23,6 +23,11 @@ const (
 	OpSurvey     = "survey"      // survey the current waypoint
 	OpDeliver    = "deliver"     // deliver Units of Good for Contract
 	OpNegotiate  = "negotiate"   // negotiate a new contract
+
+	// Local ops change a trader's job and make no API call.
+	OpEndBuy   = "end-buy"  // the job stops buying and starts selling
+	OpRetarget = "retarget" // the job sells at Waypoint instead
+	OpEndJob   = "end-job"  // the job ends with Outcome
 )
 
 // Move is the next thing a ship should do.
@@ -41,4 +46,6 @@ type Move struct {
 	Mode     string // flight mode
 	Units    int
 	Until    time.Time // end of an OpWait
+	Outcome  string    // how an OpEndJob ends the job
+	Price    int64     // the unit price an OpBuy was planned at
 }
