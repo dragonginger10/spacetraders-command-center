@@ -3,10 +3,11 @@
   <h1>Bind Your Sigil</h1>
   {{if .Locked}}<p class="banner">The key that guards your tokens cannot be read. Fix or remove {{.KeyFile}}, then restart.</p>{{end}}
   {{if .Undecryptable}}<p class="banner">Your saved tokens can't be read with the current key ({{.KeyFile}}). If you restore the original key and restart, they'll work again. Continuing setup will replace them.</p>{{end}}
+  {{if .ResetFailed}}<p class="banner">The universe was remade, and registering again failed: {{.ResetFailed}}</p>{{end}}
   {{if .General}}<p class="banner">{{.General}}</p>{{end}}
   <form method="post" action="/setup" onsubmit="this.querySelector('button[type=submit]').disabled = true">
-    <label for="account_token">Account token</label>
-    <input id="account_token" name="account_token" type="password" autocomplete="off" required{{if .Locked}} disabled{{end}}>
+    <label for="account_token">Account token{{if .HasAccount}} <span class="muted">(leave blank to keep the stored one)</span>{{end}}</label>
+    <input id="account_token" name="account_token" type="password" autocomplete="off"{{if not .HasAccount}} required{{end}}{{if .Locked}} disabled{{end}}>
     {{with index .Errors "account_token"}}<p class="error">{{.}}</p>{{end}}
 
     <label for="agent_token">Agent token <span class="muted">(optional, adopts an existing agent)</span></label>

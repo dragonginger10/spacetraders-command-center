@@ -22,6 +22,9 @@ import (
 	"github.com/dragonginger10/spacetraders-command-center/internal/tokens"
 )
 
+// SettingRefusedFlag is the setting that marks a refused stored agent token.
+const SettingRefusedFlag = "agent_token_refused"
+
 const (
 	defaultFaction     = "COSMIC"
 	codeSymbolTaken    = 4111
@@ -82,12 +85,9 @@ func (o *Onboarder) Onboard(ctx context.Context, in OnboardInput) (AgentInfo, er
 		return AgentInfo{}, ErrAlreadyOnboarded
 	}
 
-	account, err := tokens.Normalize(in.AccountToken)
+	account, err := o.accountToken(ctx, in.AccountToken)
 	if err != nil {
-		if strings.TrimSpace(in.AccountToken) == "" {
-			return AgentInfo{}, &FormError{Field: "account_token", Message: "Paste your account token."}
-		}
-		return AgentInfo{}, malformed("account_token")
+		return AgentInfo{}, err
 	}
 	var agentTok secret.Secret
 	if strings.TrimSpace(in.AgentToken) != "" {
@@ -135,6 +135,51 @@ func (o *Onboarder) Onboard(ctx context.Context, in OnboardInput) (AgentInfo, er
 			return AgentInfo{}, fmt.Errorf("save setting %s: %w", k, err)
 		}
 	}
+	return info, nil
+}
+
+// Reregister registers a new agent with the stored account token after a server
+// reset, using the default callsign and faction. An empty default callsign falls
+// back to fallbackCallsign, an empty default faction to COSMIC. It stores the
+// agent token, then the agent row with the server's current reset date, and
+// clears the refused-token flag. A refused registration is a *FormError.
+func (o *Onboarder) Reregister(ctx context.Context, fallbackCallsign string) (AgentInfo, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	account, err := o.t.Get(ctx, tokens.Account)
+	if errors.Is(err, tokens.ErrNotFound) {
+		return AgentInfo{}, &FormError{Field: "account_token", Message: "No account token is stored."}
+	}
+	if err != nil {
+		return AgentInfo{}, fmt.Errorf("read account token: %w", err)
+	}
+	callsign, _ := o.s.Q.GetSetting(ctx, "default_callsign")
+	if strings.TrimSpace(callsign) == "" {
+		callsign = fallbackCallsign
+	}
+	faction, _ := o.s.Q.GetSetting(ctx, "default_faction")
+	callsign, faction, ferr := ValidateDefaults(callsign, faction)
+	if ferr != nil {
+		return AgentInfo{}, ferr
+	}
+	// Read the reset date first so a failure here cannot lose a fresh token.
+	resetDate, err := o.resetDate(ctx)
+	if err != nil {
+		return AgentInfo{}, err
+	}
+	info, agentTok, err := o.register(ctx, account, callsign, faction)
+	if err != nil {
+		return AgentInfo{}, err
+	}
+	if err := o.t.Put(ctx, tokens.Agent, agentTok); err != nil {
+		o.log.Error("agent registered but token could not be stored", "agent", info.Symbol, "err", err)
+		return AgentInfo{}, fmt.Errorf("save agent token: %w", err)
+	}
+	if err := o.putAgent(ctx, info, resetDate, time.Now().UTC()); err != nil {
+		return AgentInfo{}, err
+	}
+	o.clearSetting(ctx, SettingRefusedFlag)
 	return info, nil
 }
 
@@ -189,6 +234,7 @@ func (o *Onboarder) ReplaceAgentToken(ctx context.Context, raw string) (AgentInf
 	if err := o.putAgent(ctx, info, resetDate, registered); err != nil {
 		return AgentInfo{}, err
 	}
+	o.clearSetting(ctx, SettingRefusedFlag)
 	return info, nil
 }
 
@@ -209,6 +255,31 @@ func (o *Onboarder) ReplaceAccountToken(ctx context.Context, raw string) error {
 		return fmt.Errorf("save account token: %w", err)
 	}
 	return nil
+}
+
+// accountToken normalizes the pasted account token. A blank field falls back to
+// the stored account token, which survives a server reset.
+func (o *Onboarder) accountToken(ctx context.Context, raw string) (secret.Secret, error) {
+	tok, err := tokens.Normalize(raw)
+	if err == nil {
+		return tok, nil
+	}
+	if strings.TrimSpace(raw) != "" {
+		return "", malformed("account_token")
+	}
+	stored, gerr := o.t.Get(ctx, tokens.Account)
+	if gerr == nil {
+		return stored, nil
+	}
+	return "", &FormError{Field: "account_token", Message: "Paste your account token."}
+}
+
+// clearSetting deletes a setting; failure is logged because the setting is only
+// a notice.
+func (o *Onboarder) clearSetting(ctx context.Context, key string) {
+	if err := o.s.Q.DeleteSetting(ctx, key); err != nil {
+		o.log.Warn("clear setting failed", "key", key, "err", err)
+	}
 }
 
 func malformed(field string) *FormError {
