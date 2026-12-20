@@ -68,6 +68,10 @@ type Options struct {
 	Rate    float64
 	Burst   int
 	Logger  *slog.Logger
+	// OnUnauthorized, if set, is called when a request sent with the stored
+	// agent token gets a 401. It must not block. It is not called for
+	// WithToken overrides, /register or requests sent without a token.
+	OnUnauthorized func()
 }
 
 type ctxKey int
@@ -106,12 +110,13 @@ type waiter struct {
 // Dispatcher implements stapi.HttpRequestDoer. Run must be running for Do to
 // make progress.
 type Dispatcher struct {
-	http    *http.Client
-	tokens  TokenSource
-	counter Counter
-	clk     clock.Clock
-	log     *slog.Logger
-	bucket  *bucket // used only by Run
+	http           *http.Client
+	tokens         TokenSource
+	counter        Counter
+	clk            clock.Clock
+	log            *slog.Logger
+	onUnauthorized func()
+	bucket         *bucket // used only by Run
 
 	wake     chan struct{}
 	stopped  chan struct{} // closed when Run returns
@@ -140,14 +145,15 @@ func New(opts Options) *Dispatcher {
 		opts.Logger = slog.Default()
 	}
 	return &Dispatcher{
-		http:    opts.HTTP,
-		tokens:  opts.Tokens,
-		counter: opts.Counter,
-		clk:     opts.Clock,
-		log:     opts.Logger,
-		bucket:  newBucket(opts.Clock, opts.Rate, opts.Burst),
-		wake:    make(chan struct{}, 1),
-		stopped: make(chan struct{}),
+		http:           opts.HTTP,
+		tokens:         opts.Tokens,
+		counter:        opts.Counter,
+		clk:            opts.Clock,
+		log:            opts.Logger,
+		onUnauthorized: opts.OnUnauthorized,
+		bucket:         newBucket(opts.Clock, opts.Rate, opts.Burst),
+		wake:           make(chan struct{}, 1),
+		stopped:        make(chan struct{}),
 	}
 }
 
@@ -289,7 +295,7 @@ func (d *Dispatcher) pause(dur time.Duration) {
 // Authorization header: never log or expose resp.Request or its headers.
 func (d *Dispatcher) Do(req *http.Request) (*http.Response, error) {
 	ctx := req.Context()
-	tok, err := d.token(ctx, req.URL.Path)
+	tok, stored, err := d.token(ctx, req.URL.Path)
 	if err != nil {
 		return nil, err
 	}
@@ -351,6 +357,9 @@ func (d *Dispatcher) Do(req *http.Request) (*http.Response, error) {
 			wait = backoff(attempt)
 
 		default:
+			if resp.StatusCode == http.StatusUnauthorized && stored && d.onUnauthorized != nil {
+				d.onUnauthorized()
+			}
 			return resp, nil
 		}
 
@@ -366,26 +375,27 @@ func (d *Dispatcher) logRetry(level slog.Level, req *http.Request, resp *http.Re
 }
 
 // token picks the override, the account token for /register, or the agent
-// token. An empty result means send no Authorization header.
-func (d *Dispatcher) token(ctx context.Context, path string) (secret.Secret, error) {
+// token. An empty result means send no Authorization header. stored is true
+// only when the stored agent token was picked.
+func (d *Dispatcher) token(ctx context.Context, path string) (tok secret.Secret, stored bool, err error) {
 	if tok, ok := ctx.Value(tokenKey).(secret.Secret); ok && tok != "" {
-		return tok, nil
+		return tok, false, nil
 	}
 	if d.tokens == nil {
-		return "", nil
+		return "", false, nil
 	}
 	kind := tokens.Agent
 	if strings.HasSuffix(path, "/register") {
 		kind = tokens.Account
 	}
-	tok, err := d.tokens.Get(ctx, kind)
+	tok, err = d.tokens.Get(ctx, kind)
 	switch {
 	case errors.Is(err, tokens.ErrNotFound), errors.Is(err, tokens.ErrLocked):
-		return "", nil
+		return "", false, nil
 	case err != nil:
-		return "", fmt.Errorf("dispatch: load %s token: %w", kind, err)
+		return "", false, fmt.Errorf("dispatch: load %s token: %w", kind, err)
 	}
-	return tok, nil
+	return tok, kind == tokens.Agent, nil
 }
 
 // prepare clones req with the Authorization header set (or removed) and, on

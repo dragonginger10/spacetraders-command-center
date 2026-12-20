@@ -528,3 +528,41 @@ func TestRegisterNotRetriedOn502(t *testing.T) {
 	assert.Equal(t, 502, r.code)
 	assert.Equal(t, []string{"POST /register"}, e.calls())
 }
+
+func TestOnUnauthorizedStoredAgentTokenOnly(t *testing.T) {
+	tests := []struct {
+		name   string
+		agent  secret.Secret
+		ctx    context.Context
+		path   string
+		method string
+		want   int32
+	}{
+		{"stored agent token", "refused", context.Background(), "/my/agent", http.MethodGet, 1},
+		{"WithToken override", "refused", WithToken(context.Background(), "other"), "/my/agent", http.MethodGet, 0},
+		{"register uses account token", "refused", context.Background(), "/register", http.MethodPost, 0},
+		{"no token stored", "", context.Background(), "/my/agent", http.MethodGet, 0},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t, nil)
+			var called atomic.Int32
+			e.d.onUnauthorized = func() { called.Add(1) }
+			e.tokens.agent = tc.agent
+			e.tokens.account = "refused-account"
+
+			body := ""
+			if tc.method == http.MethodPost {
+				body = registerBody
+			}
+			assert.Equal(t, 401, e.send(tc.ctx, tc.method, tc.path, body).code)
+			assert.Equal(t, tc.want, called.Load())
+		})
+	}
+}
+
+func TestOnUnauthorizedNilHookIgnored(t *testing.T) {
+	e := newEnv(t, nil)
+	e.tokens.agent = "refused"
+	assert.Equal(t, 401, e.send(context.Background(), http.MethodGet, "/my/agent", "").code)
+}

@@ -51,6 +51,7 @@ type Server struct {
 	seeded    map[string]bool
 	leaderbrd []Entry
 	nextReset time.Time
+	resetDate string
 	world     *worldData
 	surveys   map[string]*survey // signature -> issued survey
 }
@@ -85,6 +86,7 @@ func NewUnstarted() *Server {
 		leaderbrd:          fixtureLeaderboard(),
 		world:              fixtureWorld(),
 		nextReset:          time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC),
+		resetDate:          "2026-12-13",
 	}
 	s.agents[s.ExistingAgentToken] = "EXISTING"
 	s.TakenSymbols["EXISTING"] = true
@@ -194,6 +196,38 @@ func (s *Server) SetNextReset(t time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.nextReset = t
+}
+
+// Reset simulates a server reset: every agent (with its ships and contracts)
+// is dropped so its tokens get 401, every callsign is free again, and GET /
+// reports resetDate. The leaderboard stays.
+func (s *Server) Reset(resetDate string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.resetDate = resetDate
+	s.agents = map[string]string{}
+	s.TakenSymbols = map[string]bool{}
+	s.credits = map[string]int64{}
+	s.ships = map[string][]Ship{}
+	s.contracts = map[string][]Contract{}
+	s.seeded = map[string]bool{}
+}
+
+// RevokeAgent invalidates the agent's tokens without changing resetDate and
+// returns a fresh token for the same agent, which keeps its ships and
+// contracts.
+func (s *Server) RevokeAgent(symbol string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for tok, sym := range s.agents {
+		if sym == symbol {
+			delete(s.agents, tok)
+		}
+	}
+	s.seq++
+	tok := fmt.Sprintf("fake-agent-token-%d", s.seq)
+	s.agents[tok] = symbol
+	return tok
 }
 
 func (s *Server) creditsLocked(symbol string) int64 {
@@ -422,11 +456,12 @@ func (s *Server) status(w http.ResponseWriter) {
 		lb = append(lb, map[string]any{"agentSymbol": e.AgentSymbol, "credits": e.Credits})
 	}
 	next := ts(s.nextReset)
+	resetDate := s.resetDate
 	s.mu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":      "SpaceTraders is currently online and available to play",
 		"version":     "v2.3.0",
-		"resetDate":   "2026-12-13",
+		"resetDate":   resetDate,
 		"description": "fake",
 		"stats":       map[string]any{"agents": 1, "ships": 1, "systems": 1, "waypoints": 1},
 		"leaderboards": map[string]any{
