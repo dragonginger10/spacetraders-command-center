@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -365,4 +366,35 @@ func TestRunResumesPendingReset(t *testing.T) {
 		"the Watcher should start the engine group once registered")
 	resp, _ = in.do(t, "GET", "/", nil)
 	assert.Equal(t, http.StatusOK, resp.code)
+}
+
+// The real API lives under /v2. The status read must go out without a token
+// there too, or a token a reset made stale hides the reset.
+func TestRunReadsStatusWithoutTokenUnderV2(t *testing.T) {
+	fake := fakest.New(t)
+	v2 := httptest.NewServer(http.StripPrefix("/v2", fake.Handler()))
+	t.Cleanup(v2.Close)
+	in := start(t, "--api-base", v2.URL+"/v2", "--data-dir", t.TempDir())
+	resp, body := in.do(t, "POST", "/setup", url.Values{
+		"account_token": {fake.AccountToken}, "callsign": {"badger"}, "faction": {"COSMIC"},
+	})
+	require.Equal(t, http.StatusSeeOther, resp.code, body)
+	require.Eventually(t, func() bool {
+		resp, body := in.do(t, "GET", "/ships/BADGER-1", nil)
+		return resp.code == http.StatusOK && strings.Contains(body, "Helm")
+	}, 5*time.Second, 20*time.Millisecond, "the refresher should load ships after setup")
+
+	fake.Reset("2027-01-03")
+	in.do(t, "POST", "/ships/BADGER-1/act/orbit", url.Values{})
+	require.Eventually(t, func() bool { return registers(fake) == 2 }, 5*time.Second, 20*time.Millisecond,
+		"the reset should be confirmed and the agent registered again")
+
+	statuses := 0
+	for _, c := range fake.Calls() {
+		if c.Method == http.MethodGet && c.Path == "/" {
+			statuses++
+			assert.Empty(t, c.Auth, "GET /v2/ carries no Authorization header")
+		}
+	}
+	assert.Positive(t, statuses)
 }
