@@ -39,6 +39,10 @@ const EventReset = "reset"
 // the new agent token to be saved.
 const RegisterLimit = 60 * time.Second
 
+// StopLimit is the longest a reset waits for the engine to stop before it
+// goes on without it.
+const StopLimit = 30 * time.Second
+
 const (
 	checkEvery = 60 * time.Second
 	firstRetry = time.Minute
@@ -77,6 +81,8 @@ type Watcher struct {
 	o    Options
 	kick chan struct{}
 
+	stopLimit time.Duration // StopLimit; shorter in tests
+
 	lastCheck time.Time        // owned by Run
 	events    <-chan bus.Event // the State subscription, owned by Run
 
@@ -91,7 +97,7 @@ func New(o Options) *Watcher {
 	if o.Logger == nil {
 		o.Logger = slog.Default()
 	}
-	return &Watcher{o: o, kick: make(chan struct{}, 1)}
+	return &Watcher{o: o, kick: make(chan struct{}, 1), stopLimit: StopLimit}
 }
 
 // Unauthorized reports a 401 on a call made with the stored agent token. It
@@ -256,7 +262,11 @@ func (w *Watcher) reset(ctx context.Context, row db.GetAgentRow, newDate string)
 	// The clearing must not stop halfway because Run's context ends.
 	work := context.WithoutCancel(ctx)
 
-	if err := w.o.Engine.Stop(work); err != nil {
+	stopCtx, cancel := context.WithTimeout(work, w.stopLimit)
+	err := w.o.Engine.Stop(stopCtx)
+	cancel()
+	if err != nil {
+		// A part that will not stop in time must not hold the reset up.
 		log.Error("reset: stop engine", "err", err)
 	}
 	sum, err := w.summary(work, row)
@@ -336,6 +346,9 @@ func (w *Watcher) finish(ctx context.Context, sum Summary) {
 		}
 	}
 	w.drain()
+	// A 401 the old token still had in flight would now check the new agent
+	// and take its token for refused: no check for a minute.
+	w.lastCheck = w.o.Clock.Now()
 	w.start(work)
 	if w.o.Bus != nil {
 		w.o.Bus.Publish(bus.Event{Type: EventReset, Payload: sum})

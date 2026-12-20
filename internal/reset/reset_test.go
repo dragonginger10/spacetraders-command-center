@@ -62,6 +62,8 @@ type recEngine struct {
 	mu     sync.Mutex
 	log    []string
 	onStop func() // runs inside Stop when set
+	// stopWait, when set, is how Stop waits for the engine to wind down.
+	stopWait func(context.Context) error
 }
 
 func (r *recEngine) Start(context.Context) error {
@@ -71,13 +73,16 @@ func (r *recEngine) Start(context.Context) error {
 	return nil
 }
 
-func (r *recEngine) Stop(context.Context) error {
+func (r *recEngine) Stop(ctx context.Context) error {
 	r.mu.Lock()
 	r.log = append(r.log, "stop")
-	hook := r.onStop
+	hook, wait := r.onStop, r.stopWait
 	r.mu.Unlock()
 	if hook != nil {
 		hook()
+	}
+	if wait != nil {
+		return wait(ctx)
 	}
 	return nil
 }
@@ -839,4 +844,51 @@ func TestRetryStopsAfterSetupAdopts(t *testing.T) {
 	_, failed := e.setting(game.SettingResetFailed)
 	assert.False(t, failed)
 	assert.Empty(t, e.entries("error"))
+}
+
+// An engine that will not stop must not hold the reset up for ever.
+func TestResetGoesOnWhenEngineWillNotStop(t *testing.T) {
+	e := newEnv(t)
+	e.onboard()
+	e.w.stopLimit = 50 * time.Millisecond
+	release := make(chan struct{})
+	var stopErr atomic.Value
+	e.eng.stopWait = func(ctx context.Context) error {
+		select {
+		case <-ctx.Done():
+			stopErr.Store(ctx.Err())
+			return ctx.Err()
+		case <-release:
+			return nil
+		}
+	}
+	e.start()
+	t.Cleanup(func() { close(release) }) // runs before the Watcher's cleanup
+
+	e.srv.Reset(newDate)
+	e.status(newDate)
+	e.waitFor("the engine to start", e.started)
+
+	assert.Len(t, e.history(), 1)
+	assert.Equal(t, context.DeadlineExceeded, stopErr.Load())
+	assert.Contains(t, e.logs.String(), "reset: stop engine")
+}
+
+// A 401 from the old agent token can still be in flight when the engine
+// restarts after a reset. Within a minute of the reset it must not lead to a
+// check that would take the new agent's token for refused.
+func TestLateOldTokenUnauthorizedAfterReset(t *testing.T) {
+	e := newEnv(t)
+	e.onboard()
+	e.start()
+
+	e.srv.Reset(newDate)
+	e.status(newDate)
+	e.waitFor("the engine to start", e.started)
+	gets := e.count(http.MethodGet, "/")
+
+	e.signal()
+	assert.Equal(t, gets, e.count(http.MethodGet, "/"), "no check right after the reset")
+	assert.False(t, e.paused())
+	assert.False(t, e.w.Refused(e.ctx))
 }
