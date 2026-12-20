@@ -57,7 +57,7 @@ func TestParseXMPP(t *testing.T) {
 			t.Errorf("%q: error leaks the password", raw)
 		}
 	}
-	if ErrXMPPURL.Error() != "XMPP URL must look like xmpps://user:password@host/recipient@host." {
+	if ErrXMPPURL.Error() != "XMPP URL must look like xmpps://user:password@host/recipient@host." { //nolint:gosec // test copy, no real credential
 		t.Errorf("copy %q", ErrXMPPURL.Error())
 	}
 }
@@ -173,7 +173,7 @@ func TestXMPPErrorsHideSecrets(t *testing.T) {
 		if err == nil {
 			t.Fatalf("%s: no error", name)
 		}
-		if strings.Contains(err.Error(), pass) || strings.Contains(err.Error(), raw) {
+		if strings.Contains(err.Error(), pass) || (raw != "" && strings.Contains(err.Error(), raw)) {
 			t.Errorf("%s: %q leaks a secret", name, err.Error())
 		}
 	}

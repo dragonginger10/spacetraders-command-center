@@ -72,7 +72,9 @@ func newFakeXMPP(t *testing.T, direct bool) *fakeXMPP {
 
 func (f *fakeXMPP) port() int { return f.ln.Addr().(*net.TCPAddr).Port }
 
-func (f *fakeXMPP) tlsConf() *tls.Config { return &tls.Config{RootCAs: f.pool, MinVersion: tls.VersionTLS12} }
+func (f *fakeXMPP) tlsConf() *tls.Config {
+	return &tls.Config{RootCAs: f.pool, MinVersion: tls.VersionTLS12}
+}
 
 // url is an XMPP URL for this server with recipient bob@127.0.0.1.
 func (f *fakeXMPP) url(user, pass string) string {

@@ -24,6 +24,7 @@ type Kind string
 const (
 	Account Kind = "account"
 	Agent   Kind = "agent"
+	XMPP    Kind = "xmpp" // the XMPP URL notable events are pushed to
 )
 
 var (
@@ -85,7 +86,8 @@ func (t *Store) Get(ctx context.Context, kind Kind) (secret.Secret, error) {
 	return secret.Secret(plain), nil
 }
 
-// Wipe deletes both tokens and the agent row in one transaction.
+// Wipe deletes every stored token (the XMPP URL too) and the agent row in
+// one transaction.
 func (t *Store) Wipe(ctx context.Context) error {
 	tx, err := t.s.DB.BeginTx(ctx, nil)
 	if err != nil {
