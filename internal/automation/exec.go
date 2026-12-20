@@ -45,7 +45,7 @@ func (r *runner) exec(ctx context.Context, mv Move) error {
 	case OpShipyard:
 		_, err = r.d.World.Shipyard(ctx, mv.Waypoint)
 	case OpBuy:
-		res, err = a.Buy(ctx, ship, mv.Good, mv.Units)
+		res, err = r.buy(ctx, mv)
 	case OpSell:
 		res, err = a.Sell(ctx, ship, mv.Good, mv.Units)
 	case OpJettison:
@@ -104,4 +104,29 @@ func (r *runner) endJob(ctx context.Context, outcome string) error {
 		r.d.Bus.Publish(bus.Event{Type: EventJob, Payload: JobChange{Ship: r.ship}})
 	}
 	return nil
+}
+
+// buy makes a planned purchase. When the move carries its price, the live
+// credits are checked again under deps.spend and the batch is cut to keep
+// them at or above the reserve, so traders planning at once never spend
+// the same credits. A batch cut to nothing buys nothing.
+func (r *runner) buy(ctx context.Context, mv Move) (actions.Result, error) {
+	units := mv.Units
+	if mv.Price > 0 {
+		r.d.spend.Lock()
+		defer r.d.spend.Unlock()
+		tune, err := r.d.Tunables.Load(ctx)
+		if err != nil {
+			return actions.Result{}, err
+		}
+		agent, ok := r.d.State.Agent()
+		if !ok {
+			return actions.Result{}, fmt.Errorf("no agent in State")
+		}
+		units = min(units, int((agent.Credits-tune.CreditReserve)/mv.Price))
+		if units < 1 {
+			return actions.Result{}, nil
+		}
+	}
+	return r.d.Actions.Buy(ctx, r.ship, mv.Good, units)
 }

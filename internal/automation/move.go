@@ -47,4 +47,5 @@ type Move struct {
 	Units    int
 	Until    time.Time // end of an OpWait
 	Outcome  string    // how an OpEndJob ends the job
+	Price    int64     // the unit price an OpBuy was planned at
 }

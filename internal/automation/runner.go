@@ -52,6 +52,10 @@ type deps struct {
 	Clock      clock.Clock
 	Logger     *slog.Logger
 	Bus        *bus.Bus
+
+	// spend is held from a trader's live credit check to its purchase, so
+	// two traders never spend the same credits above the reserve.
+	spend sync.Mutex
 }
 
 // waitProbe records what the runner sleeps on, so tests on a fake clock

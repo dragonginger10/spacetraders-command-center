@@ -67,7 +67,7 @@ func TestTraderReadsStaleMarket(t *testing.T) {
 
 func TestTraderBuysBatch(t *testing.T) {
 	m := planTrader(tsnap(hauler(F6, docked()), buyJob()))
-	wantMove(t, m, Move{Op: OpBuy, Step: "buy", Waypoint: F6, Good: "ALUMINUM", Units: 20, Detail: "Buying ALUMINUM at " + F6 + "."})
+	wantMove(t, m, Move{Op: OpBuy, Step: "buy", Waypoint: F6, Good: "ALUMINUM", Units: 20, Price: 100, Detail: "Buying ALUMINUM at " + F6 + "."})
 }
 
 func TestTraderBuyCappedBySpendLimit(t *testing.T) {
@@ -194,4 +194,24 @@ func TestTraderSellOff(t *testing.T) {
 	m = planTrader(tsnap(hauler(A1, docked()), job))
 	assert.Equal(t, OpEndJob, m.Op)
 	assert.Equal(t, OutcomeSellOff, m.Outcome)
+}
+
+func TestTraderHeldGoodsCountAsBought(t *testing.T) {
+	// The batch landed but its record was lost: the goods aboard still count.
+	s := tsnap(hauler(F6, docked(), hold(80, item("ALUMINUM", 20))), buyJob())
+	s.Agent.Credits = 30_050
+	assert.Equal(t, OpEndBuy, planTrader(s).Op)
+}
+
+func TestTraderShortOfCreditsIsNotTheRoutesFault(t *testing.T) {
+	s := tsnap(hauler(F6, docked()), buyJob())
+	s.Agent.Credits = 30_050
+	m := planTrader(s)
+	assert.Equal(t, OpEndJob, m.Op)
+	assert.Equal(t, OutcomeInterrupted, m.Outcome, "no cool-off for a route the fleet could not pay for")
+}
+
+func TestTraderBuyCarriesPrice(t *testing.T) {
+	m := planTrader(tsnap(hauler(F6, docked()), buyJob()))
+	assert.Equal(t, int64(100), m.Price)
 }

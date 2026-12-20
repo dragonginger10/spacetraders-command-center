@@ -87,12 +87,18 @@ func traderBuy(s Snapshot, j Job) Move {
 	if m, wait := readMarket(s, j.BuyMarket, move); wait {
 		return m
 	}
-	if units := buyUnits(s, j); units > 0 {
-		move.Op, move.Good, move.Units = OpBuy, j.Good, units
+	units, price, priced := buyUnits(s, j)
+	if units > 0 {
+		move.Op, move.Good, move.Units, move.Price = OpBuy, j.Good, units, price
 		return move
 	}
-	if j.UnitsBought == 0 {
-		move.Op, move.Step, move.Outcome = OpEndJob, "end-job", OutcomeFailed
+	if j.UnitsBought == 0 && heldUnits(s.Ship, j.Good) == 0 {
+		// Only a price past the limit, or a market that stopped selling,
+		// is the route's fault and cools it off.
+		move.Op, move.Step, move.Outcome = OpEndJob, "end-job", OutcomeInterrupted
+		if !priced {
+			move.Outcome = OutcomeFailed
+		}
 		return move
 	}
 	move.Op, move.Step = OpEndBuy, "end-buy"
@@ -101,23 +107,23 @@ func traderBuy(s Snapshot, j Job) Move {
 
 // buyUnits is the next batch: the free hold, at most the market's volume,
 // within the job's spend limit and the credit reserve; 0 when the listing is
-// gone or its price passes the job's MaxPrice.
-func buyUnits(s Snapshot, j Job) int {
+// gone or its price passes the job's MaxPrice; priced is false then.
+func buyUnits(s Snapshot, j Job) (units int, price int64, priced bool) {
 	m, _ := market(s, j.BuyMarket)
 	g, ok := sells(m, j.Good)
 	if !ok {
-		return 0
+		return 0, 0, false
 	}
-	price := latest(j, m, g.Purchase, j.LastBuyPrice)
+	price = latest(j, m, g.Purchase, j.LastBuyPrice)
 	if price <= 0 || price > j.MaxPrice {
-		return 0
+		return 0, price, false
 	}
-	units := int64(s.Ship.Cargo.Capacity - s.Ship.Cargo.Current)
+	n := int64(s.Ship.Cargo.Capacity - s.Ship.Cargo.Current)
 	if g.Volume > 0 {
-		units = min(units, g.Volume)
+		n = min(n, g.Volume)
 	}
-	units = min(units, (j.SpendLimit-j.SpentGoods)/price, (s.Agent.Credits-s.Tune.CreditReserve)/price)
-	return int(max(units, 0))
+	n = min(n, (j.SpendLimit-j.SpentGoods)/price, (s.Agent.Credits-s.Tune.CreditReserve)/price)
+	return int(max(n, 0)), price, true
 }
 
 func traderSell(s Snapshot, j Job) Move {

@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/dragonginger10/spacetraders-command-center/internal/actions"
 	"github.com/dragonginger10/spacetraders-command-center/internal/bus"
 	"github.com/dragonginger10/spacetraders-command-center/internal/control"
 	"github.com/dragonginger10/spacetraders-command-center/internal/fakest"
@@ -174,4 +175,27 @@ func TestJobChangeWakesTrader(t *testing.T) {
 	require.NoError(t, e.eng.Jobs().Start(e.ctx, j))
 	e.d.Bus.Publish(bus.Event{Type: EventJob, Payload: JobChange{Ship: trader}})
 	e.waitFor("the trader to leave for the buy market", func() bool { return status() == "Bound for X1-TEST-F6." })
+}
+
+func TestTraderBuyRechecksLiveCredits(t *testing.T) {
+	e := newEnv(t, func(srv *fakest.Server) {
+		srv.PutShip("EXISTING", fakest.Ship{Symbol: runShip, Role: "HAULER", Status: "DOCKED", Waypoint: F6,
+			FuelCurrent: 600, FuelMax: 600, CargoMax: 80, Departure: t0, Arrival: t0})
+	})
+	ag, _ := e.d.State.Agent()
+	ag.Credits = 30_500 // reserve 30,000: room for 5 at 100
+	e.d.State.SetAgent(ag, t0.Add(time.Second))
+	r := newRunner(e.d, runShip)
+	err := r.exec(actions.Auto(e.ctx), Move{Op: OpBuy, Good: "ALUMINUM", Units: 20, Price: 100})
+	require.NoError(t, err)
+	txs, err := e.d.World.Transactions(e.ctx, 10)
+	require.NoError(t, err)
+	require.Len(t, txs, 1)
+	assert.Equal(t, 5, txs[0].Units, "the batch was cut to the live credits")
+
+	ag, _ = e.d.State.Agent()
+	ag.Credits = 30_050
+	e.d.State.SetAgent(ag, t0.Add(2*time.Second))
+	require.NoError(t, r.exec(actions.Auto(e.ctx), Move{Op: OpBuy, Good: "ALUMINUM", Units: 20, Price: 100}))
+	assert.Len(t, e.postsTo("purchase"), 1, "nothing affordable: no purchase at all")
 }
