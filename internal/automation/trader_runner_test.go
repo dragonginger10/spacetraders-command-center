@@ -170,9 +170,9 @@ func TestJobChangeWakesTrader(t *testing.T) {
 	}
 	e.runUntil(30*time.Minute, func() bool { return status() == "Awaiting a route." })
 
-	j := aluJob(trader)
-	j.MaxPrice = 136
-	require.NoError(t, e.eng.Jobs().Start(e.ctx, j))
+	// With the markets priced, a kick lets the commander give the trader a
+	// route, and the job it starts wakes the trader.
+	e.seedMarkets(e.clk.Now(), nil)
 	e.d.Bus.Publish(bus.Event{Type: EventJob, Payload: JobChange{Ship: trader}})
 	e.waitFor("the trader to leave for the buy market", func() bool { return status() == "Bound for X1-TEST-F6." })
 }

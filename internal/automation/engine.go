@@ -256,6 +256,7 @@ func (rn *engineRun) route(ctx context.Context, ev bus.Event) {
 				s.r.kickControl()
 			}
 		}
+		rn.cmd.kick() // a trader without a job may be given one
 	case fleet.EventAgent, fleet.EventContract, fleet.EventStatus:
 		rn.kickWorld()
 	}
