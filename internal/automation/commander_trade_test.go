@@ -12,6 +12,7 @@ import (
 	"github.com/dragonginger10/spacetraders-command-center/internal/bus"
 	"github.com/dragonginger10/spacetraders-command-center/internal/control"
 	"github.com/dragonginger10/spacetraders-command-center/internal/fakest"
+	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
 	"github.com/dragonginger10/spacetraders-command-center/internal/store/db"
 	"github.com/dragonginger10/spacetraders-command-center/internal/tunables"
 	"github.com/dragonginger10/spacetraders-command-center/internal/world"
@@ -309,15 +310,17 @@ func TestHandBackSellsOff(t *testing.T) {
 
 func TestStaleUnstartedJobReplanned(t *testing.T) {
 	e := newTradeEnv(t, 175_000, traderFake(trader1, A1), traderFake(trader2, A1))
-	require.NoError(t, e.d.Jobs.Start(e.ctx, ironJob(trader1, 20_000)))
+	unstarted := ironJob(trader1, 20_000)
+	unstarted.BuyMarket, unstarted.SellMarket, unstarted.Target = B2, A1, A1 // trader1 waits at A1
+	require.NoError(t, e.d.Jobs.Start(e.ctx, unstarted))
 	bought := ironJob(trader2, 20_000)
 	bought.Good = "IRON_ORE"
 	require.NoError(t, e.d.Jobs.Start(e.ctx, bought))
 	require.NoError(t, e.d.Jobs.Record(e.ctx, trader2, OpBuy, tx(10, 80)))
 
-	e.clk.Advance(16 * time.Minute) // past PriceMaxAge: A1 is stale now
+	e.clk.Advance(16 * time.Minute) // past PriceMaxAge: B2 is stale now
 	e.seedMarkets(e.clk.Now(), func(m *world.Market) {
-		if m.Waypoint == A1 {
+		if m.Waypoint == B2 {
 			*m = world.Market{Waypoint: "X1-TEST-NONE"}
 		}
 	})
@@ -346,4 +349,36 @@ func TestJobChangeKicksCommander(t *testing.T) {
 	before := evals()
 	e.d.Bus.Publish(bus.Event{Type: EventJob, Payload: JobChange{Ship: cmdShip}})
 	e.waitFor("a commander pass", func() bool { return evals() > before })
+}
+
+func TestStaleJobKeptOnTheWay(t *testing.T) {
+	inFlight := traderFake(trader1, A1)
+	inFlight.Status, inFlight.Origin, inFlight.Waypoint = "IN_TRANSIT", A1, F6
+	inFlight.Departure, inFlight.Arrival = t0, t0.Add(time.Hour)
+	e := newTradeEnv(t, 175_000, inFlight)
+	j := aluJob(trader1)
+	j.MaxPrice = 136
+	require.NoError(t, e.d.Jobs.Start(e.ctx, j))
+	e.clk.Advance(16 * time.Minute) // F6's prices are stale now
+	e.trade(175_000)
+	assert.Contains(t, e.jobs(), trader1, "the runner re-reads F6 on arrival; the job stands")
+}
+
+func TestTradeWaitsForState(t *testing.T) {
+	e := newTradeEnv(t, 175_000, traderFake(trader1, A1))
+	j := aluJob(trader1)
+	j.MaxPrice = 136
+	require.NoError(t, e.d.Jobs.Start(e.ctx, j))
+	e.d.State.Reset()
+	e.trade(175_000)
+	assert.Contains(t, e.jobs(), trader1, "an unloaded State is no reason to end a job")
+}
+
+func TestEmptyHoldGetsNoSellOff(t *testing.T) {
+	sh := traderFake(trader1, A1)
+	sh.CargoUnits = 0
+	e := newTradeEnv(t, 175_000, sh)
+	e.d.State.UpdateShip(trader1, e.clk.Now(), func(s *fleet.Ship) { s.Cargo.Current = 5 }) // a stale gauge, no items
+	e.trade(175_000)
+	assert.Equal(t, JobTrade, e.jobs()[trader1].Kind)
 }

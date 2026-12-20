@@ -23,8 +23,8 @@ import (
 // It makes no API call beyond a first read of a system's waypoints or
 // markets, so it never ends the pass.
 func (c *commander) trade(ctx context.Context, tune tunables.Tunables, credits int64) (bool, error) {
-	if c.d.Jobs == nil {
-		return false, nil
+	if c.d.Jobs == nil || !c.d.State.Loaded() {
+		return false, nil // an empty State is no reason to end a job
 	}
 	settings, err := c.d.Control.All(ctx)
 	if err != nil {
@@ -57,7 +57,11 @@ func (c *commander) trade(ctx context.Context, tune tunables.Tunables, credits i
 	for _, sym := range held {
 		j := jobs[sym]
 		drop := !isTrader(sym)
-		if !drop && j.Kind == JobTrade && j.Phase == PhaseBuy && j.UnitsBought == 0 {
+		// Only a trader that has not set out yet is re-planned: one on its
+		// way, or at the market, re-reads the prices there before buying.
+		sh := ships[sym]
+		setOut := sh.Nav.Status == statusTransit || sh.Nav.Waypoint == j.BuyMarket
+		if !drop && !setOut && j.Kind == JobTrade && j.Phase == PhaseBuy && j.UnitsBought == 0 {
 			m, ok, err := c.d.World.CachedMarket(ctx, j.BuyMarket)
 			if err != nil {
 				c.log.Error("read buy market", "market", j.BuyMarket, "err", err)
@@ -95,7 +99,7 @@ func (c *commander) trade(ctx context.Context, tune tunables.Tunables, credits i
 	avoid := contractGoods(c.d.State.Contracts(), now)
 	for _, sym := range free {
 		sh := ships[sym]
-		if sh.Cargo.Current > 0 {
+		if len(sh.Items) > 0 {
 			j := Job{Ship: sym, Kind: JobSellOff, Phase: PhaseSell, StartedAt: now}
 			if err := c.startJob(ctx, j); err != nil {
 				c.log.Error("start sell-off", "ship", sym, "err", err)
@@ -134,8 +138,7 @@ func (c *commander) trade(ctx context.Context, tune tunables.Tunables, credits i
 		if stopping(ctx, err) {
 			return true, err
 		}
-		c.log.Warn("read markets for a route", "system", sh.Nav.System, "err", err)
-		return false, nil
+		c.log.Warn("read markets for a route", "system", sh.Nav.System, "err", err) // other systems may still be read
 	}
 	return false, nil
 }
