@@ -32,8 +32,8 @@ func TestDefaults(t *testing.T) {
 	want := tunables.Tunables{
 		CreditReserve: 30000, SellAt: 90, RefuelAt: 50, MaxShips: 20,
 		AutoAssign: true, AssignRoles: []string{"CONTRACTOR", "MINER", "HAULER", "PROBE", "TRADER"},
-		Targets:   map[string]int{"PROBE": tunables.TargetAuto, "TRADER": 2, "MINER": 6, "HAULER": 1},
-		ShipTypes: map[string]string{"PROBE": "SHIP_PROBE", "TRADER": "SHIP_LIGHT_HAULER", "MINER": "SHIP_MINING_DRONE", "HAULER": "SHIP_LIGHT_HAULER"},
+		Targets:       map[string]int{"PROBE": tunables.TargetAuto, "TRADER": 2, "MINER": 6, "HAULER": 1},
+		ShipTypes:     map[string]string{"PROBE": "SHIP_PROBE", "TRADER": "SHIP_LIGHT_HAULER", "MINER": "SHIP_MINING_DRONE", "HAULER": "SHIP_LIGHT_HAULER"},
 		ProbeInterval: 5 * time.Minute, PriceMaxAge: 15 * time.Minute,
 	}
 	d := tunables.Defaults()
@@ -51,9 +51,9 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	in := tunables.Tunables{
 		CreditReserve: 1234, SellAt: 75, RefuelAt: 0, MaxShips: 0,
 		Junk: []string{"ICE_WATER", "QUARTZ_SAND"}, AutoAssign: false,
-		AssignRoles: []string{"MINER"},
-		Targets:   map[string]int{"PROBE": 3, "TRADER": 0, "MINER": 8, "HAULER": 2},
-		ShipTypes: map[string]string{"PROBE": "SHIP_PROBE", "TRADER": "SHIP_COMMAND_FRIGATE", "MINER": "SHIP_ORE_HOUND", "HAULER": "SHIP_LIGHT_HAULER"},
+		AssignRoles:   []string{"MINER"},
+		Targets:       map[string]int{"PROBE": 3, "TRADER": 0, "MINER": 8, "HAULER": 2},
+		ShipTypes:     map[string]string{"PROBE": "SHIP_PROBE", "TRADER": "SHIP_COMMAND_FRIGATE", "MINER": "SHIP_ORE_HOUND", "HAULER": "SHIP_LIGHT_HAULER"},
 		ProbeInterval: 2 * time.Minute, PriceMaxAge: 30 * time.Minute,
 	}
 	if err := ts.Save(ctx, in); err != nil {
@@ -111,7 +111,7 @@ func TestParseValidates(t *testing.T) {
 	for _, c := range cases {
 		form := url.Values{
 			"credit_reserve": {"30000"}, "sell_at": {"90"}, "refuel_at": {"50"},
-			"max_ships": {"20"},
+			"max_ships":   {"20"},
 			"auto_assign": {"on"}, "assign_roles": {"MINER"},
 		}
 		if c.field == "assign_roles" {
@@ -146,7 +146,7 @@ func TestParseJunkNormalises(t *testing.T) {
 	v := url.Values{
 		"credit_reserve": {"1"}, "sell_at": {"90"}, "refuel_at": {"50"},
 		"max_ships": {"1"},
-		"junk": {" ice_water, QUARTZ_SAND,ice_water"},
+		"junk":      {" ice_water, QUARTZ_SAND,ice_water"},
 	}
 	got, errs := tunables.Parse(withFleet(v))
 	if len(errs) != 0 {
