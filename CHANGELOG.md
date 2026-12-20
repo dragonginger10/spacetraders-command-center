@@ -1,5 +1,22 @@
 # Changelog
 
+## v1.1.0
+
+Markets and trading.
+
+- **Probes and The Bazaar.** Probes are posted at the markets of the home system and keep their prices fresh. The Bazaar (`/markets`) shows every market, how old its prices are and which probe watches it.
+- **The fleet mix.** Targets per role (Probe, Trader, Miner, Hauler) and a ship type per role. The commander buys toward the mix, probes first, and saves up for the ship it needs. Auto-assign binds a ship by what it can do.
+- **Traders and routes.** A new Trader role buys a good at one market of the home system and sells it at another. The commander gives each trader the best route by profit per hour, never lets two traders work one supply or one buyer, skips goods an open pact needs, and cools a losing route off for 30 minutes. Traders never pay past the job's price limit and sell at a loss rather than carry goods forever.
+- **Credit holds.** Each buying job holds its unspent limit, so the commander never buys a ship with credits a trader is about to spend, and every purchase checks the live credits against the reserve.
+- **Routes.** The Bazaar adds up every finished job per route: jobs, units, spent, earned and profit. A trader's card shows its job.
+- **New tunables.** Targets, ship types, probe interval, price max age, minimum margin, minimum profit per trip and max spend per trip.
+- **XMPP heralds.** Notable events can be pushed as XMPP chat messages over TLS. The URL is encrypted and never sent to the browser. Settings has a test button.
+- **The fake API's moving prices.** Buying raises a price, selling lowers it, and prices drift back over time, so trading can be tried without a token.
+
+### After v1.1
+
+In this order: the system map, then automation that leaves the starting system.
+
 ## v1.0.0
 
 The first release.
