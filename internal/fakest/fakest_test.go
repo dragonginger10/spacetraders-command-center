@@ -724,3 +724,28 @@ func TestFakeRevokeAgentKeepsResetDate(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(st.Body), `"resetDate":"2026-12-13"`)
 }
+
+// GET / answers like the real server: no token or a live token gets the
+// status, a token that is not live gets 401 with code 4100.
+func TestFakeStatusAuth(t *testing.T) {
+	s := fakest.New(t)
+	c := newClient(t, s)
+	ctx := context.Background()
+
+	for _, tok := range []string{s.ExistingAgentToken, s.AccountToken} {
+		r, err := c.GetStatusWithResponse(ctx, bearer(tok))
+		require.NoError(t, err)
+		assert.Equal(t, http.StatusOK, r.StatusCode())
+	}
+	r, err := c.GetStatusWithResponse(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, r.StatusCode())
+
+	s.Reset("2026-12-13")
+	for _, tok := range []string{s.ExistingAgentToken, "garbage"} {
+		r, err := c.GetStatusWithResponse(ctx, bearer(tok))
+		require.NoError(t, err)
+		assert.Equal(t, http.StatusUnauthorized, r.StatusCode())
+		assert.Contains(t, string(r.Body), "4100")
+	}
+}

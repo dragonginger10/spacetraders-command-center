@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -68,9 +69,14 @@ type Options struct {
 	Rate    float64
 	Burst   int
 	Logger  *slog.Logger
+	// BaseURL is the API base the requests are built from. The status endpoint
+	// is the request to its path (/v2/ in production); it is sent with no token.
+	// Empty means the API is served at the root.
+	BaseURL string
 	// OnUnauthorized, if set, is called when a request sent with the stored
 	// agent token gets a 401. It must not block. It is not called for
-	// WithToken overrides, /register or requests sent without a token.
+	// WithToken overrides, /register, the status endpoint or requests sent
+	// without a token.
 	OnUnauthorized func()
 }
 
@@ -116,6 +122,7 @@ type Dispatcher struct {
 	clk            clock.Clock
 	log            *slog.Logger
 	onUnauthorized func()
+	statusPath     string  // base URL path without a trailing slash
 	bucket         *bucket // used only by Run
 
 	wake     chan struct{}
@@ -151,6 +158,7 @@ func New(opts Options) *Dispatcher {
 		clk:            opts.Clock,
 		log:            opts.Logger,
 		onUnauthorized: opts.OnUnauthorized,
+		statusPath:     statusPathOf(opts.BaseURL),
 		bucket:         newBucket(opts.Clock, opts.Rate, opts.Burst),
 		wake:           make(chan struct{}, 1),
 		stopped:        make(chan struct{}),
@@ -295,7 +303,7 @@ func (d *Dispatcher) pause(dur time.Duration) {
 // Authorization header: never log or expose resp.Request or its headers.
 func (d *Dispatcher) Do(req *http.Request) (*http.Response, error) {
 	ctx := req.Context()
-	tok, stored, err := d.token(ctx, req.URL.Path)
+	tok, stored, err := d.token(ctx, req)
 	if err != nil {
 		return nil, err
 	}
@@ -375,9 +383,15 @@ func (d *Dispatcher) logRetry(level slog.Level, req *http.Request, resp *http.Re
 }
 
 // token picks the override, the account token for /register, or the agent
-// token. An empty result means send no Authorization header. stored is true
-// only when the stored agent token was picked.
-func (d *Dispatcher) token(ctx context.Context, path string) (tok secret.Secret, stored bool, err error) {
+// token. The status endpoint gets none: a stale token makes the real server
+// answer 401 there, which would hide a reset. An empty result means send no
+// Authorization header. stored is true only when the stored agent token was
+// picked.
+func (d *Dispatcher) token(ctx context.Context, req *http.Request) (tok secret.Secret, stored bool, err error) {
+	if d.isStatus(req.Method, req.URL.Path) {
+		return "", false, nil
+	}
+	path := req.URL.Path
 	if tok, ok := ctx.Value(tokenKey).(secret.Secret); ok && tok != "" {
 		return tok, false, nil
 	}
@@ -466,4 +480,20 @@ func rateLimitWait(h http.Header, now time.Time) time.Duration {
 		return time.Duration(secs * float64(time.Second))
 	}
 	return time.Second
+}
+
+// statusPathOf returns the path of the API base without a trailing slash, so
+// the status request (GET on the base itself) can be recognised.
+func statusPathOf(base string) string {
+	u, err := url.Parse(base)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSuffix(u.Path, "/")
+}
+
+// isStatus reports whether a request is the status read, GET on the API base
+// itself ("/v2/" in production, "/" against the fake).
+func (d *Dispatcher) isStatus(method, path string) bool {
+	return method == http.MethodGet && strings.TrimSuffix(path, "/") == d.statusPath
 }

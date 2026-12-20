@@ -423,7 +423,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 
 	switch {
 	case r.Method == http.MethodGet && r.URL.Path == "/":
-		s.status(w)
+		s.status(w, auth)
 	case r.Method == http.MethodPost && r.URL.Path == "/register":
 		s.register(w, r, auth)
 	case r.Method == http.MethodGet && r.URL.Path == "/my/agent":
@@ -449,8 +449,20 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) status(w http.ResponseWriter) {
+// status answers GET / like the real server: no Authorization header gets the
+// status, and so does a live agent or account token, but any other bearer
+// token (such as one a reset made stale) gets 401 with code 4100.
+func (s *Server) status(w http.ResponseWriter, auth string) {
 	s.mu.Lock()
+	if auth != "" {
+		tok, _ := strings.CutPrefix(auth, "Bearer ")
+		_, live := s.agents[tok]
+		if !live && tok != s.AccountToken {
+			s.mu.Unlock()
+			writeError(w, http.StatusUnauthorized, 4100, "Failed to parse token.")
+			return
+		}
+	}
 	lb := make([]any, 0, len(s.leaderbrd))
 	for _, e := range s.leaderbrd {
 		lb = append(lb, map[string]any{"agentSymbol": e.AgentSymbol, "credits": e.Credits})

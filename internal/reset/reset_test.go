@@ -738,3 +738,30 @@ func TestSignalsDuringResetAreDropped(t *testing.T) {
 	assert.False(t, refused)
 	assert.Equal(t, []string{"stop", "start"}, e.eng.calls())
 }
+
+// After a real reset the stored agent token is stale, and the real status
+// endpoint answers 401 to a bad token. A 401 from any other endpoint must
+// still lead to the reset being confirmed and a new agent registered.
+func TestResetDetectedWithStaleTokenOnStatus(t *testing.T) {
+	e := newEnv(t)
+	e.onboard()
+	e.start()
+	oldTok := e.agentToken()
+	regs := len(e.registers())
+
+	e.srv.Reset(newDate)
+	before := e.w.handled.Load()
+	resp, err := e.client.GetMyAgentWithResponse(e.ctx)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusUnauthorized, resp.StatusCode())
+	e.waitFor("the 401 to be handled", func() bool { return e.w.handled.Load() > before })
+	e.waitFor("the engine to start", e.started)
+
+	assert.Len(t, e.history(), 1)
+	assert.Len(t, e.registers(), regs+1)
+	assert.NotEqual(t, oldTok, e.agentToken())
+	row, err := e.st.Q.GetAgent(e.ctx)
+	require.NoError(t, err)
+	assert.Equal(t, newDate, row.ResetDate)
+	assert.False(t, e.w.Refused(e.ctx))
+}

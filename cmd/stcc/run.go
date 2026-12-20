@@ -111,7 +111,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 	var watcher atomic.Pointer[reset.Watcher]
 	dispCtx, stopDisp := context.WithCancel(context.WithoutCancel(ctx))
 	disp := dispatch.New(dispatch.Options{
-		HTTP: &http.Client{Timeout: 30 * time.Second}, Tokens: tok, Counter: st.Q, Clock: clock.Real{},
+		HTTP: &http.Client{Timeout: 30 * time.Second}, BaseURL: cfg.APIBase, Tokens: tok, Counter: st.Q, Clock: clock.Real{},
 		Rate: cfg.Rate, Burst: cfg.Burst, Logger: log,
 		OnUnauthorized: func() {
 			if w := watcher.Load(); w != nil {
