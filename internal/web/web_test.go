@@ -466,7 +466,7 @@ func TestNoTokenInOutput(t *testing.T) {
 	e.state.SetContracts([]fleet.Contract{{ID: "c1", Faction: "COSMIC"}}, time.Now())
 	e.record(t, "arrival", "BADGER-1", "arrived")
 	e.loadFleet(t)
-	for _, p := range []string{"/", "/setup", "/settings", "/contracts", "/log", "/log/rows", "/ships/BADGER-1", "/ships/BADGER-1/panels"} {
+	for _, p := range []string{"/", "/setup", "/settings", "/contracts", "/log", "/log/rows", "/history", "/ships/BADGER-1", "/ships/BADGER-1/panels"} {
 		grab(e.do("GET", p, nil, nil))
 	}
 	// A failing action (navigate while docked), then succeeding ones.
@@ -651,7 +651,7 @@ func TestSettingsDefaultsNeedSetupAndSameOrigin(t *testing.T) {
 func TestLayoutNav(t *testing.T) {
 	e := newEnv(t)
 	e.onboard(t)
-	links := map[string]string{"/": "The Sanctum", "/contracts": "Pacts", "/log": "The Chronicle", "/settings": "Settings"}
+	links := map[string]string{"/": "The Sanctum", "/contracts": "Pacts", "/log": "The Chronicle", "/history": "The Annals", "/settings": "Settings"}
 	for page, current := range map[string]string{"/": "/", "/settings": "/settings"} {
 		w := e.do("GET", page, nil, nil)
 		require.Equal(t, http.StatusOK, w.Code, page)

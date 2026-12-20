@@ -1,0 +1,11 @@
+{{define "content"}}
+<section class="panel">
+  <h2>The Annals</h2>
+  {{if .Data}}<table class="result__table annals">
+    <thead><tr><th>Callsign</th><th>Faction</th><th>Began</th><th>Ended</th><th>Final credits</th><th>Peak credits</th><th>Vessels</th><th>Pacts sealed</th><th>API calls</th></tr></thead>
+    <tbody>
+    {{range .Data}}<tr><td>{{.Callsign}}</td><td>{{.Faction}}</td><td>{{.Began}}</td><td>{{.Ended}}</td><td class="num">{{commas .FinalCredits}}</td><td class="num">{{commas .PeakCredits}}</td><td class="num">{{commas .Ships}}</td><td class="num">{{commas .Pacts}}</td><td class="num">{{commas .APICalls}}</td></tr>
+    {{end}}</tbody>
+  </table>{{else}}<p class="empty">No reset has ended yet. The Annals wait.</p>{{end}}
+</section>
+{{end}}
