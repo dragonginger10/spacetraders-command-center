@@ -71,7 +71,7 @@ func New(o Options) *Engine {
 		statuses: st,
 		d: &deps{
 			Actions: o.Actions, State: o.State, World: o.World, Control: o.Control,
-			History: o.History, Tunables: o.Tunables, Statuses: st, Notifier: o.Notifier,
+			History: o.History, Tunables: o.Tunables, Statuses: st, Posts: NewPosts(o.Store), Notifier: o.Notifier,
 			Milestones: notify.NewMilestones(o.Store, o.History, o.Notifier),
 			Clock:      o.Clock, Logger: o.Logger, Bus: o.Bus,
 		},
@@ -80,6 +80,9 @@ func New(o Options) *Engine {
 
 // Statuses returns the runner statuses the engine writes.
 func (e *Engine) Statuses() *Statuses { return e.statuses }
+
+// Posts returns the probe posts the commander hands out.
+func (e *Engine) Posts() *Posts { return e.d.Posts }
 
 // Assign binds every unbound auto ship it can, ignoring the AutoAssign
 // tunable, and returns how many it bound. It fails while the engine is not
@@ -238,6 +241,12 @@ func (rn *engineRun) route(ctx context.Context, ev bus.Event) {
 	case fleet.EventShip:
 		rn.reconcile(ctx)
 		rn.kickWorld()
+	case EventPost:
+		if p, ok := ev.Payload.(Post); ok {
+			if s := rn.get(p.Ship); s != nil {
+				s.r.kickControl()
+			}
+		}
 	case fleet.EventAgent, fleet.EventContract, fleet.EventStatus:
 		rn.kickWorld()
 	}

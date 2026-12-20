@@ -45,6 +45,7 @@ type deps struct {
 	History    *history.History
 	Tunables   *tunables.Store
 	Statuses   *Statuses
+	Posts      *Posts
 	Notifier   notify.Notifier
 	Milestones *notify.Milestones
 	Clock      clock.Clock
@@ -258,7 +259,28 @@ func (r *runner) snapshot(ctx context.Context) (Snapshot, error) {
 	if s.Prev, err = r.d.Statuses.prev(ctx, r.ship); err != nil {
 		return Snapshot{}, err
 	}
+	if s.Settings[r.ship].Role == control.RoleProbe && r.d.Posts != nil {
+		if err := r.readPost(ctx, &s); err != nil {
+			return Snapshot{}, err
+		}
+	}
 	return s, nil
+}
+
+// readPost fills a Probe's post, and the cached shipyard there when the
+// post has one. It reads caches only.
+func (r *runner) readPost(ctx context.Context, s *Snapshot) error {
+	post, ok, err := r.d.Posts.Get(ctx, r.ship)
+	if err != nil || !ok {
+		return err
+	}
+	s.Post = post
+	if wp, ok := waypoint(*s, post); ok && wp.Has("SHIPYARD") {
+		if s.PostYard, s.PostYardOK, err = r.d.World.CachedShipyard(ctx, post); err != nil {
+			return fmt.Errorf("post shipyard: %w", err)
+		}
+	}
+	return nil
 }
 
 // sleep waits until until, or a kickControl, or (when world is set) a
@@ -334,7 +356,7 @@ func (r *runner) handle(ctx context.Context, mv Move, err error) bool {
 		// Only a game action that worked clears the failures: a market
 		// read between refusals must not, or a step refused forever never
 		// goes stuck.
-		if mv.Op != OpMarket {
+		if mv.Op != OpMarket && mv.Op != OpShipyard {
 			r.fails, r.counted, r.restUntil = 0, 0, time.Time{}
 		}
 		return true

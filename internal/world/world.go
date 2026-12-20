@@ -214,13 +214,20 @@ func (w *World) tx(ctx context.Context, fn func(q *db.Queries) error) error {
 }
 
 // shipPresent reports whether one of our ships is at the waypoint and not
-// in transit, which is when the API shows prices.
+// in transit, which is when the API shows prices. A trip whose arrival has
+// passed counts as ended at its destination, as the API has it, even
+// before the cached ship is refreshed.
 func (w *World) shipPresent(waypoint string) bool {
 	if w.o.State == nil {
 		return false
 	}
+	now := w.o.Clock.Now()
 	for _, sh := range w.o.State.Ships() {
-		if sh.Nav.Waypoint == waypoint && sh.Nav.Status != "IN_TRANSIT" {
+		at, status := sh.Nav.Waypoint, sh.Nav.Status
+		if status == "IN_TRANSIT" && !sh.Nav.Arrival.After(now) {
+			at, status = sh.Nav.Destination, "IN_ORBIT"
+		}
+		if at == waypoint && status != "IN_TRANSIT" {
 			return true
 		}
 	}

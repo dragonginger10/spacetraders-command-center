@@ -9,6 +9,7 @@ import (
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/bus"
 	"github.com/dragonginger10/spacetraders-command-center/internal/fakest"
+	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
 	"github.com/dragonginger10/spacetraders-command-center/internal/store/db"
 	"github.com/dragonginger10/spacetraders-command-center/internal/world"
 )
@@ -171,4 +172,23 @@ func TestSystemOf(t *testing.T) {
 // fakeShipAt is the fixture ship docked at waypoint, in the fake only.
 func fakeShipAt(waypoint string) fakest.Ship {
 	return fakest.Ship{Symbol: "EXISTING-1", Role: "COMMAND", Status: "DOCKED", Waypoint: waypoint, Departure: t0, Arrival: t0}
+}
+
+func TestShipPresentOnceTripEnds(t *testing.T) {
+	e := newEnv(t)
+	e.srv.PutShip("EXISTING", fakest.Ship{Symbol: "EXISTING-1", Role: "COMMAND", Status: "IN_TRANSIT",
+		Waypoint: "X1-TEST-A1", Origin: "X1-TEST-D4", Departure: t0, Arrival: t0.Add(time.Minute)})
+	e.state.PutShip(fleet.Ship{
+		Symbol: "EXISTING-1",
+		Nav: fleet.Nav{System: "X1-TEST", Waypoint: "X1-TEST-D4", Destination: "X1-TEST-A1",
+			Status: "IN_TRANSIT", Arrival: t0.Add(time.Minute)},
+	}, time.Now())
+	m, err := e.w.Market(e.ctx, "X1-TEST-A1")
+	require.NoError(t, err)
+	assert.False(t, m.Priced, "still under way: not present")
+
+	e.clk.Advance(2 * time.Minute)
+	m, err = e.w.Market(e.ctx, "X1-TEST-A1")
+	require.NoError(t, err)
+	assert.True(t, m.Priced, "the trip has ended: present at the destination")
 }

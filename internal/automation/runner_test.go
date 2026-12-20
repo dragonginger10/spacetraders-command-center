@@ -196,7 +196,7 @@ func newBareEnv(t *testing.T, prepare func(*fakest.Server), onPost func(*renv, *
 		History: hist, Clock: clk, Logger: log})
 	e.d = &deps{
 		Actions: svc, State: state, World: w, Control: ctl, History: hist,
-		Tunables: tunables.New(st), Statuses: NewStatuses(st), Notifier: e.notes,
+		Tunables: tunables.New(st), Statuses: NewStatuses(st), Posts: NewPosts(st), Notifier: e.notes,
 		Milestones: notify.NewMilestones(st, hist, e.notes), Clock: clk, Logger: log, Bus: b,
 	}
 	e.client = client

@@ -5,8 +5,9 @@ import (
 	"fmt"
 )
 
-// exec carries out one move through the actions package (or, for OpMarket,
-// one world market read). ctx must be marked by actions.Auto.
+// exec carries out one move through the actions package (or, for OpMarket
+// and OpShipyard,
+// one world read). ctx must be marked by actions.Auto.
 func (r *runner) exec(ctx context.Context, mv Move) error {
 	a, ship := r.d.Actions, r.ship
 	var err error
@@ -23,6 +24,8 @@ func (r *runner) exec(ctx context.Context, mv Move) error {
 		_, err = a.FlightMode(ctx, ship, mv.Mode)
 	case OpMarket:
 		_, err = r.d.World.Market(ctx, mv.Waypoint)
+	case OpShipyard:
+		_, err = r.d.World.Shipyard(ctx, mv.Waypoint)
 	case OpBuy:
 		_, err = a.Buy(ctx, ship, mv.Good, mv.Units)
 	case OpSell:

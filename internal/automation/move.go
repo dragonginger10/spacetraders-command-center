@@ -14,6 +14,7 @@ const (
 	OpRefuel     = "refuel"      // refuel at the current waypoint
 	OpFlightMode = "flight-mode" // set the flight mode to Mode
 	OpMarket     = "market"      // read the market at Waypoint again
+	OpShipyard   = "shipyard"    // read the shipyard at Waypoint again
 	OpBuy        = "buy"         // buy Units of Good
 	OpSell       = "sell"        // sell Units of Good
 	OpJettison   = "jettison"    // cast out Units of Good

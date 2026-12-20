@@ -24,6 +24,12 @@ type Snapshot struct {
 	Surveys   []world.Survey
 	Tune      tunables.Tunables
 	Prev      Move
+
+	// Post is a Probe's post; PostYard is the cached shipyard there
+	// (PostYardOK false when never read). Both are read only for a Probe.
+	Post       string
+	PostYard   world.Shipyard
+	PostYardOK bool
 }
 
 // Settle brings a cached ship up to now: a trip whose arrival has passed
