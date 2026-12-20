@@ -134,6 +134,7 @@ func (r *runner) loop(ctx context.Context) bool {
 		return false
 	}
 	if !ok {
+		r.yielded = false // parked: the yield is spent, a kick must act at once
 		r.sleep(ctx, r.now().Add(recheck), true)
 		return true
 	}
@@ -348,6 +349,9 @@ func (r *runner) handle(ctx context.Context, mv Move, err error) bool {
 	msg, counted := failure(err)
 	if !counted {
 		r.log.Warn("step failed", "op", mv.Op, "err", err)
+		// A lost answer may hide an action that landed: read the ship once
+		// after the rest so the next plan sees it.
+		r.refresh = r.refresh || actions.IsNetwork(err)
 		r.rest()
 		return true
 	}
@@ -410,13 +414,21 @@ func (r *runner) falters(ctx context.Context, msg string) {
 	}
 }
 
-// stuck hands the ship to JP after too many failures in a row.
+// stuck hands the ship to JP after too many failures in a row. If the
+// manual mode cannot be saved, the ship is not reported stuck: it rests
+// the longest backoff and the next counted failure tries again.
 func (r *runner) stuck(ctx context.Context, msg string) {
 	ctx = context.WithoutCancel(ctx)
-	r.fails, r.counted, r.restUntil = 0, 0, time.Time{}
-	if _, err := r.d.Control.SetMode(ctx, r.ship, control.ModeManual); err != nil {
+	changed, err := r.d.Control.SetMode(ctx, r.ship, control.ModeManual)
+	if err != nil {
 		r.log.Error("set stuck ship manual", "err", err)
+		if !changed {
+			r.counted = stuckAfter
+			r.restFor, r.restUntil = backoffMax, r.now().Add(backoffMax)
+			return
+		}
 	}
+	r.fails, r.counted, r.restUntil = 0, 0, time.Time{}
 	text := r.ship + " is stuck and waits for your hand: " + msg
 	e, err := r.d.History.Record(ctx, "error", r.ship, text)
 	if err != nil {

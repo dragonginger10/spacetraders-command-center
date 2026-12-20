@@ -198,6 +198,11 @@ func TestTravelDriftsWhenShortOfFuel(t *testing.T) {
 	if m.Op != OpFlightMode || m.Mode != "DRIFT" {
 		t.Fatalf("short of fuel: %+v", m)
 	}
+	// CRUISE never lands at 0 fuel: exactly the need drifts, one more cruises.
+	if m, _ = travel(snap(ship(fuel(50, 100))), B2); m.Op != OpFlightMode || m.Mode != "DRIFT" {
+		t.Fatalf("fuel equal to the need: %+v", m)
+	}
+	want(t, first(travel(snap(ship(fuel(51, 100))), B2)), OpNavigate, B2)
 	m, _ = travel(snap(ship(fuel(20, 100), flightMode("DRIFT"))), B2)
 	want(t, m, OpNavigate, B2)
 	m, _ = travel(snap(ship(flightMode("DRIFT"))), B2)
@@ -458,3 +463,5 @@ func TestSellIgnoresMarketsOffTheChart(t *testing.T) {
 	m, _ = sellHold(s, "")
 	want(t, m, OpNavigate, B2)
 }
+
+func first(m Move, _ bool) Move { return m }

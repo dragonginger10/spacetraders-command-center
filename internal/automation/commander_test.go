@@ -505,3 +505,47 @@ func TestCommanderRunKicksTicksAndStops(t *testing.T) {
 	}
 	assert.Zero(t, e.postCount())
 }
+
+// A purchase whose answer is lost may have landed while State still shows
+// the old credits and fleet: it is not tried again for 5 min.
+func TestLostPurchaseAnswerNotRetriedFor5Min(t *testing.T) {
+	e := newCenv(t, withCredits(80_000))
+	e.dropPOST.Store(1)
+	e.evaluate()
+	require.Equal(t, 1, e.count(http.MethodPost, buyPath))
+	require.Len(t, e.srv.Ships(agentSym), 3, "the purchase landed")
+
+	e.evaluate()
+	e.clk.Advance(retryAfter - time.Second)
+	e.evaluate()
+	assert.Equal(t, 1, e.count(http.MethodPost, buyPath), "no second buy within 5 min")
+}
+
+// lapsedPact puts contract-1 past its deadline, still accepted and with
+// every delivery made.
+func lapsedPact(s *fakest.Server) {
+	c := s.Contracts(agentSym)[0]
+	c.UnitsDone, c.Deadline = c.UnitsRequired, t0.Add(-time.Minute)
+	s.PutContract(agentSym, c)
+}
+
+// A lapsed accepted pact is neither sealed nor in the way of a new one.
+func TestCommanderLapsedPactAcceptsOffer(t *testing.T) {
+	e := newCenv(t, both(lapsedPact, withCredits(0)))
+	e.evaluate() // binds EXISTING-1 as Contractor, then accepts
+	assert.Zero(t, e.count(http.MethodPost, contractPath(pact1, "fulfill")), "no doomed seal")
+	assert.Equal(t, 1, e.count(http.MethodPost, contractPath(pact2, "accept")))
+}
+
+// An offer whose delivery lies outside every Contractor's system cannot be
+// worked (travel never leaves the system), so it is not accepted.
+func TestCommanderAcceptSkipsUnreachableOffer(t *testing.T) {
+	e := newCenv(t, both(sealed, withCredits(0), func(s *fakest.Server) {
+		s.PutContract(agentSym, fakest.Contract{ID: "far", Faction: "COSMIC", Type: "PROCUREMENT",
+			Deadline: t0.Add(72 * time.Hour), AcceptBy: t0.Add(time.Hour), TradeSymbol: "IRON_ORE",
+			Destination: "X1-FAR-Z9", UnitsRequired: 10, OnAccepted: 90000, OnFulfilled: 90000})
+	}))
+	e.evaluate()
+	assert.Zero(t, e.count(http.MethodPost, contractPath("far", "accept")))
+	assert.Equal(t, 1, e.count(http.MethodPost, contractPath(pact2, "accept")))
+}

@@ -228,6 +228,7 @@ func bindEnv(t *testing.T, ships []fleet.Ship) *env {
 	require.NoError(t, e.ctl.SetPaused(ctx, true))
 	e.state.SetAgent(fleet.Agent{Symbol: "BADGER", Credits: 1000}, time.Now())
 	e.state.SetShips(ships, time.Now())
+	e.state.SetContracts(nil, time.Now()) // the engine waits for contracts too
 	require.NoError(t, e.auto.Start(ctx))
 	return e
 }

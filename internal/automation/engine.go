@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/actions"
 	"github.com/dragonginger10/spacetraders-command-center/internal/bus"
@@ -21,6 +22,10 @@ import (
 
 // eventBuffer is the engine's bus subscription buffer.
 const eventBuffer = 256
+
+// loadCheck is how often the engine looks at State while it waits for the
+// first load, for a load that published nothing (an empty contract list).
+const loadCheck = time.Second
 
 // ErrNotRunning is returned by Assign while the engine is not running.
 var ErrNotRunning = errors.New("automation is not running")
@@ -172,16 +177,18 @@ type engineRun struct {
 	runners map[string]*shipRun
 }
 
-// run waits for State, starts the commander and the runners, and routes
-// bus events to them until ctx ends. It returns once every goroutine it
-// started has ended.
+// run waits for State (agent, ships and contracts: a Contractor planning
+// before the contracts are in would negotiate), starts the commander and
+// the runners, and routes bus events to them until ctx ends. It returns
+// once every goroutine it started has ended.
 func (e *Engine) run(ctx context.Context) {
 	events, unsub := e.d.Bus.Subscribe(eventBuffer)
 	defer unsub()
-	for !e.d.State.Loaded() {
+	for !e.d.State.Loaded() || !e.d.State.ContractsLoaded() {
 		select {
 		case <-ctx.Done():
 			return
+		case <-e.d.Clock.After(loadCheck):
 		case _, ok := <-events:
 			if !ok {
 				return

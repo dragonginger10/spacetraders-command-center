@@ -10,7 +10,8 @@ import (
 )
 
 func pact(deliver ...fleet.Delivery) fleet.Contract {
-	return fleet.Contract{ID: "contract-1", Type: "PROCUREMENT", Accepted: true, OnFulfilled: 10000, Deliver: deliver}
+	return fleet.Contract{ID: "contract-1", Type: "PROCUREMENT", Accepted: true, OnFulfilled: 10000,
+		Deadline: t0.Add(72 * time.Hour), Deliver: deliver}
 }
 
 func need(good string, required, done int) fleet.Delivery {
@@ -253,4 +254,15 @@ func TestMinerSellsHereRatherThanOrbiting(t *testing.T) {
 	// A docked hauler with cargo does the same.
 	s = snap(ship(at(B2), docked(), hold(60, item("IRON_ORE", 5))), markets(mk...), withMiner())
 	want(t, Plan(control.RoleHauler, s), OpSell, B2)
+}
+
+// The API keeps an accepted pact past its deadline in the list: it is
+// lapsed, not active, so the Contractor seeks a new one.
+func TestContractorIgnoresLapsedPact(t *testing.T) {
+	lapsed := pact(need("IRON_ORE", 5, 0))
+	lapsed.Deadline = t0
+	m := plan(snap(ship(at(A1), docked(), hold(40, item("IRON_ORE", 12))), contracts(lapsed)))
+	want(t, m, OpNegotiate, A1)
+	lapsed.Deadline = t0.Add(time.Second)
+	want(t, plan(snap(ship(at(A1), docked(), hold(40, item("IRON_ORE", 12))), contracts(lapsed))), OpDeliver, A1)
 }

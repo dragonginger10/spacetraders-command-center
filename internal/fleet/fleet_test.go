@@ -625,3 +625,16 @@ func TestCloneDeepCopiesSlices(t *testing.T) {
 	require.Equal(t, "M", s.Mounts[0].Symbol)
 	require.Equal(t, "D", s.Modules[0].Symbol)
 }
+
+func TestStateContractsLoaded(t *testing.T) {
+	st := NewState(bus.New(nil))
+	require.False(t, st.ContractsLoaded())
+	st.SetAgent(Agent{Symbol: "A"}, at(1))
+	st.SetShips(nil, at(1))
+	require.False(t, st.ContractsLoaded(), "agent and ships are not contracts")
+	st.SetContracts(nil, at(1))
+	require.True(t, st.ContractsLoaded(), "an empty list is a load")
+	require.True(t, st.Loaded())
+	st.Reset()
+	require.False(t, st.ContractsLoaded())
+}

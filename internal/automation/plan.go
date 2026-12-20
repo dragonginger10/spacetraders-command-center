@@ -163,7 +163,7 @@ func travel(s Snapshot, dest string) (Move, bool) {
 	mode := modeCruise
 	if sh.Fuel.Capacity > 0 {
 		from, _ := waypoint(s, sh.Nav.Waypoint)
-		if _, need := world.Travel(world.Distance(from, to), sh.Speed, modeCruise); need > sh.Fuel.Current {
+		if _, need := world.Travel(world.Distance(from, to), sh.Speed, modeCruise); need >= sh.Fuel.Current {
 			mode = modeDrift
 		}
 	}

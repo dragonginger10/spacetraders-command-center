@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -205,7 +206,9 @@ func (c *commander) skipped(key string) bool {
 // act runs one action under key. acted is true when the action was tried
 // (so the pass ends); err is set only when the commander must stop. A
 // refusal or unreadable answer is not tried again under key for
-// retryAfter; a yield or network failure simply ends the pass.
+// retryAfter; a yield or network failure simply ends the pass, except a
+// purchase: its POST may land with the answer lost while State still shows
+// the old credits and fleet, so it waits retryAfter too.
 func (c *commander) act(ctx context.Context, key string, do func() error) (acted bool, err error) {
 	err = do()
 	switch {
@@ -216,7 +219,7 @@ func (c *commander) act(ctx context.Context, key string, do func() error) (acted
 	case errors.Is(err, actions.ErrYielded):
 		return true, nil
 	}
-	if _, counted := failure(err); counted {
+	if _, counted := failure(err); counted || (actions.IsNetwork(err) && strings.HasPrefix(key, "purchase:")) {
 		c.mu.Lock()
 		c.skip[key] = c.now().Add(retryAfter)
 		c.mu.Unlock()
@@ -231,10 +234,12 @@ func (c *commander) notify(ctx context.Context, kind, msg string) {
 	}
 }
 
-// fulfill seals an accepted pact whose deliveries are all made.
+// fulfill seals a live accepted pact whose deliveries are all made. A
+// lapsed one cannot be sealed.
 func (c *commander) fulfill(ctx context.Context, _ tunables.Tunables, _ int64) (bool, error) {
+	now := c.now()
 	for _, p := range c.d.State.Contracts() {
-		if !p.Accepted || p.Fulfilled || !delivered(p) {
+		if !live(p, now) || !delivered(p) {
 			continue
 		}
 		key := "fulfill:" + p.ID
@@ -265,21 +270,31 @@ func delivered(p fleet.Contract) bool {
 }
 
 // accept takes the richest open procurement offer when no pact is active
-// and an auto Contractor can work it.
+// (a lapsed one does not count) and an auto Contractor can work it.
 func (c *commander) accept(ctx context.Context, _ tunables.Tunables, _ int64) (bool, error) {
 	pacts := c.d.State.Contracts()
-	if slices.ContainsFunc(pacts, func(p fleet.Contract) bool { return p.Accepted && !p.Fulfilled }) {
-		return false, nil
-	}
-	if !c.autoContractor(ctx) {
-		return false, nil
-	}
 	now := c.now()
+	if slices.ContainsFunc(pacts, func(p fleet.Contract) bool { return live(p, now) }) {
+		return false, nil
+	}
+	systems := c.contractorSystems(ctx)
+	if len(systems) == 0 {
+		return false, nil
+	}
+	reach, err := c.reachable(ctx, systems)
+	if err != nil {
+		if stopping(ctx, err) {
+			return true, err
+		}
+		c.log.Warn("read contractor waypoints", "err", err)
+		return false, nil
+	}
 	var best *fleet.Contract
 	for i := range pacts {
 		p := &pacts[i]
 		if p.Type != procurement || p.Accepted || p.Fulfilled ||
-			!p.AcceptBy.After(now) || !p.Deadline.After(now) || c.skipped("accept:"+p.ID) {
+			!p.AcceptBy.After(now) || !p.Deadline.After(now) || c.skipped("accept:"+p.ID) ||
+			slices.ContainsFunc(p.Deliver, func(d fleet.Delivery) bool { return !reach[d.Destination] }) {
 			continue
 		}
 		if best == nil || pay(*p) > pay(*best) || (pay(*p) == pay(*best) && p.ID < best.ID) {
@@ -298,18 +313,38 @@ func (c *commander) accept(ctx context.Context, _ tunables.Tunables, _ int64) (b
 
 func pay(p fleet.Contract) int64 { return p.OnAccepted + p.OnFulfilled }
 
-// autoContractor reports whether a ship in State is bound as Contractor in
-// auto mode. Unreadable modes count as manual.
-func (c *commander) autoContractor(ctx context.Context) bool {
+// contractorSystems lists the systems of the ships in State bound as
+// Contractor in auto mode. Unreadable modes count as manual.
+func (c *commander) contractorSystems(ctx context.Context) []string {
 	settings, err := c.d.Control.All(ctx)
 	if err != nil {
 		c.log.Warn("read ship modes", "err", err)
-		return false
+		return nil
 	}
-	return slices.ContainsFunc(c.d.State.Ships(), func(sh fleet.Ship) bool {
+	var out []string
+	for _, sh := range c.d.State.Ships() {
 		set, ok := settings[sh.Symbol]
-		return ok && set.Role == control.RoleContractor && set.Mode == control.ModeAuto
-	})
+		if ok && set.Role == control.RoleContractor && set.Mode == control.ModeAuto && !slices.Contains(out, sh.Nav.System) {
+			out = append(out, sh.Nav.System)
+		}
+	}
+	return out
+}
+
+// reachable is the set of waypoints in systems, from the world cache: a
+// Contractor never leaves its system, so only these can take a delivery.
+func (c *commander) reachable(ctx context.Context, systems []string) (map[string]bool, error) {
+	out := map[string]bool{}
+	for _, sys := range systems {
+		wps, err := c.d.World.Waypoints(actions.Auto(ctx), sys)
+		if err != nil {
+			return nil, err
+		}
+		for _, w := range wps {
+			out[w.Symbol] = true
+		}
+	}
+	return out, nil
 }
 
 // buy purchases BuyType at a shipyard where one of our ships is, when the

@@ -85,9 +85,11 @@ type renv struct {
 	notes  *notes
 	client *stapi.ClientWithResponses
 
-	failPOST   atomic.Int32 // POSTs the transport fails before reaching the fake
-	inflight   atomic.Int32 // requests the transport is serving
-	refusePOST atomic.Bool  // POSTs get an API refusal (400) without reaching the fake
+	failPOST   atomic.Int32                               // POSTs the transport fails before reaching the fake
+	inflight   atomic.Int32                               // requests the transport is serving
+	refusePOST atomic.Bool                                // POSTs get an API refusal (400) without reaching the fake
+	dropPOST   atomic.Int32                               // POSTs the fake serves whose answer is then lost
+	onGet      atomic.Pointer[func(*renv, *http.Request)] // sees every GET before it is served
 
 	mu    sync.Mutex
 	calls []call
@@ -153,6 +155,9 @@ func newBareEnv(t *testing.T, prepare func(*fakest.Server), onPost func(*renv, *
 		if r.Method != http.MethodGet && onPost != nil {
 			onPost(e, r)
 		}
+		if f := e.onGet.Load(); f != nil && r.Method == http.MethodGet {
+			(*f)(e, r)
+		}
 		if r.Method == http.MethodPost && e.refusePOST.Load() {
 			body := `{"error":{"code":4604,"message":"Refused for the test."}}`
 			return &http.Response{StatusCode: http.StatusBadRequest, Header: http.Header{"Content-Type": {"application/json"}},
@@ -161,6 +166,13 @@ func newBareEnv(t *testing.T, prepare func(*fakest.Server), onPost func(*renv, *
 		if r.Method == http.MethodPost && e.failPOST.Load() > 0 {
 			e.failPOST.Add(-1)
 			return nil, errors.New("connection refused")
+		}
+		if r.Method == http.MethodPost && e.dropPOST.Load() > 0 {
+			e.dropPOST.Add(-1)
+			if resp, err := http.DefaultTransport.RoundTrip(r); err == nil {
+				_ = resp.Body.Close()
+			}
+			return nil, errors.New("connection reset by peer")
 		}
 		return http.DefaultTransport.RoundTrip(r)
 	})
@@ -670,4 +682,123 @@ func TestRefusalsWithMarketReadsBetweenStillStick(t *testing.T) {
 	assert.Equal(t, 1, containing(e.chronicle("error"), runShip+" is stuck and waits for your hand: Refused for the test."))
 	e.advance(30 * time.Minute)
 	assert.Len(t, e.postsTo("sell"), stuckAfter, "no call after the ship is stuck")
+}
+
+// yieldOnRefresh turns the ship manual while the runner's refresh GET is
+// in flight, once, so the action after it yields to JP.
+func (e *renv) yieldOnRefresh() {
+	var once sync.Once
+	f := func(e *renv, r *http.Request) {
+		if r.URL.Path != "/my/ships/"+runShip {
+			return
+		}
+		once.Do(func() {
+			_, err := e.d.Control.SetMode(e.ctx, runShip, control.ModeManual)
+			assert.NoError(e.t, err)
+		})
+	}
+	e.onGet.Store(&f)
+}
+
+// A yield followed by a park must not leave the yield behind: back in
+// auto, the ship acts at once, with no world kick.
+func TestYieldThenManualThenAutoActsPromptly(t *testing.T) {
+	e := newRenv(t, minerShip(C3, 40), control.RoleMiner)
+	_, err := e.d.Control.SetMode(e.ctx, runShip, control.ModeManual)
+	require.NoError(t, err)
+	e.start()
+	require.Equal(t, detailManual, e.status().Detail)
+
+	e.yieldOnRefresh()
+	_, err = e.d.Control.SetMode(e.ctx, runShip, control.ModeAuto)
+	require.NoError(t, err)
+	e.kick(e.r.kickControl)
+	require.Empty(t, e.posts(), "the extract yielded")
+	require.Equal(t, control.ModeManual, e.mode())
+	require.Equal(t, detailManual, e.status().Detail)
+
+	_, err = e.d.Control.SetMode(e.ctx, runShip, control.ModeAuto)
+	require.NoError(t, err)
+	e.kick(e.r.kickControl)
+	assert.Len(t, e.postsTo("extract"), 1, "acts at once after Resume Auto")
+}
+
+// R2: a yield whose next check passes waits like OpIdle, for a world kick
+// or the recheck, and does not retry at once.
+func TestYieldWhoseCheckPassesIdles(t *testing.T) {
+	e := newRenv(t, minerShip(C3, 40), control.RoleMiner)
+	e.r = newRunner(e.d, runShip)
+	e.r.yielded = true
+	e.done = make(chan struct{})
+	ctx, cancel := context.WithCancel(e.ctx)
+	go func() { defer close(e.done); e.r.run(ctx) }()
+	t.Cleanup(func() { cancel(); <-e.done })
+	e.settle()
+
+	assert.Empty(t, e.posts())
+	p := &e.r.probe
+	p.mu.Lock()
+	until, world := p.until, p.world
+	p.mu.Unlock()
+	assert.Equal(t, t0.Add(recheck), until)
+	assert.True(t, world, "a world kick ends the wait")
+	e.kick(e.r.kickWorld)
+	assert.Len(t, e.postsTo("extract"), 1)
+}
+
+// failManualSave makes saving a manual mode fail, as a full disk would,
+// until the returned func is called.
+func (e *renv) failManualSave() func() {
+	e.t.Helper()
+	_, err := e.st.DB.ExecContext(e.ctx, `CREATE TRIGGER no_manual BEFORE UPDATE ON ship_control
+		WHEN NEW.mode = 'manual' BEGIN SELECT RAISE(ABORT, 'disk full'); END`)
+	require.NoError(e.t, err)
+	return func() {
+		_, err := e.st.DB.ExecContext(e.ctx, `DROP TRIGGER no_manual`)
+		require.NoError(e.t, err)
+	}
+}
+
+// A stuck ship whose manual mode cannot be saved is not reported stuck: it
+// rests the longest backoff and tries stuck again on the next refusal.
+func TestStuckWithFailedSaveRestsAndRetries(t *testing.T) {
+	e := newRenv(t, minerShip(C3, 40), control.RoleMiner)
+	e.warm()
+	heal := e.failManualSave()
+	e.refusePOST.Store(true)
+	e.start()
+	e.until(30*time.Minute, func() bool { return len(e.postsTo("extract")) == stuckAfter })
+
+	assert.Equal(t, control.ModeAuto, e.mode())
+	assert.Zero(t, containing(e.chronicle("error"), " is stuck "), "no false stuck entry")
+	assert.Empty(t, e.notes.kinds(), "no false stuck notice")
+	assert.Equal(t, "Resting 10m0s.", e.status().Detail)
+
+	heal()
+	e.until(30*time.Minute, func() bool { return e.mode() == control.ModeManual })
+	ex := e.postsTo("extract")
+	require.Len(t, ex, stuckAfter+1, "the next refusal goes stuck again")
+	assert.GreaterOrEqual(t, ex[stuckAfter].At.Sub(ex[stuckAfter-1].At), backoffMax)
+	assert.Equal(t, 1, containing(e.chronicle("error"), runShip+" is stuck and waits for your hand: Refused for the test."))
+	assert.Equal(t, []string{notify.KindShipStuck}, e.notes.kinds())
+}
+
+// A lost answer leaves the ship's cache stale, so the runner reads the ship
+// once after the rest before it plans again.
+func TestNetworkErrorRefreshesShip(t *testing.T) {
+	e := newRenv(t, minerShip(C3, 40), control.RoleMiner)
+	e.warm()
+	e.dropPOST.Store(1)
+	e.start()
+	e.until(10*time.Minute, func() bool { return len(e.postsTo("extract")) == 2 })
+	ex := e.postsTo("extract")
+	gets := 0
+	for _, c := range e.allCalls() {
+		if c.Method == http.MethodGet && c.Path == "/my/ships/"+runShip && c.At.After(ex[0].At) && !c.At.After(ex[1].At) {
+			gets++
+		}
+	}
+	assert.Equal(t, 1, gets, "one ship read between the lost answer and the next extract")
+	assert.GreaterOrEqual(t, ex[1].At.Sub(ex[0].At), 70*time.Second, "waits out the cooldown it learned")
+	assert.Empty(t, e.chronicle("error"))
 }

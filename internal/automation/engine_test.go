@@ -3,12 +3,14 @@ package automation
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/dragonginger10/spacetraders-command-center/internal/control"
 	"github.com/dragonginger10/spacetraders-command-center/internal/dispatch"
 	"github.com/dragonginger10/spacetraders-command-center/internal/fakest"
 	"github.com/dragonginger10/spacetraders-command-center/internal/tunables"
@@ -203,6 +205,7 @@ func TestEngineWaitsForLoaded(t *testing.T) {
 	require.ErrorIs(t, err, ErrNotRunning)
 
 	e.load(e.client)
+	e.loadContracts()
 	e.waitFor("runners", func() bool { return len(e.live()) == 2 })
 	e.settleAll()
 	assert.True(t, e.hasStatus(cmdShip))
@@ -251,4 +254,24 @@ func TestEngineStopWaits(t *testing.T) {
 	n, err := e.eng.Assign(e.ctx)
 	require.NoError(t, err)
 	assert.Equal(t, 1, n, "the command ship is bound; the satellite is not")
+}
+
+// On a fresh start the contracts arrive after the ships: no runner may plan
+// (a Contractor would negotiate) until they are in State.
+func TestEngineWaitsForContracts(t *testing.T) {
+	e := newEenv(t, nil, false, nil)
+	e.tune(quietTune)
+	require.NoError(t, e.d.Control.SetRole(e.ctx, cmdShip, control.RoleContractor))
+	e.load(e.client)
+	require.NoError(t, e.eng.Start(e.ctx))
+	time.Sleep(5 * time.Millisecond)
+	assert.Nil(t, e.eng.current(), "no runner before contracts are loaded")
+	assert.Empty(t, e.allCalls())
+
+	e.loadContracts()
+	e.waitFor("runners", func() bool { return len(e.live()) == 2 })
+	e.settleAll()
+	for _, c := range e.allCalls() {
+		assert.False(t, strings.HasSuffix(c.Path, "/negotiate/contract"), "the accepted pact is worked, not a new one sought")
+	}
 }

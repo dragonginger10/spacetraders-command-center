@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
 	"github.com/dragonginger10/spacetraders-command-center/internal/world"
@@ -102,13 +103,21 @@ func goalTravel(s Snapshot, dest, goal string) (Move, bool) {
 	return m, done
 }
 
+// activePact is the accepted procurement pact to work. The API keeps an
+// accepted pact past its deadline in the list; that one is lapsed.
 func activePact(s Snapshot) (fleet.Contract, bool) {
 	for _, c := range s.Contracts {
-		if c.Type == procurement && c.Accepted && !c.Fulfilled {
+		if c.Type == procurement && live(c, s.Now) {
 			return c, true
 		}
 	}
 	return fleet.Contract{}, false
+}
+
+// live reports whether c is accepted, not fulfilled and not past its
+// deadline.
+func live(c fleet.Contract, now time.Time) bool {
+	return c.Accepted && !c.Fulfilled && c.Deadline.After(now)
 }
 
 func offered(s Snapshot) bool {

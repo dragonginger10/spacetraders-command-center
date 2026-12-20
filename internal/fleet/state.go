@@ -32,6 +32,7 @@ type State struct {
 	shipObserved     map[string]time.Time
 	haveShips        bool
 	contracts        map[string]Contract
+	haveContracts    bool
 	contractObserved map[string]time.Time
 	status           Status
 	haveStatus       bool
@@ -48,7 +49,7 @@ func NewState(b *bus.Bus) *State {
 func (s *State) clear() {
 	s.agent, s.haveAgent, s.agentObserved = Agent{}, false, time.Time{}
 	s.ships, s.shipObserved, s.haveShips = map[string]Ship{}, map[string]time.Time{}, false
-	s.contracts, s.contractObserved = map[string]Contract{}, map[string]time.Time{}
+	s.contracts, s.contractObserved, s.haveContracts = map[string]Contract{}, map[string]time.Time{}, false
 	s.status, s.haveStatus = Status{}, false
 }
 
@@ -200,6 +201,7 @@ func (s *State) SetContracts(cs []Contract, observed time.Time) {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
 	s.mu.Lock()
+	s.haveContracts = true
 	listed := make(map[string]bool, len(cs))
 	var changed []Contract
 	for _, in := range cs {
@@ -318,6 +320,13 @@ func (s *State) Loaded() bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.haveAgent && s.haveShips
+}
+
+// ContractsLoaded is true once a contract list has been set, empty or not.
+func (s *State) ContractsLoaded() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.haveContracts
 }
 
 // Reset clears everything the State holds, observation times included,

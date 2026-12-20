@@ -120,3 +120,11 @@ func TestRefreshShipGoneRemoves(t *testing.T) {
 	_, ok := e.state.Ship("GHOST-1")
 	assert.False(t, ok)
 }
+
+// Auto pins Automation priority for every request made with it, world
+// reads included, whatever priority the parent context carried.
+func TestAutoPinsAutomationPriority(t *testing.T) {
+	ctx := actions.Auto(dispatch.WithPriority(context.Background(), dispatch.Manual))
+	assert.Equal(t, dispatch.Automation, dispatch.PriorityFrom(ctx))
+	assert.True(t, actions.IsAuto(ctx))
+}

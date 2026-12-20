@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/control"
+	"github.com/dragonginger10/spacetraders-command-center/internal/dispatch"
 	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
 )
 
@@ -16,11 +17,11 @@ var ErrYielded = errors.New("actions: not under automation")
 
 type autoKey struct{}
 
-// Auto marks ctx as automation. Actions called with it run at Automation
-// priority, do not take ships in hand, and yield to Manual ships and the
-// global pause.
+// Auto marks ctx as automation. Every request made with it, world reads
+// included, runs at Automation priority; actions called with it do not
+// take ships in hand, and yield to Manual ships and the global pause.
 func Auto(ctx context.Context) context.Context {
-	return context.WithValue(ctx, autoKey{}, true)
+	return context.WithValue(dispatch.WithPriority(ctx, dispatch.Automation), autoKey{}, true)
 }
 
 // IsAuto reports whether ctx was marked by Auto.
