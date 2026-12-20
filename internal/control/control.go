@@ -35,10 +35,12 @@ const (
 	RoleContractor = "CONTRACTOR"
 	RoleMiner      = "MINER"
 	RoleHauler     = "HAULER"
+	RoleProbe      = "PROBE"
+	RoleTrader     = "TRADER"
 )
 
 // Roles lists every role in display order.
-var Roles = []string{RoleNone, RoleContractor, RoleMiner, RoleHauler}
+var Roles = []string{RoleNone, RoleContractor, RoleMiner, RoleHauler, RoleProbe, RoleTrader}
 
 const pausedKey = "automation_paused"
 
@@ -53,6 +55,10 @@ func RoleLabel(role string) string {
 		return "Miner"
 	case RoleHauler:
 		return "Hauler"
+	case RoleProbe:
+		return "Probe"
+	case RoleTrader:
+		return "Trader"
 	}
 	return role
 }

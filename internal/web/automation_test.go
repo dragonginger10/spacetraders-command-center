@@ -31,7 +31,16 @@ func tuneForm() url.Values {
 		"junk":           {"ICE_WATER, QUARTZ_SAND"},
 		"assign_roles":   {control.RoleMiner, control.RoleHauler},
 		"max_ships":      {"12"},
-		"buy_type":       {"SHIP_LIGHT_HAULER"},
+		"target_probe":   {"auto"},
+		"target_trader":  {"2"},
+		"target_miner":   {"6"},
+		"target_hauler":  {"1"},
+		"type_probe":     {"SHIP_PROBE"},
+		"type_trader":    {"SHIP_LIGHT_HAULER"},
+		"type_miner":     {"SHIP_ORE_HOUND"},
+		"type_hauler":    {"SHIP_LIGHT_HAULER"},
+		"probe_interval": {"3"},
+		"price_max_age":  {"20"},
 	}
 }
 
@@ -122,14 +131,20 @@ func TestSettingsShowsTunableDefaults(t *testing.T) {
 	form := f[0]
 	for name, want := range map[string]string{
 		"credit_reserve": "30000", "sell_at": "90", "refuel_at": "50", "max_ships": "20",
-		"junk": "", "buy_type": "SHIP_MINING_DRONE",
+		"junk": "", "target_probe": "auto", "target_trader": "2", "target_miner": "6", "target_hauler": "1",
+		"type_probe": "SHIP_PROBE", "type_trader": "SHIP_LIGHT_HAULER", "type_miner": "SHIP_MINING_DRONE", "type_hauler": "SHIP_LIGHT_HAULER",
+		"probe_interval": "5", "price_max_age": "15",
 	} {
 		assert.Equal(t, []string{want}, fieldValues(f, name), name)
 		assert.Contains(t, form, `id="`+name+`"`, name)
+		if strings.HasPrefix(name, "target_") || strings.HasPrefix(name, "type_") {
+			assert.Contains(t, form, `id="`+name+`" name="`+name+`"`, name) // labelled by aria-label in the fleet table
+			continue
+		}
 		assert.Contains(t, form, `for="`+name+`"`, name)
 	}
 	assert.Regexp(t, `name="auto_assign"[^>]*checked`, form)
-	for _, r := range []string{control.RoleContractor, control.RoleMiner, control.RoleHauler} {
+	for _, r := range []string{control.RoleContractor, control.RoleMiner, control.RoleHauler, control.RoleProbe, control.RoleTrader} {
 		assert.Regexp(t, `name="assign_roles" value="`+r+`"[^>]*checked`, form, r)
 		assert.Contains(t, form, control.RoleLabel(r))
 	}
@@ -156,7 +171,10 @@ func TestSettingsSavesTunables(t *testing.T) {
 	assert.Equal(t, tunables.Tunables{
 		CreditReserve: 45000, SellAt: 80, RefuelAt: 40, MaxShips: 12,
 		Junk: []string{"ICE_WATER", "QUARTZ_SAND"}, AssignRoles: []string{control.RoleMiner, control.RoleHauler},
-		AutoAssign: false, BuyType: "SHIP_LIGHT_HAULER",
+		AutoAssign:    false,
+		Targets:       map[string]int{"PROBE": tunables.TargetAuto, "TRADER": 2, "MINER": 6, "HAULER": 1},
+		ShipTypes:     map[string]string{"PROBE": "SHIP_PROBE", "TRADER": "SHIP_LIGHT_HAULER", "MINER": "SHIP_ORE_HOUND", "HAULER": "SHIP_LIGHT_HAULER"},
+		ProbeInterval: 3 * time.Minute, PriceMaxAge: 20 * time.Minute,
 	}, got)
 
 	// The page shows what was saved.
@@ -381,4 +399,33 @@ func TestRolesFieldset(t *testing.T) {
 	require.Len(t, f, 1)
 	assert.Regexp(t, `(?s)<fieldset[^>]*>\s*<legend>Roles auto-assign may bind</legend>.*name="assign_roles".*</fieldset>`, f[0])
 	assert.NotContains(t, f[0], "<p>Roles auto-assign may bind</p>")
+}
+
+func TestSettingsFleetMixForm(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	body := e.do("GET", "/settings", nil, nil).Body.String()
+	f := forms(body, "/settings/automation")
+	require.Len(t, f, 1)
+	for _, h := range []string{"Role", "Target", "Ship type", "Probe interval (minutes)", "Price max age (minutes)"} {
+		assert.Contains(t, f[0], h)
+	}
+	for _, l := range []string{"Probe", "Trader", "Miner", "Hauler"} {
+		assert.Contains(t, f[0], "<td>"+l+"</td>")
+	}
+	assert.NotContains(t, f[0], "buy_type")
+
+	bad := tuneForm()
+	bad.Set("target_trader", "x")
+	body = e.do("POST", "/settings/automation", bad, nil).Body.String()
+	assert.Contains(t, body, "Trader target must be a whole number from 0 to 500.")
+	i := strings.Index(body, `name="target_trader"`)
+	require.Positive(t, i)
+	assert.Contains(t, body[i:i+300], "Trader target must be a whole number")
+	assert.Equal(t, []string{"x"}, fieldValues(forms(body, "/settings/automation"), "target_trader"))
+	_, err := e.st.Q.GetSetting(context.Background(), "tune_target_trader")
+	assert.Error(t, err, "nothing saved")
+
+	body = e.do("POST", "/settings/automation", tuneForm(), nil).Body.String()
+	assert.Contains(t, body, "The fleet&#39;s will is set.")
 }

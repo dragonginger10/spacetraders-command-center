@@ -8,16 +8,24 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/control"
 	"github.com/dragonginger10/spacetraders-command-center/internal/store"
 	"github.com/dragonginger10/spacetraders-command-center/internal/store/db"
 )
+
+// TargetAuto is the probe target that means "one per watched waypoint".
+const TargetAuto = -1
+
+// Buyable lists the roles the commander buys ships for, in tie-break order.
+var Buyable = []string{control.RoleProbe, control.RoleTrader, control.RoleMiner, control.RoleHauler}
 
 // Tunables are the automation settings.
 type Tunables struct {
@@ -28,7 +36,10 @@ type Tunables struct {
 	Junk          []string // goods cast out instead of sold
 	AssignRoles   []string // roles auto-assign may bind
 	AutoAssign    bool
-	BuyType       string // ship type the commander buys
+	Targets       map[string]int    // buyable role -> ships wanted (PROBE may be TargetAuto)
+	ShipTypes     map[string]string // buyable role -> ship type bought for it
+	ProbeInterval time.Duration     // how often a probe re-reads its market
+	PriceMaxAge   time.Duration     // prices older than this are stale
 }
 
 // Settings keys.
@@ -40,31 +51,42 @@ const (
 	keyAutoAssign = "tune_auto_assign"
 	keyRoles      = "tune_assign_roles"
 	keyMaxShips   = "tune_max_ships"
-	keyBuyType    = "tune_buy_type"
+	keyInterval   = "tune_probe_interval"
+	keyMaxAge     = "tune_price_max_age"
 )
 
 // Error copy, shown to the user verbatim.
 const (
-	msgReserve = "Credit reserve must be a whole number, 0 or more."
-	msgSellAt  = "Sell threshold must be between 1 and 100."
-	msgRefuel  = "Refuel threshold must be between 0 and 100."
-	msgJunk    = "Junk must be good symbols separated by commas."
-	msgRoles   = "Auto-assign may use only Contractor, Miner and Hauler."
-	msgMax     = "Fleet limit must be between 0 and 500."
-	msgBuyType = "Ship type must look like SHIP_MINING_DRONE."
+	msgReserve  = "Credit reserve must be a whole number, 0 or more."
+	msgSellAt   = "Sell threshold must be between 1 and 100."
+	msgRefuel   = "Refuel threshold must be between 0 and 100."
+	msgJunk     = "Junk must be good symbols separated by commas."
+	msgRoles    = "Auto-assign may use only Contractor, Miner, Hauler, Probe and Trader."
+	msgMax      = "Fleet limit must be between 0 and 500."
+	msgInterval = "Probe interval must be between 1 and 60 minutes."
+	msgMaxAge   = "Price max age must be between 1 and 1440 minutes."
+	msgAgeOver  = "Price max age must be longer than the probe interval."
 )
+
+const maxTarget = 500
 
 var (
 	symbolRE  = regexp.MustCompile(`^[A-Z0-9_]+$`)
 	shipTypRE = regexp.MustCompile(`^SHIP_[A-Z0-9_]+$`)
 
-	assignable = []string{control.RoleContractor, control.RoleMiner, control.RoleHauler}
+	assignable = []string{control.RoleContractor, control.RoleMiner, control.RoleHauler, control.RoleProbe, control.RoleTrader}
+
+	defaultTargets = map[string]int{control.RoleProbe: TargetAuto, control.RoleTrader: 2, control.RoleMiner: 6, control.RoleHauler: 1}
+	defaultTypes   = map[string]string{
+		control.RoleProbe: "SHIP_PROBE", control.RoleTrader: "SHIP_LIGHT_HAULER",
+		control.RoleMiner: "SHIP_MINING_DRONE", control.RoleHauler: "SHIP_LIGHT_HAULER",
+	}
 )
 
 // FieldError is one problem with one form field.
 type FieldError struct{ Field, Message string }
 
-// Defaults returns the default tunables.
+// Defaults returns the default tunables, with fresh maps on every call.
 func Defaults() Tunables {
 	return Tunables{
 		CreditReserve: 30000,
@@ -73,7 +95,10 @@ func Defaults() Tunables {
 		AutoAssign:    true,
 		AssignRoles:   slices.Clone(assignable),
 		MaxShips:      20,
-		BuyType:       "SHIP_MINING_DRONE",
+		Targets:       maps.Clone(defaultTargets),
+		ShipTypes:     maps.Clone(defaultTypes),
+		ProbeInterval: 5 * time.Minute,
+		PriceMaxAge:   15 * time.Minute,
 	}
 }
 
@@ -82,6 +107,38 @@ func (t Tunables) IsJunk(good string) bool { return slices.Contains(t.Junk, good
 
 // MayAssign reports whether auto-assign may bind role.
 func (t Tunables) MayAssign(role string) bool { return slices.Contains(t.AssignRoles, role) }
+
+func targetField(role string) string { return "target_" + strings.ToLower(role) }
+func typeField(role string) string   { return "type_" + strings.ToLower(role) }
+func targetKey(role string) string   { return "tune_" + targetField(role) }
+func typeKey(role string) string     { return "tune_" + typeField(role) }
+
+func targetMsg(role string) string {
+	if role == control.RoleProbe {
+		return "Probe target must be auto or a whole number from 0 to 500."
+	}
+	return control.RoleLabel(role) + " target must be a whole number from 0 to 500."
+}
+
+func typeMsg(role string) string {
+	return control.RoleLabel(role) + " ship type must look like " + defaultTypes[role] + "."
+}
+
+func validTarget(role string, n int) bool {
+	return (n >= 0 && n <= maxTarget) || (role == control.RoleProbe && n == TargetAuto)
+}
+
+func validInterval(d time.Duration) bool { return d >= time.Minute && d <= 60*time.Minute }
+func validMaxAge(d time.Duration) bool   { return d >= time.Minute && d <= 1440*time.Minute }
+
+// fieldOrder is the settings form's order, which errors are reported in.
+func fieldOrder() []string {
+	order := []string{"credit_reserve", "sell_at", "refuel_at", "junk", "assign_roles", "max_ships"}
+	for _, r := range Buyable {
+		order = append(order, targetField(r), typeField(r))
+	}
+	return append(order, "probe_interval", "price_max_age")
+}
 
 // Validate returns one error per invalid field, in form order.
 func (t Tunables) Validate() []FieldError {
@@ -111,8 +168,23 @@ func (t Tunables) Validate() []FieldError {
 	if t.MaxShips < 0 || t.MaxShips > 500 {
 		add("max_ships", msgMax)
 	}
-	if !shipTypRE.MatchString(t.BuyType) {
-		add("buy_type", msgBuyType)
+	for _, r := range Buyable {
+		if n, ok := t.Targets[r]; !ok || !validTarget(r, n) {
+			add(targetField(r), targetMsg(r))
+		}
+		if !shipTypRE.MatchString(t.ShipTypes[r]) {
+			add(typeField(r), typeMsg(r))
+		}
+	}
+	okInterval := validInterval(t.ProbeInterval)
+	if !okInterval {
+		add("probe_interval", msgInterval)
+	}
+	switch {
+	case !validMaxAge(t.PriceMaxAge):
+		add("price_max_age", msgMaxAge)
+	case okInterval && t.PriceMaxAge <= t.ProbeInterval:
+		add("price_max_age", msgAgeOver)
 	}
 	return errs
 }
@@ -177,18 +249,58 @@ func Parse(form url.Values) (Tunables, []FieldError) {
 			t.AssignRoles = append(t.AssignRoles, r)
 		}
 	}
-	t.BuyType = strings.TrimSpace(form.Get("buy_type"))
+	for _, r := range Buyable {
+		field := targetField(r)
+		v := strings.TrimSpace(form.Get(field))
+		if n, ok := parseTarget(r, v); ok {
+			t.Targets[r] = n
+		} else {
+			bad[field] = true
+			errs = append(errs, FieldError{field, targetMsg(r)})
+		}
+		t.ShipTypes[r] = strings.TrimSpace(form.Get(typeField(r)))
+	}
+	if n, ok := atoi("probe_interval"); ok {
+		t.ProbeInterval = time.Duration(n) * time.Minute
+	} else {
+		errs = append(errs, FieldError{"probe_interval", msgInterval})
+	}
+	if n, ok := atoi("price_max_age"); ok {
+		t.PriceMaxAge = time.Duration(n) * time.Minute
+	} else {
+		errs = append(errs, FieldError{"price_max_age", msgMaxAge})
+	}
 
 	for _, e := range t.Validate() {
 		if !bad[e.Field] {
 			errs = append(errs, e)
 		}
 	}
-	order := []string{"credit_reserve", "sell_at", "refuel_at", "junk", "assign_roles", "max_ships", "buy_type"}
+	order := fieldOrder()
 	slices.SortStableFunc(errs, func(a, b FieldError) int {
 		return slices.Index(order, a.Field) - slices.Index(order, b.Field)
 	})
 	return t, errs
+}
+
+// parseTarget reads a target: a whole number, or for the probe "auto" in
+// any case. ok is false when v is neither (range is checked by Validate).
+func parseTarget(role, v string) (int, bool) {
+	if role == control.RoleProbe && strings.EqualFold(v, "auto") {
+		return TargetAuto, true
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		return 0, false
+	}
+	return n, true
+}
+
+func formatTarget(n int) string {
+	if n == TargetAuto {
+		return "auto"
+	}
+	return strconv.Itoa(n)
 }
 
 // Store reads and writes tunables in the settings table.
@@ -280,13 +392,47 @@ func (s *Store) Load(ctx context.Context) (Tunables, error) {
 			t.MaxShips = n
 			return true
 		}},
-		{keyBuyType, func(v string) bool {
-			if !shipTypRE.MatchString(v) {
+		{keyInterval, func(v string) bool {
+			n, err := strconv.Atoi(v)
+			if err != nil || !validInterval(time.Duration(n)*time.Minute) {
 				return false
 			}
-			t.BuyType = v
+			t.ProbeInterval = time.Duration(n) * time.Minute
 			return true
 		}},
+		{keyMaxAge, func(v string) bool {
+			n, err := strconv.Atoi(v)
+			if err != nil || !validMaxAge(time.Duration(n)*time.Minute) {
+				return false
+			}
+			t.PriceMaxAge = time.Duration(n) * time.Minute
+			return true
+		}},
+	}
+	for _, r := range Buyable {
+		keys = append(keys,
+			struct {
+				key  string
+				load func(v string) bool
+			}{targetKey(r), func(v string) bool {
+				n, ok := parseTarget(r, v)
+				if !ok || !validTarget(r, n) {
+					return false
+				}
+				t.Targets[r] = n
+				return true
+			}},
+			struct {
+				key  string
+				load func(v string) bool
+			}{typeKey(r), func(v string) bool {
+				if !shipTypRE.MatchString(v) {
+					return false
+				}
+				t.ShipTypes[r] = v
+				return true
+			}},
+		)
 	}
 	for _, k := range keys {
 		v, ok, err := s.get(ctx, s.s.Q, k.key)
@@ -296,6 +442,11 @@ func (s *Store) Load(ctx context.Context) (Tunables, error) {
 		if ok && !k.load(v) {
 			s.log.Warn("ignoring unusable tunable; using default", "key", k.key)
 		}
+	}
+	if t.PriceMaxAge <= t.ProbeInterval {
+		s.log.Warn("ignoring price max age not over probe interval; using defaults", "key", keyMaxAge)
+		d := Defaults()
+		t.ProbeInterval, t.PriceMaxAge = d.ProbeInterval, d.PriceMaxAge
 	}
 	return t, nil
 }
@@ -323,7 +474,11 @@ func (s *Store) Save(ctx context.Context, t Tunables) error {
 		{keyAutoAssign, strconv.FormatBool(t.AutoAssign)},
 		{keyRoles, strings.Join(t.AssignRoles, ",")},
 		{keyMaxShips, strconv.Itoa(t.MaxShips)},
-		{keyBuyType, t.BuyType},
+		{keyInterval, strconv.Itoa(int(t.ProbeInterval / time.Minute))},
+		{keyMaxAge, strconv.Itoa(int(t.PriceMaxAge / time.Minute))},
+	}
+	for _, r := range Buyable {
+		vals = append(vals, struct{ k, v string }{targetKey(r), formatTarget(t.Targets[r])}, struct{ k, v string }{typeKey(r), t.ShipTypes[r]})
 	}
 	for _, kv := range vals {
 		if err := q.PutSetting(ctx, db.PutSettingParams{Key: kv.k, Value: kv.v}); err != nil {

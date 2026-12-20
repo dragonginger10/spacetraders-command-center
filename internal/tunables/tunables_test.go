@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/store"
 	"github.com/dragonginger10/spacetraders-command-center/internal/store/db"
@@ -30,8 +31,10 @@ func TestDefaults(t *testing.T) {
 	}
 	want := tunables.Tunables{
 		CreditReserve: 30000, SellAt: 90, RefuelAt: 50, MaxShips: 20,
-		AutoAssign: true, AssignRoles: []string{"CONTRACTOR", "MINER", "HAULER"},
-		BuyType: "SHIP_MINING_DRONE",
+		AutoAssign: true, AssignRoles: []string{"CONTRACTOR", "MINER", "HAULER", "PROBE", "TRADER"},
+		Targets:   map[string]int{"PROBE": tunables.TargetAuto, "TRADER": 2, "MINER": 6, "HAULER": 1},
+		ShipTypes: map[string]string{"PROBE": "SHIP_PROBE", "TRADER": "SHIP_LIGHT_HAULER", "MINER": "SHIP_MINING_DRONE", "HAULER": "SHIP_LIGHT_HAULER"},
+		ProbeInterval: 5 * time.Minute, PriceMaxAge: 15 * time.Minute,
 	}
 	d := tunables.Defaults()
 	if !reflect.DeepEqual(d, want) || len(d.Junk) != 0 {
@@ -48,7 +51,10 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	in := tunables.Tunables{
 		CreditReserve: 1234, SellAt: 75, RefuelAt: 0, MaxShips: 0,
 		Junk: []string{"ICE_WATER", "QUARTZ_SAND"}, AutoAssign: false,
-		AssignRoles: []string{"MINER"}, BuyType: "SHIP_ORE_HOUND",
+		AssignRoles: []string{"MINER"},
+		Targets:   map[string]int{"PROBE": 3, "TRADER": 0, "MINER": 8, "HAULER": 2},
+		ShipTypes: map[string]string{"PROBE": "SHIP_PROBE", "TRADER": "SHIP_COMMAND_FRIGATE", "MINER": "SHIP_ORE_HOUND", "HAULER": "SHIP_LIGHT_HAULER"},
+		ProbeInterval: 2 * time.Minute, PriceMaxAge: 30 * time.Minute,
 	}
 	if err := ts.Save(ctx, in); err != nil {
 		t.Fatal(err)
@@ -98,16 +104,14 @@ func TestParseValidates(t *testing.T) {
 		{"refuel_at", "101", "Refuel threshold must be between 0 and 100."},
 		{"junk", "ICE WATER", "Junk must be good symbols separated by commas."},
 		{"junk", "ice-water", "Junk must be good symbols separated by commas."},
-		{"assign_roles", "MINER,NONE", "Auto-assign may use only Contractor, Miner and Hauler."},
+		{"assign_roles", "MINER,NONE", "Auto-assign may use only Contractor, Miner, Hauler, Probe and Trader."},
 		{"max_ships", "501", "Fleet limit must be between 0 and 500."},
 		{"max_ships", "-1", "Fleet limit must be between 0 and 500."},
-		{"buy_type", "MINING_DRONE", "Ship type must look like SHIP_MINING_DRONE."},
-		{"buy_type", "", "Ship type must look like SHIP_MINING_DRONE."},
 	}
 	for _, c := range cases {
 		form := url.Values{
 			"credit_reserve": {"30000"}, "sell_at": {"90"}, "refuel_at": {"50"},
-			"max_ships": {"20"}, "buy_type": {"SHIP_MINING_DRONE"},
+			"max_ships": {"20"},
 			"auto_assign": {"on"}, "assign_roles": {"MINER"},
 		}
 		if c.field == "assign_roles" {
@@ -115,7 +119,7 @@ func TestParseValidates(t *testing.T) {
 		} else {
 			form.Set(c.field, c.val)
 		}
-		_, errs := tunables.Parse(form)
+		_, errs := tunables.Parse(withFleet(form))
 		if len(errs) != 1 || errs[0].Field != c.field || errs[0].Message != c.msg {
 			t.Errorf("%s=%q: errs = %+v, want %q", c.field, c.val, errs, c.msg)
 		}
@@ -125,10 +129,10 @@ func TestParseValidates(t *testing.T) {
 func TestParseValid(t *testing.T) {
 	form := url.Values{
 		"credit_reserve": {" 500 "}, "sell_at": {"100"}, "refuel_at": {"0"},
-		"max_ships": {"0"}, "buy_type": {"SHIP_ORE_HOUND"}, "junk": {""},
+		"max_ships": {"0"}, "junk": {""},
 		"assign_roles": {"HAULER", "MINER"},
 	}
-	got, errs := tunables.Parse(form)
+	got, errs := tunables.Parse(withFleet(form))
 	if len(errs) != 0 {
 		t.Fatal(errs)
 	}
@@ -141,10 +145,10 @@ func TestParseValid(t *testing.T) {
 func TestParseJunkNormalises(t *testing.T) {
 	v := url.Values{
 		"credit_reserve": {"1"}, "sell_at": {"90"}, "refuel_at": {"50"},
-		"max_ships": {"1"}, "buy_type": {"SHIP_MINING_DRONE"},
+		"max_ships": {"1"},
 		"junk": {" ice_water, QUARTZ_SAND,ice_water"},
 	}
-	got, errs := tunables.Parse(v)
+	got, errs := tunables.Parse(withFleet(v))
 	if len(errs) != 0 {
 		t.Fatal(errs)
 	}
@@ -156,7 +160,7 @@ func TestParseJunkNormalises(t *testing.T) {
 func TestCorruptValueFallsBack(t *testing.T) {
 	ctx := context.Background()
 	ts, s := newStore(t)
-	for k, v := range map[string]string{"tune_sell_at": "abc", "tune_max_ships": "9999", "tune_buy_type": "nope", "tune_refuel_at": "20"} {
+	for k, v := range map[string]string{"tune_sell_at": "abc", "tune_max_ships": "9999", "tune_type_miner": "nope", "tune_refuel_at": "20"} {
 		if err := s.Q.PutSetting(ctx, db.PutSettingParams{Key: k, Value: v}); err != nil {
 			t.Fatal(err)
 		}
@@ -165,7 +169,7 @@ func TestCorruptValueFallsBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.SellAt != 90 || got.MaxShips != 20 || got.BuyType != "SHIP_MINING_DRONE" || got.RefuelAt != 20 {
+	if got.SellAt != 90 || got.MaxShips != 20 || got.ShipTypes["MINER"] != "SHIP_MINING_DRONE" || got.RefuelAt != 20 {
 		t.Fatalf("got %+v", got)
 	}
 }

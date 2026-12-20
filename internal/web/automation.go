@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/actions"
 	"github.com/dragonginger10/spacetraders-command-center/internal/automation"
@@ -65,24 +66,48 @@ type roleCheck struct {
 	Checked      bool
 }
 
+// fleetRow is one buyable role's target and ship type on the form.
+type fleetRow struct {
+	Role, Label, Target, Type string
+	TargetField, TypeField    string
+	TargetErr, TypeErr        string
+}
+
 // willView is the Fleet's Will form: the values as text, so a rejected post
 // shows what was typed, and each field's error.
 type willView struct {
 	CreditReserve, SellAt, RefuelAt, MaxShips string
-	Junk, BuyType                             string
+	Junk                                      string
+	ProbeInterval, PriceMaxAge                string
 	AutoAssign                                bool
 	Roles                                     []roleCheck
+	Fleet                                     []fleetRow
 	Errors                                    map[string]string
 	Note                                      string // a load problem, shown above the form
 }
 
 func roleChecks(checked []string) []roleCheck {
 	var out []roleCheck
-	for _, r := range []string{control.RoleContractor, control.RoleMiner, control.RoleHauler} {
+	for _, r := range []string{control.RoleContractor, control.RoleMiner, control.RoleHauler, control.RoleProbe, control.RoleTrader} {
 		out = append(out, roleCheck{Value: r, Label: control.RoleLabel(r), Checked: slices.Contains(checked, r)})
 	}
 	return out
 }
+
+// fleetRows builds the fleet table from each role's target and type text.
+func fleetRows(target, typ func(role string) string) []fleetRow {
+	out := make([]fleetRow, 0, len(tunables.Buyable))
+	for _, r := range tunables.Buyable {
+		low := strings.ToLower(r)
+		out = append(out, fleetRow{
+			Role: r, Label: control.RoleLabel(r), Target: target(r), Type: typ(r),
+			TargetField: "target_" + low, TypeField: "type_" + low,
+		})
+	}
+	return out
+}
+
+func minutes(d time.Duration) string { return strconv.Itoa(int(d / time.Minute)) }
 
 // willFrom shows stored tunables.
 func willFrom(t tunables.Tunables) *willView {
@@ -92,10 +117,17 @@ func willFrom(t tunables.Tunables) *willView {
 		RefuelAt:      strconv.Itoa(t.RefuelAt),
 		MaxShips:      strconv.Itoa(t.MaxShips),
 		Junk:          strings.Join(t.Junk, ","),
-		BuyType:       t.BuyType,
+		ProbeInterval: minutes(t.ProbeInterval),
+		PriceMaxAge:   minutes(t.PriceMaxAge),
 		AutoAssign:    t.AutoAssign,
 		Roles:         roleChecks(t.AssignRoles),
-		Errors:        map[string]string{},
+		Fleet: fleetRows(func(r string) string {
+			if n := t.Targets[r]; n != tunables.TargetAuto {
+				return strconv.Itoa(n)
+			}
+			return "auto"
+		}, func(r string) string { return t.ShipTypes[r] }),
+		Errors: map[string]string{},
 	}
 }
 
@@ -107,15 +139,23 @@ func willPosted(f url.Values, errs []tunables.FieldError) *willView {
 		RefuelAt:      f.Get("refuel_at"),
 		MaxShips:      f.Get("max_ships"),
 		Junk:          f.Get("junk"),
-		BuyType:       f.Get("buy_type"),
+		ProbeInterval: f.Get("probe_interval"),
+		PriceMaxAge:   f.Get("price_max_age"),
 		AutoAssign:    f.Get("auto_assign") == "on",
 		Roles:         roleChecks(f["assign_roles"]),
-		Errors:        map[string]string{},
+		Fleet: fleetRows(
+			func(r string) string { return f.Get("target_" + strings.ToLower(r)) },
+			func(r string) string { return f.Get("type_" + strings.ToLower(r)) }),
+		Errors: map[string]string{},
 	}
 	for _, e := range errs {
 		if _, seen := v.Errors[e.Field]; !seen {
 			v.Errors[e.Field] = e.Message
 		}
+	}
+	for i := range v.Fleet {
+		v.Fleet[i].TargetErr = v.Errors[v.Fleet[i].TargetField]
+		v.Fleet[i].TypeErr = v.Errors[v.Fleet[i].TypeField]
 	}
 	return v
 }

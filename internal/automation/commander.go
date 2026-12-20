@@ -350,7 +350,7 @@ func (c *commander) reachable(ctx context.Context, systems []string) (map[string
 	return out, nil
 }
 
-// buy purchases BuyType at a shipyard where one of our ships is, when the
+// buy purchases the Miner ship type at a shipyard where one of our ships is, when the
 // fleet is under MaxShips and the price leaves CreditReserve.
 func (c *commander) buy(ctx context.Context, tune tunables.Tunables, credits int64) (bool, error) {
 	ships := c.d.State.Ships()
@@ -382,7 +382,7 @@ func (c *commander) buy(ctx context.Context, tune tunables.Tunables, credits int
 		if !ok || !slices.Contains(w.Traits, traitShipyard) {
 			continue
 		}
-		price, ok, err := c.price(actx, wp, tune.BuyType)
+		price, ok, err := c.price(actx, wp, tune.ShipTypes[control.RoleMiner])
 		if err != nil {
 			if stopping(ctx, err) {
 				return true, err
@@ -399,7 +399,7 @@ func (c *commander) buy(ctx context.Context, tune tunables.Tunables, credits int
 			continue
 		}
 		return c.act(ctx, purchaseKey, func() error {
-			res, err := c.d.Actions.PurchaseShip(actx, tune.BuyType, wp)
+			res, err := c.d.Actions.PurchaseShip(actx, tune.ShipTypes[control.RoleMiner], wp)
 			if err == nil {
 				c.notify(ctx, notify.KindShipBought, res.Message)
 			}

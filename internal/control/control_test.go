@@ -3,6 +3,7 @@ package control_test
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -68,7 +69,7 @@ func TestDefaults(t *testing.T) {
 		control.RoleLabel(control.RoleMiner) != "Miner" || control.RoleLabel(control.RoleContractor) != "Contractor" {
 		t.Fatal("labels")
 	}
-	if len(control.Roles) != 4 || control.Roles[0] != control.RoleNone {
+	if len(control.Roles) != 6 || control.Roles[0] != control.RoleNone {
 		t.Fatalf("roles %v", control.Roles)
 	}
 }
@@ -160,5 +161,22 @@ func TestAll(t *testing.T) {
 	if len(all) != 2 || all["A-1"].Role != control.RoleHauler || all["A-1"].Mode != control.ModeAuto ||
 		all["B-2"].Mode != control.ModeManual || all["B-2"].Role != control.RoleNone {
 		t.Fatalf("all %+v", all)
+	}
+}
+
+func TestRolesIncludeProbeAndTrader(t *testing.T) {
+	ctx := context.Background()
+	c, _, _ := newControl(t)
+	for _, r := range []string{control.RoleProbe, control.RoleTrader} {
+		if err := c.SetRole(ctx, "A-1", r); err != nil {
+			t.Fatalf("%s: %v", r, err)
+		}
+	}
+	if control.RoleLabel("PROBE") != "Probe" || control.RoleLabel("TRADER") != "Trader" {
+		t.Fatal("labels")
+	}
+	want := []string{"NONE", "CONTRACTOR", "MINER", "HAULER", "PROBE", "TRADER"}
+	if strings.Join(control.Roles, ",") != strings.Join(want, ",") {
+		t.Fatalf("Roles %v", control.Roles)
 	}
 }

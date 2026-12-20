@@ -67,9 +67,26 @@
       <input id="max_ships" name="max_ships" value="{{.MaxShips}}" type="text" inputmode="numeric" autocomplete="off">
       {{with index .Errors "max_ships"}}<p class="error">{{.}}</p>{{end}}
 
-      <label for="buy_type">Ship type to buy</label>
-      <input id="buy_type" name="buy_type" value="{{.BuyType}}" type="text" autocomplete="off">
-      {{with index .Errors "buy_type"}}<p class="error">{{.}}</p>{{end}}
+      <table class="result__table fleet-mix">
+        <thead><tr><th scope="col">Role</th><th scope="col">Target</th><th scope="col">Ship type</th></tr></thead>
+        <tbody>
+        {{range .Fleet}}<tr>
+          <td>{{.Label}}</td>
+          <td><input id="{{.TargetField}}" name="{{.TargetField}}" value="{{.Target}}" type="text" autocomplete="off" aria-label="{{.Label}} target">
+            {{with .TargetErr}}<p class="error">{{.}}</p>{{end}}</td>
+          <td><input id="{{.TypeField}}" name="{{.TypeField}}" value="{{.Type}}" type="text" autocomplete="off" aria-label="{{.Label}} ship type">
+            {{with .TypeErr}}<p class="error">{{.}}</p>{{end}}</td>
+        </tr>
+        {{end}}</tbody>
+      </table>
+
+      <label for="probe_interval">Probe interval (minutes)</label>
+      <input id="probe_interval" name="probe_interval" value="{{.ProbeInterval}}" type="text" inputmode="numeric" autocomplete="off">
+      {{with index .Errors "probe_interval"}}<p class="error">{{.}}</p>{{end}}
+
+      <label for="price_max_age">Price max age (minutes)</label>
+      <input id="price_max_age" name="price_max_age" value="{{.PriceMaxAge}}" type="text" inputmode="numeric" autocomplete="off">
+      {{with index .Errors "price_max_age"}}<p class="error">{{.}}</p>{{end}}
       {{with index $.Data.Done "will"}}<p class="ok">{{.}}</p>{{end}}
 
       <button type="submit">Set the fleet's will</button>
