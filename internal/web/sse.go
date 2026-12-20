@@ -16,6 +16,7 @@ import (
 	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
 	"github.com/dragonginger10/spacetraders-command-center/internal/format"
 	"github.com/dragonginger10/spacetraders-command-center/internal/history"
+	"github.com/dragonginger10/spacetraders-command-center/internal/reset"
 )
 
 // pingInterval is how often an idle stream gets a comment line. A var so tests can shorten it.
@@ -117,6 +118,11 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 
 // messages maps one bus event to the SSE messages it produces.
 func (s *server) messages(ctx context.Context, ev bus.Event) []sseMsg {
+	// A reset changes every page; the browser reloads. The totals stay on the
+	// server.
+	if ev.Type == reset.EventReset {
+		return []sseMsg{{"reset", struct{}{}}}
+	}
 	if ev.Type == control.EventPause {
 		paused, _ := ev.Payload.(bool)
 		st, _ := s.State.Status()

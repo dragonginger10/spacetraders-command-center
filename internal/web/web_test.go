@@ -32,6 +32,7 @@ import (
 	"github.com/dragonginger10/spacetraders-command-center/internal/game"
 	"github.com/dragonginger10/spacetraders-command-center/internal/history"
 	"github.com/dragonginger10/spacetraders-command-center/internal/notify"
+	"github.com/dragonginger10/spacetraders-command-center/internal/reset"
 	"github.com/dragonginger10/spacetraders-command-center/internal/stapi"
 	"github.com/dragonginger10/spacetraders-command-center/internal/store"
 	"github.com/dragonginger10/spacetraders-command-center/internal/store/db"
@@ -87,6 +88,7 @@ type env struct {
 	ctl    *control.Control
 	tune   *tunables.Store
 	auto   *automation.Engine
+	deps   Deps
 	failed sync.Map // path -> status code the proxy injects
 	after  sync.Map // path -> func() the proxy runs after forwarding
 }
@@ -154,7 +156,7 @@ func newEnv(t *testing.T, o ...setupOpts) *env {
 		Store: st, Bus: e.bus, Notifier: notify.Log{Logger: logger}, Clock: clock.Real{}, Logger: logger,
 	})
 	t.Cleanup(func() { _ = e.auto.Stop(context.Background()) })
-	e.h = New(Deps{
+	e.deps = Deps{
 		Config:     config.Config{AuthHeader: "Remote-User", AuthDisabled: opt.authDisabled, KeyFile: "/data/secret.key"},
 		Onboarder:  game.NewOnboarder(client, tok, st, logger),
 		Tokens:     tok,
@@ -169,7 +171,9 @@ func newEnv(t *testing.T, o ...setupOpts) *env {
 		Control:    e.ctl,
 		Automation: e.auto,
 		Tunables:   e.tune,
-	})
+		Reset:      reset.New(reset.Options{Store: st, Logger: logger}),
+	}
+	e.h = New(e.deps)
 	return e
 }
 

@@ -30,6 +30,7 @@
   <span class="user">{{.User}}</span>
 </header>
 {{template "pause-banner" .Paused}}
+{{if .Refused}}<p class="banner" id="refused-banner" role="alert">SpaceTraders refused the agent token. The fleet is stilled until you set a new one in Settings.</p>{{end}}
 <main>
 {{template "content" .}}
 </main>

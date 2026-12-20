@@ -123,6 +123,16 @@ The server polls the SpaceTraders API in the background. All of these calls use 
 
 Each ship arrival also triggers one extra re-fetch of that ship. In steady state, with up to 20 ships and 20 contracts (one page each), this is about 3 to 4 requests per minute, far below the default limit of 2 requests per second. Credits per hour needs 5 minutes of credit samples before it shows a value.
 
+## Server resets
+
+SpaceTraders resets its universe from time to time. Every agent, ship and agent token is deleted. The command center handles a reset by itself:
+
+- **Detection.** A reset is confirmed only when the server status (`GET /`, fetched every 10 minutes) reports a reset date different from the stored one. A 401 on a call made with the stored agent token also triggers one status check, at most one per minute.
+- **What happens.** The engine stops. The old reset's totals (callsign, faction, dates, final and peak credits, ships, pacts sealed, API calls) are saved to **The Annals** (`/history`). The per-reset data (the agent, the Chronicle, credit history, waypoints, markets, shipyards, surveys, transactions, ship modes and roles, the API call count) is cleared. The server registers a new agent with the stored account token and the default callsign and faction from Settings, then starts the engine again. Open pages reload, and the Chronicle and the notifier report the reset. A stilled fleet stays stilled until you wake it.
+- **Kept.** Settings (including the pause, the defaults and the tunables), the account token and The Annals.
+- **Registration fails.** If SpaceTraders refuses the registration (for example, the default callsign is taken), every page goes to `/setup`, which explains why. Pick another callsign there; the stored account token is kept if you leave its field blank. A network or server error is retried after 1 minute, then twice as long each time, up to 30 minutes. If the process stops mid-reset, it finishes the registration on the next start.
+- **Refused token, no reset.** If SpaceTraders refuses the agent token and the reset date has not changed, nothing is cleared. The fleet is stilled and every page shows a banner until you set a new agent token in Settings. Saving the token removes the banner; wake the fleet yourself.
+
 ## Trying it without a token
 
 `just dev` builds and starts a fake SpaceTraders API (`stcc-fake`, on `127.0.0.1:8090`) and runs `stcc` against it with data in `./data-dev`. The fake prints its account token on startup. Its ships and contracts change only when you act on them. Only the rivals' credits on the leaderboard move by themselves. Open `http://127.0.0.1:8080`, paste that token on the setup page and use any callsign. Stopping `just dev` stops both processes.
