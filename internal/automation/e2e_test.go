@@ -16,6 +16,7 @@ import (
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/control"
 	"github.com/dragonginger10/spacetraders-command-center/internal/engine"
+	"github.com/dragonginger10/spacetraders-command-center/internal/fakest"
 	"github.com/dragonginger10/spacetraders-command-center/internal/refresher"
 )
 
@@ -68,10 +69,13 @@ func (m *manualPosts) list() []string {
 
 // newE2E starts the refresher and automation together through
 // engine.Group on an empty State, with default tunables.
-func newE2E(t *testing.T) (*eenv, *manualPosts) {
+func newE2E(t *testing.T) (*eenv, *manualPosts) { t.Helper(); return newE2EWith(t, nil) }
+
+// newE2EWith is newE2E with prepare applied to the fake first.
+func newE2EWith(t *testing.T, prepare func(*fakest.Server)) (*eenv, *manualPosts) {
 	t.Helper()
 	mp := &manualPosts{}
-	e := newEenv(t, nil, false, mp.check)
+	e := newEenv(t, prepare, false, mp.check)
 	ref := refresher.New(refresher.Options{
 		Client: e.client, State: e.d.State, History: e.d.History, Clock: e.clk, Logger: e.d.Logger,
 	})
