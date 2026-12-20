@@ -109,7 +109,7 @@ func (s *Service) PurchaseShip(ctx context.Context, shipType, waypoint string) (
 		paid = a.Transaction.Total
 	}
 	msg := fmt.Sprintf("New vessel %s bought for %s credits.", a.Ship.Symbol, format.Commas(paid))
-	return s.done(ctx, "contract", "", msg, nil), nil
+	return s.done(ctx, "contract", "", msg, a.Ship.Symbol), nil
 }
 
 // quote reads the price of a repair or scrap. It locks nothing and records

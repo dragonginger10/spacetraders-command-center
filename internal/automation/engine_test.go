@@ -253,7 +253,7 @@ func TestEngineStopWaits(t *testing.T) {
 	e.waitFor("runners after restart", func() bool { return len(e.live()) == 2 })
 	n, err := e.eng.Assign(e.ctx)
 	require.NoError(t, err)
-	assert.Equal(t, 1, n, "the command ship is bound; the satellite is not")
+	assert.Equal(t, 2, n, "the command ship and the satellite (a Probe) are bound")
 }
 
 // On a fresh start the contracts arrive after the ships: no runner may plan

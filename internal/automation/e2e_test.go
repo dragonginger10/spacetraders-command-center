@@ -180,10 +180,10 @@ func TestEndToEnd(t *testing.T) {
 	st, ok, err := e.eng.Statuses().Get(e.ctx, probeShip)
 	require.NoError(t, err)
 	require.True(t, ok)
-	assert.Equal(t, detailUnbound, st.Detail)
+	assert.NotEqual(t, detailUnbound, st.Detail)
 	sp, err := e.d.Control.Get(e.ctx, probeShip)
 	require.NoError(t, err)
-	assert.Equal(t, control.RoleNone, sp.Role)
+	assert.Equal(t, control.RoleProbe, sp.Role)
 
 	assert.Empty(t, mp.list(), "POSTs for a Manual ship")
 	elapsed := e.clk.Now().Sub(start)

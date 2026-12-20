@@ -271,12 +271,13 @@ func TestBindTheUnbound(t *testing.T) {
 
 	t.Run("none", func(t *testing.T) {
 		e := bindEnv(t, []fleet.Ship{probe})
+		e.bind(t) // binds the satellite as a Probe
 		body := e.bind(t)
 		assert.Contains(t, body, `id="action-result"`)
 		assert.Contains(t, body, "No unbound vessel could be bound.")
 	})
 	t.Run("one", func(t *testing.T) {
-		e := bindEnv(t, []fleet.Ship{command, probe})
+		e := bindEnv(t, []fleet.Ship{command})
 		body := e.bind(t)
 		assert.Contains(t, body, "result--ok")
 		assert.Contains(t, body, ">1 vessel bound.<")

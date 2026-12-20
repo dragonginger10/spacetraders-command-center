@@ -252,3 +252,10 @@ func TestInstallRemoveMount(t *testing.T) {
 	_, err = e.svc.RemoveMount(e.ctx, ship1, "MOUNT_MINING_LASER_I")
 	assert.Equal(t, "Ship has no MOUNT_MINING_LASER_I installed.", actionError(t, err))
 }
+
+func TestPurchaseShipDetailIsSymbol(t *testing.T) {
+	e := newEnv(t, dockedAtA1())
+	res, err := e.svc.PurchaseShip(e.ctx, "SHIP_PROBE", a1)
+	require.NoError(t, err)
+	assert.Equal(t, "EXISTING-3", res.Detail)
+}
