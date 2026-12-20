@@ -22,3 +22,12 @@ func Commas(n int64) string {
 	}
 	return string(out)
 }
+
+// Count formats n with thousands separators and the noun that fits it:
+// 1 vessel, 2 vessels.
+func Count(n int64, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return Commas(n) + " " + many
+}

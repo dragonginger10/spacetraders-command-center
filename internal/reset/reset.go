@@ -344,12 +344,18 @@ func (w *Watcher) finish(ctx context.Context, sum Summary) {
 		w.o.Logger.Error("reset: record", "err", err)
 	}
 	w.o.Notifier.Notify(work, notify.Event{
-		Kind: notify.KindReset,
-		Message: fmt.Sprintf("The universe was remade. Last reset: %s credits, %s vessels, %s pacts sealed.",
-			format.Commas(sum.FinalCredits), format.Commas(sum.Ships), format.Commas(sum.ContractsFulfilled)),
-		At: w.o.Clock.Now(),
+		Kind:    notify.KindReset,
+		Message: resetMessage(sum),
+		At:      w.o.Clock.Now(),
 	})
 	w.o.Logger.Info("registered again after the server reset", "agent", info.Symbol)
+}
+
+// resetMessage is the notifier text for a finished reset.
+func resetMessage(sum Summary) string {
+	return fmt.Sprintf("The universe was remade. Last reset: %s, %s, %s sealed.",
+		format.Count(sum.FinalCredits, "credit", "credits"), format.Count(sum.Ships, "vessel", "vessels"),
+		format.Count(sum.ContractsFulfilled, "pact", "pacts"))
 }
 
 // register calls Reregister until it succeeds, fails permanently or ctx ends.

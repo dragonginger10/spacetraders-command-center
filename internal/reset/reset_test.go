@@ -423,7 +423,7 @@ func TestResetFromStatusChange(t *testing.T) {
 	ns := e.notes.list()
 	require.Len(t, ns, 1)
 	assert.Equal(t, notify.KindReset, ns[0].Kind)
-	assert.Equal(t, "The universe was remade. Last reset: 175,000 credits, 2 vessels, 1 pacts sealed.", ns[0].Message)
+	assert.Equal(t, "The universe was remade. Last reset: 175,000 credits, 2 vessels, 1 pact sealed.", ns[0].Message)
 	require.Equal(t, int64(175_000), agent.Credits)
 	require.Equal(t, 2, ships)
 
@@ -764,4 +764,18 @@ func TestResetDetectedWithStaleTokenOnStatus(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, newDate, row.ResetDate)
 	assert.False(t, e.w.Refused(e.ctx))
+}
+
+func TestResetMessagePlurals(t *testing.T) {
+	for _, tc := range []struct {
+		credits, ships, pacts int64
+		want                  string
+	}{
+		{1, 1, 1, "The universe was remade. Last reset: 1 credit, 1 vessel, 1 pact sealed."},
+		{0, 0, 0, "The universe was remade. Last reset: 0 credits, 0 vessels, 0 pacts sealed."},
+		{1_250_000, 12, 30, "The universe was remade. Last reset: 1,250,000 credits, 12 vessels, 30 pacts sealed."},
+	} {
+		got := resetMessage(Summary{FinalCredits: tc.credits, Ships: tc.ships, ContractsFulfilled: tc.pacts})
+		assert.Equal(t, tc.want, got)
+	}
 }

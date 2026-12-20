@@ -30,3 +30,18 @@ func TestCommas(t *testing.T) {
 		assert.Equal(t, tc.want, format.Commas(tc.n), "%d", tc.n)
 	}
 }
+
+func TestCount(t *testing.T) {
+	for _, tc := range []struct {
+		n    int64
+		want string
+	}{
+		{0, "0 vessels"},
+		{1, "1 vessel"},
+		{2, "2 vessels"},
+		{-1, "-1 vessels"},
+		{1234, "1,234 vessels"},
+	} {
+		assert.Equal(t, tc.want, format.Count(tc.n, "vessel", "vessels"), "%d", tc.n)
+	}
+}
