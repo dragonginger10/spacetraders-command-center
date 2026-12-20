@@ -563,7 +563,9 @@ func (c *commander) readFailed(ctx context.Context, what string, err error) (boo
 // knownYards is the cached shipyard of every SHIPYARD waypoint of system.
 // A shipyard never read is read once first (World fetches a never-read
 // copy whether or not a ship is there), so a type is not reported unsold
-// only because no one has looked yet.
+// only because no one has looked yet. A yard whose read is refused or
+// unreadable is left out and not read again for retryAfter, so one bad
+// yard neither stops buying nor costs a call every pass.
 func (c *commander) knownYards(ctx context.Context, wps []world.Waypoint, system string) ([]world.Shipyard, error) {
 	for _, w := range wps {
 		if w.System != system || !w.Has(traitShipyard) {
@@ -571,9 +573,15 @@ func (c *commander) knownYards(ctx context.Context, wps []world.Waypoint, system
 		}
 		if _, ok, err := c.d.World.CachedShipyard(ctx, w.Symbol); err != nil {
 			return nil, err
-		} else if !ok {
+		} else if !ok && !c.skipped("yard:"+w.Symbol) {
 			if _, err := c.d.World.Shipyard(ctx, w.Symbol); err != nil {
-				return nil, err
+				if _, counted := failure(err); !counted {
+					return nil, err
+				}
+				c.mu.Lock()
+				c.skip["yard:"+w.Symbol] = c.now().Add(retryAfter)
+				c.mu.Unlock()
+				c.log.Warn("read shipyard", "waypoint", w.Symbol, "err", err)
 			}
 		}
 	}

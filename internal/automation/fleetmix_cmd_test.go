@@ -284,3 +284,21 @@ func TestBuyWaitsForShipAtShipyard(t *testing.T) {
 }
 
 var _ = strings.Contains
+
+// An unreadable shipyard is set aside for retryAfter: buying carries on
+// with the yards that were read, and the bad one is not asked every pass.
+func TestBuySkipsUnreadableShipyard(t *testing.T) {
+	const bad = "X1-TEST-H8"
+	badPath := "/systems/X1-TEST/waypoints/" + bad + "/shipyard"
+	e := newCenv(t, both(withCredits(1_000_000), func(s *fakest.Server) {
+		s.PutWaypoint(fakest.Waypoint{Symbol: bad, Type: "PLANET", X: 90, Y: 90, Traits: []string{"SHIPYARD"}})
+	}))
+	e.evaluate()
+	require.Len(t, e.bought(), 1, "a good yard still sells while another fails")
+	e.evaluate()
+	e.evaluate()
+	assert.Equal(t, 1, e.count(http.MethodGet, badPath), "the failed yard waits retryAfter")
+	e.clk.Advance(retryAfter + time.Second)
+	e.evaluate()
+	assert.Equal(t, 2, e.count(http.MethodGet, badPath))
+}
