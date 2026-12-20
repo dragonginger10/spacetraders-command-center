@@ -37,7 +37,7 @@ func (s *server) setupPage(r *http.Request, callsign, faction string) setupData 
 	if faction == "" {
 		faction = "COSMIC"
 	}
-	resetFailed, _ := s.Store.Q.GetSetting(ctx, "reset_failed")
+	resetFailed, _ := s.Store.Q.GetSetting(ctx, game.SettingResetFailed)
 	_, accErr := s.Tokens.Get(ctx, tokens.Account)
 	return setupData{
 		Locked: s.Tokens.Locked(), Undecryptable: s.Tokens.Undecryptable(ctx), KeyFile: s.Config.KeyFile, Errors: map[string]string{},
@@ -114,7 +114,7 @@ func detached(r *http.Request) (context.Context, context.CancelFunc) {
 
 // clearResetFlags drops the notices a failed reset left once setup succeeds.
 func (s *server) clearResetFlags(ctx context.Context) {
-	for _, k := range []string{"reset_failed", "reset_pending"} {
+	for _, k := range []string{game.SettingResetFailed, game.SettingResetPending} {
 		if err := s.Store.Q.DeleteSetting(ctx, k); err != nil {
 			s.Logger.Warn("clear setting failed", "key", k, "err", err)
 		}

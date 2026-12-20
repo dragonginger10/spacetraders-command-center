@@ -22,8 +22,17 @@ import (
 	"github.com/dragonginger10/spacetraders-command-center/internal/tokens"
 )
 
-// SettingRefusedFlag is the setting that marks a refused stored agent token.
-const SettingRefusedFlag = "agent_token_refused"
+// Settings that record reset and token trouble.
+const (
+	// SettingRefusedFlag marks a refused stored agent token.
+	SettingRefusedFlag = "agent_token_refused"
+	// SettingResetFailed holds the plain message of a failed re-registration
+	// after a server reset.
+	SettingResetFailed = "reset_failed"
+	// SettingResetPending marks a reset whose data was cleared but whose new
+	// agent is not registered yet.
+	SettingResetPending = "reset_pending"
+)
 
 const (
 	defaultFaction     = "COSMIC"
@@ -329,7 +338,8 @@ func (o *Onboarder) register(ctx context.Context, account secret.Secret, callsig
 			secret.Secret(d.Token), nil
 	}
 	msg, code := apiError(resp.Body)
-	if msg == "" {
+	// A server error says nothing about the form: it is transient.
+	if msg == "" || resp.StatusCode() >= http.StatusInternalServerError {
 		return AgentInfo{}, "", fmt.Errorf("register agent: unexpected status %d", resp.StatusCode())
 	}
 	field := "account_token"
