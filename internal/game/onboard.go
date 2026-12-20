@@ -151,11 +151,20 @@ func (o *Onboarder) Onboard(ctx context.Context, in OnboardInput) (AgentInfo, er
 // reset, using the default callsign and faction. An empty default callsign falls
 // back to fallbackCallsign, an empty default faction to COSMIC. It stores the
 // agent token, then the agent row with the server's current reset date, and
-// clears the refused-token flag. A refused registration is a *FormError.
+// clears the refused-token flag. A refused registration is a *FormError. If an
+// agent token is already stored, as when JP finished /setup while a retry
+// waited, it registers nothing and returns ErrAlreadyOnboarded.
 func (o *Onboarder) Reregister(ctx context.Context, fallbackCallsign string) (AgentInfo, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 
+	ready, err := o.t.Ready(ctx)
+	if err != nil {
+		return AgentInfo{}, fmt.Errorf("check setup: %w", err)
+	}
+	if ready {
+		return AgentInfo{}, ErrAlreadyOnboarded
+	}
 	account, err := o.t.Get(ctx, tokens.Account)
 	if errors.Is(err, tokens.ErrNotFound) {
 		return AgentInfo{}, &FormError{Field: "account_token", Message: "No account token is stored."}

@@ -22,6 +22,9 @@ type setupData struct {
 	Factions      []string
 	// ResetFailed is the plain message of a failed re-registration after a reset.
 	ResetFailed string
+	// ResetWaiting means a reset is still registering again, retrying while
+	// the server does not answer.
+	ResetWaiting bool
 	// HasAccount means an account token is stored, so the field may stay blank.
 	HasAccount bool
 }
@@ -38,11 +41,13 @@ func (s *server) setupPage(r *http.Request, callsign, faction string) setupData 
 		faction = "COSMIC"
 	}
 	resetFailed, _ := s.Store.Q.GetSetting(ctx, game.SettingResetFailed)
+	pending, _ := s.Store.Q.GetSetting(ctx, game.SettingResetPending)
 	_, accErr := s.Tokens.Get(ctx, tokens.Account)
 	return setupData{
 		Locked: s.Tokens.Locked(), Undecryptable: s.Tokens.Undecryptable(ctx), KeyFile: s.Config.KeyFile, Errors: map[string]string{},
 		Callsign: callsign, Faction: faction, Factions: game.Factions,
-		ResetFailed: resetFailed, HasAccount: accErr == nil,
+		ResetFailed: resetFailed, ResetWaiting: pending == "1" && resetFailed == "",
+		HasAccount: accErr == nil,
 	}
 }
 

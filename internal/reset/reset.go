@@ -358,14 +358,20 @@ func resetMessage(sum Summary) string {
 		format.Count(sum.ContractsFulfilled, "pact", "pacts"))
 }
 
-// register calls Reregister until it succeeds, fails permanently or ctx ends.
-// Transient failures wait 1 min, doubling, capped at 30 min.
+// register calls Reregister until it succeeds, fails permanently, finds an
+// agent already set up on /setup or ctx ends. Transient failures wait 1 min,
+// doubling, capped at 30 min.
 func (w *Watcher) register(ctx context.Context, fallback string) (game.AgentInfo, bool) {
 	wait := firstRetry
 	for {
 		info, err := w.attempt(ctx, fallback)
 		if err == nil {
 			return info, true
+		}
+		if errors.Is(err, game.ErrAlreadyOnboarded) {
+			// JP finished /setup while a retry waited; setup restarts the engine.
+			w.o.Logger.Info("reset: an agent was set up on /setup; not registering again")
+			return game.AgentInfo{}, false
 		}
 		var fe *game.FormError
 		if errors.As(err, &fe) {

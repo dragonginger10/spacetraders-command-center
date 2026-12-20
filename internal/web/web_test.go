@@ -340,11 +340,31 @@ func TestSetupAfterFailedReset(t *testing.T) {
 	assert.Equal(t, "PHOENIX", row.Symbol)
 }
 
+const waitingText = "The universe was remade. Registering again; the server is not answering yet."
+
+func TestSetupNoticeWhileReregistering(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	const msg = "Agent symbol has already been claimed."
+	e.failedReset(t, msg)
+	require.NoError(t, e.st.Q.DeleteSetting(ctx, "reset_failed"))
+
+	body := e.do("GET", "/setup", nil, nil).Body.String()
+	assert.Contains(t, body, waitingText)
+	assert.NotContains(t, body, "registering again failed")
+
+	require.NoError(t, e.st.Q.PutSetting(ctx, db.PutSettingParams{Key: "reset_failed", Value: msg}))
+	body = e.do("GET", "/setup", nil, nil).Body.String()
+	assert.NotContains(t, body, waitingText, "a failure replaces the waiting notice")
+	assert.Contains(t, body, "registering again failed")
+}
+
 func TestSetupNoNoticeOrHintOnFreshInstall(t *testing.T) {
 	e := newEnv(t)
 	body := e.do("GET", "/setup", nil, nil).Body.String()
 	assert.NotContains(t, body, "registering again failed")
 	assert.NotContains(t, body, "leave blank to keep")
+	assert.NotContains(t, body, waitingText)
 }
 
 func TestSetupUnexpectedErrorIsGeneric(t *testing.T) {

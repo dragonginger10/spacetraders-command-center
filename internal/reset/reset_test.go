@@ -779,3 +779,64 @@ func TestResetMessagePlurals(t *testing.T) {
 		assert.Equal(t, tc.want, got)
 	}
 }
+
+// waitingReset starts a reset whose first registration attempt fails
+// transiently, and returns once the Watcher sleeps before its retry, with the
+// handled count from before the reset and the /register count so far.
+func (e *env) waitingReset() (int64, int) {
+	e.t.Helper()
+	e.onboard()
+	e.start()
+	e.srv.Reset(newDate)
+	e.regFail.Store(1)
+	first := len(e.registers())
+	done := e.publish(newDate)
+	e.waitFor("the Watcher to sleep", func() bool { return len(e.registers()) == first+1 })
+	e.clk.BlockUntil(1)
+	require.Empty(e.t, e.agentToken(), "the reset cleared the agent token")
+	return done, first + 1
+}
+
+// JP registers on /setup while the Watcher waits to retry: its retry must not
+// register again, flag a failure or write a Chronicle error.
+func TestRetryStopsAfterSetupRegisters(t *testing.T) {
+	e := newEnv(t)
+	done, regs := e.waitingReset()
+
+	_, err := e.onb.Onboard(e.ctx, game.OnboardInput{Callsign: callsign, Faction: "VOID"})
+	require.NoError(t, err)
+	jpTok := e.agentToken()
+	regs++
+
+	e.clk.Advance(time.Minute)
+	e.waitHandled(done)
+
+	assert.Len(t, e.registers(), regs, "the Watcher did not register again")
+	_, failed := e.setting(game.SettingResetFailed)
+	assert.False(t, failed, "no stale failure")
+	assert.Empty(t, e.entries("error"))
+	assert.Equal(t, jpTok, e.agentToken())
+}
+
+// JP adopts an agent by its token on /setup while the Watcher waits to
+// retry: the retry must not register a second agent over it.
+func TestRetryStopsAfterSetupAdopts(t *testing.T) {
+	e := newEnv(t)
+	done, regs := e.waitingReset()
+
+	adopted := e.srv.RevokeAgent("ADOPTED")
+	_, err := e.onb.Onboard(e.ctx, game.OnboardInput{AgentToken: adopted, Callsign: "ADOPTED", Faction: "VOID"})
+	require.NoError(t, err)
+
+	e.clk.Advance(time.Minute)
+	e.waitHandled(done)
+
+	assert.Len(t, e.registers(), regs, "no second agent")
+	assert.Equal(t, adopted, e.agentToken())
+	row, err := e.st.Q.GetAgent(e.ctx)
+	require.NoError(t, err)
+	assert.Equal(t, "ADOPTED", row.Symbol)
+	_, failed := e.setting(game.SettingResetFailed)
+	assert.False(t, failed)
+	assert.Empty(t, e.entries("error"))
+}

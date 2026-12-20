@@ -4,6 +4,7 @@
   {{if .Locked}}<p class="banner">The key that guards your tokens cannot be read. Fix or remove {{.KeyFile}}, then restart.</p>{{end}}
   {{if .Undecryptable}}<p class="banner">Your saved tokens can't be read with the current key ({{.KeyFile}}). If you restore the original key and restart, they'll work again. Continuing setup will replace them.</p>{{end}}
   {{if .ResetFailed}}<p class="banner">The universe was remade, and registering again failed: {{.ResetFailed}}</p>{{end}}
+  {{if .ResetWaiting}}<p class="banner">The universe was remade. Registering again; the server is not answering yet.</p>{{end}}
   {{if .General}}<p class="banner">{{.General}}</p>{{end}}
   <form method="post" action="/setup" onsubmit="this.querySelector('button[type=submit]').disabled = true">
     <label for="account_token">Account token{{if .HasAccount}} <span class="muted">(leave blank to keep the stored one)</span>{{end}}</label>
