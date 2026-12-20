@@ -1,6 +1,6 @@
 # SpaceTraders Command Center
 
-A self-hosted dashboard and automation server for [SpaceTraders](https://spacetraders.io), written in Go. It is one binary (`stcc`) with an embedded web interface. Status: early development. It covers first-run setup, a live dashboard of your agent, fleet and contracts, and manual control of every ship.
+A self-hosted dashboard and automation server for [SpaceTraders](https://spacetraders.io), written in Go. It is one binary (`stcc`) with an embedded web interface. It covers first-run setup, a live dashboard of your agent, fleet and contracts, manual control of every ship, automation and server resets. The current release is v1.0.0.
 
 ## How it works
 
@@ -137,6 +137,21 @@ SpaceTraders resets its universe from time to time. Every agent, ship and agent 
 ## Trying it without a token
 
 `just dev` builds and starts a fake SpaceTraders API (`stcc-fake`, on `127.0.0.1:8090`) and runs `stcc` against it with data in `./data-dev`. The fake prints its account token on startup. Its ships and contracts change only when you act on them. Only the rivals' credits on the leaderboard move by themselves. Open `http://127.0.0.1:8080`, paste that token on the setup page and use any callsign. Stopping `just dev` stops both processes.
+
+The fake also has two dev-only routes, to try a server reset:
+
+- `POST /_reset?date=2027-01-03` resets the fake universe with that reset date. It answers 204. A missing or malformed date gets 400.
+- `POST /_revoke?agent=CALLSIGN` replaces that agent's token and leaves the reset date alone. It answers 200 with the new fake token as plain text. The token the app stored is now refused.
+
+For example: `curl -X POST 'http://127.0.0.1:8090/_reset?date=2027-01-03'`.
+
+## Use it from your NixOS flake
+
+```nix
+inputs.stcc.url = "github:dragonginger10/spacetraders-command-center/v1.0.0";
+```
+
+The package is `inputs.stcc.packages.x86_64-linux.default`. It provides the `stcc` binary. The NixOS module, the proxy and backups are yours to set up (see "Deployment behind Traefik and Authelia" below).
 
 ## Configuration
 
