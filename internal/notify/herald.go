@@ -76,11 +76,14 @@ func (h *Herald) config(ctx context.Context) (XMPPConfig, bool) {
 // once.
 func (h *Herald) Notify(ctx context.Context, e Event) {
 	Log{Logger: h.log}.Notify(ctx, e)
-	cfg, ok := h.config(context.WithoutCancel(ctx))
-	if !ok {
-		return
-	}
+	bg := context.WithoutCancel(ctx)
 	h.wg.Go(func() {
+		// The URL is read here, off the caller's goroutine, so a busy
+		// database never slows automation.
+		cfg, ok := h.config(bg)
+		if !ok {
+			return
+		}
 		if err := h.send(cfg, e.Message); err != nil {
 			h.log.Warn("herald push failed", "kind", e.Kind, "stage", failStage(err))
 		}

@@ -233,7 +233,9 @@ func (s *stream) write(x string) error {
 // returns the server's features.
 func (s *stream) open() (features, error) {
 	var f features
-	head := `<?xml version='1.0'?><stream:stream to='` + s.host + `' version='1.0' xmlns='jabber:client' xmlns:stream='` + nsStream + `'>`
+	var host strings.Builder
+	_ = xml.EscapeText(&host, []byte(s.host))
+	head := `<?xml version='1.0'?><stream:stream to='` + host.String() + `' version='1.0' xmlns='jabber:client' xmlns:stream='` + nsStream + `'>`
 	if err := s.write(head); err != nil {
 		return f, err
 	}
