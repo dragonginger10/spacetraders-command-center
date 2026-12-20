@@ -55,6 +55,8 @@ type Deps struct {
 	// settings and Bind the Unbound. Either may be nil.
 	Automation *automation.Engine
 	Tunables   *tunables.Store
+	// Herald sends the Settings test push. May be nil.
+	Herald Herald
 	// Reset reports a refused agent token for the banner on every page. May be nil.
 	Reset *reset.Watcher
 	// Closing is closed when the HTTP server begins shutting down; long-lived
@@ -153,6 +155,8 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("POST /setup", s.setupPost)
 	mux.HandleFunc("GET /settings", s.settingsGet)
 	mux.HandleFunc("POST /settings/tokens", s.settingsTokens)
+	mux.HandleFunc("POST /settings/xmpp", s.settingsXMPP)
+	mux.HandleFunc("POST /settings/xmpp/test", s.settingsXMPPTest)
 	mux.HandleFunc("POST /settings/defaults", s.settingsDefaults)
 	mux.HandleFunc("POST /settings/automation", s.settingsAutomation)
 	mux.HandleFunc("POST /settings/wipe", s.settingsWipe)

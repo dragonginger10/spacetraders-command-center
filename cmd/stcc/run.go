@@ -185,7 +185,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 		Tokens: tok, Store: st, Engine: eng, Logger: log,
 		State: state, Bus: events, History: hist,
 		Actions: acts, World: wld, Control: ctl,
-		Automation: auto, Tunables: tune, Reset: rw,
+		Automation: auto, Tunables: tune, Reset: rw, Herald: herald,
 	})
 
 	ln, err := net.Listen("tcp", cfg.Listen)

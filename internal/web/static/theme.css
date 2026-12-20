@@ -312,3 +312,9 @@ body[data-nav="sanctum"] .contract--done {display:none}
 .market__goods td:nth-child(n+3), .market__goods th:nth-child(n+3) { text-align: right; }
 .market__goods td:nth-child(5), .market__goods th:nth-child(5) { text-align: left; }
 .fleet-mix input { width: 100%; }
+
+/* A Trader's job on its card, and the Routes table of The Bazaar. */
+.ship__job { color: var(--cyan); margin: 0; }
+.routes { margin-top: 1.5rem; }
+.result__table.routes__table td { white-space: nowrap; }
+.route--loss td:last-child { color: var(--red); }

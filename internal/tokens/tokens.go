@@ -107,6 +107,14 @@ func (t *Store) Wipe(ctx context.Context) error {
 	return nil
 }
 
+// Delete removes one stored token; a missing one is not an error.
+func (t *Store) Delete(ctx context.Context, kind Kind) error {
+	if err := t.s.Q.DeleteToken(ctx, string(kind)); err != nil {
+		return fmt.Errorf("delete %s token: %w", kind, err)
+	}
+	return nil
+}
+
 // Ready reports whether an agent token can be read. A missing token, a locked
 // store or a token the key cannot open is (false, nil); only an unexpected
 // database error is returned.

@@ -109,6 +109,23 @@
     </form>
     {{template "action-result" .Bind}}
   </section>
+  <section class="heralds" aria-labelledby="heralds-title">
+    <h2 id="heralds-title">The Heralds</h2>
+    <p class="note">{{.Herald.Status}}</p>
+    {{if not .Herald.Locked}}<form method="post" action="/settings/xmpp">
+      <label for="xmpp_url">XMPP URL</label>
+      <input id="xmpp_url" name="xmpp_url" type="password" autocomplete="off" placeholder="xmpps://user:password@host/recipient@host">
+      {{with index .Errors "xmpp_url"}}<p class="error">{{.}}</p>{{end}}
+      {{with index .Done "xmpp"}}<p class="ok">{{.}}</p>{{end}}
+      <button type="submit" name="action" value="save">Save</button>
+      {{if .Herald.Set}}<button type="submit" name="action" value="clear">Dismiss</button>{{end}}
+    </form>{{end}}
+    <form method="post" action="/settings/xmpp/test">
+      <button type="submit">Send a test</button>
+    </form>
+    {{with index .Errors "xmpp_test"}}<p class="error">{{.}}</p>{{end}}
+    {{with index .Done "xmpp_test"}}<p class="ok">{{.}}</p>{{end}}
+  </section>
   <form method="post" action="/settings/wipe" class="danger">
     <h2>Wipe</h2>
     <p>This forgets both tokens. If this app registered your agent, you never saw its agent token, so you won't be able to control that agent again until the next server reset.</p>

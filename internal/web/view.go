@@ -37,6 +37,7 @@ type shipCardView struct {
 	Manual                          bool   // mode badge: MANUAL, else AUTO
 	State                           string // the runner's Detail, empty before its first step
 	Post                            string // a Probe's post, or empty
+	Job                             string // a Trader's job, or empty
 	Status, StatusLabel, FlightMode string
 	Location, Origin, Destination   string
 	Fuel, Cargo                     gaugeView

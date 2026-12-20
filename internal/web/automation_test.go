@@ -444,6 +444,9 @@ func TestSettingsTradeTunables(t *testing.T) {
 	for _, l := range []string{"Minimum margin (%)", "Minimum profit per trip", "Max spend per trip"} {
 		assert.Contains(t, f[0], l)
 	}
+	for field, want := range map[string]string{"min_margin": "10", "min_profit": "1000", "max_spend": "50000"} {
+		assert.Equal(t, []string{want}, fieldValues(f, field), "the default %s", field)
+	}
 
 	bad := tuneForm()
 	bad.Set("max_spend", "0")

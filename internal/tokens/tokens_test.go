@@ -175,3 +175,16 @@ func TestXMPPToken(t *testing.T) {
 	_, err = ts.Get(ctx, tokens.XMPP)
 	assert.ErrorIs(t, err, tokens.ErrNotFound, "Wipe dismisses the herald too")
 }
+
+func TestDeleteOneKind(t *testing.T) {
+	ts, _, _ := setup(t)
+	ctx := context.Background()
+	require.NoError(t, ts.Put(ctx, tokens.Agent, secret.Secret("a")))
+	require.NoError(t, ts.Put(ctx, tokens.XMPP, secret.Secret("x")))
+	require.NoError(t, ts.Delete(ctx, tokens.XMPP))
+	_, err := ts.Get(ctx, tokens.XMPP)
+	assert.ErrorIs(t, err, tokens.ErrNotFound)
+	_, err = ts.Get(ctx, tokens.Agent)
+	assert.NoError(t, err, "the other kinds stay")
+	assert.NoError(t, ts.Delete(ctx, tokens.XMPP), "deleting a missing token is fine")
+}

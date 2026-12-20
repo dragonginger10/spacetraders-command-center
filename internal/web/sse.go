@@ -143,9 +143,13 @@ func (s *server) messages(ctx context.Context, ev bus.Event) []sseMsg {
 		return []sseMsg{{"remove", map[string]string{"id": "ship-" + sym}}}
 	}
 	switch p := ev.Payload.(type) {
+	case automation.TradeResult:
+		return append(s.routesSwap(ctx), s.jobCardSwap(ctx, p.Ship)...)
+	case automation.JobChange:
+		return s.jobCardSwap(ctx, p.Ship)
 	case fleet.Ship:
 		set := s.setting(ctx, p.Symbol)
-		card := s.withPost(ctx, shipCard(p, set, s.runnerState(ctx, p.Symbol), time.Now()), set.Role)
+		card := s.withAuto(ctx, shipCard(p, set, s.runnerState(ctx, p.Symbol), time.Now()), set.Role)
 		hold := s.liveHold(ctx, p)
 		return append(s.swap(card.ID, "ship-card", card), s.swap(hold.ID, "ship-hold", hold)...)
 	case control.Setting:
@@ -153,7 +157,7 @@ func (s *server) messages(ctx context.Context, ev bus.Event) []sseMsg {
 		if !ok {
 			return nil
 		}
-		card := s.withPost(ctx, shipCard(sh, p, s.runnerState(ctx, p.Ship), time.Now()), p.Role)
+		card := s.withAuto(ctx, shipCard(sh, p, s.runnerState(ctx, p.Ship), time.Now()), p.Role)
 		ctl := shipControl(p)
 		return append(s.swap(card.ID, "ship-card", card), s.swap(ctl.ID, "ship-control", ctl)...)
 	case automation.Status:
@@ -162,12 +166,12 @@ func (s *server) messages(ctx context.Context, ev bus.Event) []sseMsg {
 			return nil
 		}
 		set := s.setting(ctx, p.Ship)
-		card := s.withPost(ctx, shipCard(sh, set, p.Detail, time.Now()), set.Role)
+		card := s.withAuto(ctx, shipCard(sh, set, p.Detail, time.Now()), set.Role)
 		return s.swap(card.ID, "ship-card", card)
 	case automation.Post:
 		out := append(s.marketSwap(ctx, p.Waypoint), s.marketSwap(ctx, p.Was)...)
 		if sh, ok := s.State.Ship(p.Ship); ok {
-			card := s.withPost(ctx, shipCard(sh, s.setting(ctx, p.Ship), s.runnerState(ctx, p.Ship), time.Now()), s.setting(ctx, p.Ship).Role)
+			card := s.withAuto(ctx, shipCard(sh, s.setting(ctx, p.Ship), s.runnerState(ctx, p.Ship), time.Now()), s.setting(ctx, p.Ship).Role)
 			out = append(out, s.swap(card.ID, "ship-card", card)...)
 		}
 		return out
