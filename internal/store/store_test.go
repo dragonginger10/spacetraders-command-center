@@ -105,3 +105,23 @@ func TestAPICallsIncrement(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(0), n)
 }
+
+// A transaction that reads, then writes after another connection committed,
+// must wait for the lock rather than fail with SQLITE_BUSY.
+func TestTxReadThenWriteUnderConcurrentWrite(t *testing.T) {
+	s := openTemp(t)
+	ctx := context.Background()
+	for i := 0; i < 5; i++ {
+		other := make(chan error, 1)
+		err := s.Tx(ctx, func(q *db.Queries) error {
+			if _, err := q.ListTradeJobs(ctx); err != nil {
+				return err
+			}
+			go func() { other <- s.Q.PutSetting(ctx, db.PutSettingParams{Key: "k", Value: "v"}) }()
+			time.Sleep(50 * time.Millisecond) // let the other write land, if it can
+			return q.PutSetting(ctx, db.PutSettingParams{Key: "mine", Value: "v"})
+		})
+		require.NoError(t, err)
+		require.NoError(t, <-other)
+	}
+}

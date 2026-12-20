@@ -29,9 +29,12 @@ type Store struct {
 
 // Open opens (creating if needed) the database at path and runs migrations.
 // The PRAGMAs are set in the DSN so every pooled connection gets them.
+// _txlock=immediate makes every transaction take the write lock at BEGIN,
+// waiting out busy_timeout: a deferred one that reads and then writes fails
+// at once with SQLITE_BUSY when another connection committed in between.
 func Open(ctx context.Context, path string) (*Store, error) {
 	dsn := "file:" + url.PathEscape(path) +
-		"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)"
+		"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)&_txlock=immediate"
 	sdb, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
