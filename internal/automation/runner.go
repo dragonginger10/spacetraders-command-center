@@ -46,6 +46,7 @@ type deps struct {
 	Tunables   *tunables.Store
 	Statuses   *Statuses
 	Posts      *Posts
+	Jobs       *Jobs
 	Notifier   notify.Notifier
 	Milestones *notify.Milestones
 	Clock      clock.Clock

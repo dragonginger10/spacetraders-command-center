@@ -71,7 +71,7 @@ func New(o Options) *Engine {
 		statuses: st,
 		d: &deps{
 			Actions: o.Actions, State: o.State, World: o.World, Control: o.Control,
-			History: o.History, Tunables: o.Tunables, Statuses: st, Posts: NewPosts(o.Store), Notifier: o.Notifier,
+			History: o.History, Tunables: o.Tunables, Statuses: st, Posts: NewPosts(o.Store), Jobs: NewJobs(o.Store), Notifier: o.Notifier,
 			Milestones: notify.NewMilestones(o.Store, o.History, o.Notifier),
 			Clock:      o.Clock, Logger: o.Logger, Bus: o.Bus,
 		},
@@ -83,6 +83,9 @@ func (e *Engine) Statuses() *Statuses { return e.statuses }
 
 // Posts returns the probe posts the commander hands out.
 func (e *Engine) Posts() *Posts { return e.d.Posts }
+
+// Jobs returns the trade jobs the commander hands out and their results.
+func (e *Engine) Jobs() *Jobs { return e.d.Jobs }
 
 // Assign binds every unbound auto ship it can, ignoring the AutoAssign
 // tunable, and returns how many it bound. It fails while the engine is not
