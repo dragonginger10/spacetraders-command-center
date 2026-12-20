@@ -133,7 +133,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 	events := bus.New(log)
 	state := fleet.NewState(events)
 	hist := history.New(st, events, clock.Real{})
-	wld := world.New(world.Options{Client: client, Store: st, State: state, Clock: clock.Real{}, Logger: log})
+	wld := world.New(world.Options{Client: client, Store: st, State: state, Clock: clock.Real{}, Logger: log, Bus: events})
 	ctl := control.New(st, events, hist)
 	acts := actions.New(actions.Options{
 		Client: client, State: state, World: wld, Control: ctl, History: hist, Clock: clock.Real{}, Logger: log,

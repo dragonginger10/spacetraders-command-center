@@ -86,7 +86,7 @@ INSERT INTO system_fetches (system, fetched_at) VALUES (?, ?)
 ON CONFLICT (system) DO UPDATE SET fetched_at = excluded.fetched_at;
 
 -- name: GetMarketFetch :one
-SELECT fetched_at FROM markets WHERE waypoint = ?;
+SELECT fetched_at, priced_at FROM markets WHERE waypoint = ?;
 
 -- name: PutMarketFetch :exec
 INSERT INTO markets (waypoint, fetched_at) VALUES (?, ?)
@@ -252,3 +252,38 @@ DELETE FROM ship_control;
 
 -- name: ClearShipRunner :exec
 DELETE FROM ship_runner;
+
+-- name: PutMarketPricedAt :exec
+UPDATE markets SET priced_at = ? WHERE waypoint = ?;
+
+-- name: InsertMarketPrice :exec
+INSERT INTO market_prices (waypoint, good, at, purchase, sell, supply, activity, volume)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (waypoint, good, at) DO UPDATE SET
+    purchase = excluded.purchase, sell = excluded.sell, supply = excluded.supply,
+    activity = excluded.activity, volume = excluded.volume;
+
+-- name: PruneMarketPrices :exec
+DELETE FROM market_prices WHERE at < sqlc.arg(before);
+
+-- name: MarketPriceHistory :many
+SELECT waypoint, good, at, purchase, sell, supply, activity, volume
+FROM market_prices
+WHERE waypoint = sqlc.arg(waypoint) AND good = sqlc.arg(good) AND at >= sqlc.arg(since)
+ORDER BY at;
+
+-- name: ClearMarketPrices :exec
+DELETE FROM market_prices;
+
+-- name: ListProbePosts :many
+SELECT ship, waypoint, assigned_at FROM probe_posts ORDER BY ship;
+
+-- name: PutProbePost :exec
+INSERT INTO probe_posts (ship, waypoint, assigned_at) VALUES (?, ?, ?)
+ON CONFLICT (ship) DO UPDATE SET waypoint = excluded.waypoint, assigned_at = excluded.assigned_at;
+
+-- name: DeleteProbePost :exec
+DELETE FROM probe_posts WHERE ship = ?;
+
+-- name: ClearProbePosts :exec
+DELETE FROM probe_posts;

@@ -47,12 +47,30 @@ func (q *Queries) ClearMarketGoods(ctx context.Context) error {
 	return err
 }
 
+const clearMarketPrices = `-- name: ClearMarketPrices :exec
+DELETE FROM market_prices
+`
+
+func (q *Queries) ClearMarketPrices(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, clearMarketPrices)
+	return err
+}
+
 const clearMarkets = `-- name: ClearMarkets :exec
 DELETE FROM markets
 `
 
 func (q *Queries) ClearMarkets(ctx context.Context) error {
 	_, err := q.db.ExecContext(ctx, clearMarkets)
+	return err
+}
+
+const clearProbePosts = `-- name: ClearProbePosts :exec
+DELETE FROM probe_posts
+`
+
+func (q *Queries) ClearProbePosts(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, clearProbePosts)
 	return err
 }
 
@@ -170,6 +188,15 @@ DELETE FROM market_goods WHERE waypoint = ?
 
 func (q *Queries) DeleteMarketGoods(ctx context.Context, waypoint string) error {
 	_, err := q.db.ExecContext(ctx, deleteMarketGoods, waypoint)
+	return err
+}
+
+const deleteProbePost = `-- name: DeleteProbePost :exec
+DELETE FROM probe_posts WHERE ship = ?
+`
+
+func (q *Queries) DeleteProbePost(ctx context.Context, ship string) error {
+	_, err := q.db.ExecContext(ctx, deleteProbePost, ship)
 	return err
 }
 
@@ -302,14 +329,19 @@ func (q *Queries) GetJumpGate(ctx context.Context, waypoint string) (string, err
 }
 
 const getMarketFetch = `-- name: GetMarketFetch :one
-SELECT fetched_at FROM markets WHERE waypoint = ?
+SELECT fetched_at, priced_at FROM markets WHERE waypoint = ?
 `
 
-func (q *Queries) GetMarketFetch(ctx context.Context, waypoint string) (time.Time, error) {
+type GetMarketFetchRow struct {
+	FetchedAt time.Time
+	PricedAt  sql.NullTime
+}
+
+func (q *Queries) GetMarketFetch(ctx context.Context, waypoint string) (GetMarketFetchRow, error) {
 	row := q.db.QueryRowContext(ctx, getMarketFetch, waypoint)
-	var fetched_at time.Time
-	err := row.Scan(&fetched_at)
-	return fetched_at, err
+	var i GetMarketFetchRow
+	err := row.Scan(&i.FetchedAt, &i.PricedAt)
+	return i, err
 }
 
 const getSetting = `-- name: GetSetting :one
@@ -465,6 +497,39 @@ func (q *Queries) InsertEvent(ctx context.Context, arg InsertEventParams) (Event
 	return i, err
 }
 
+const insertMarketPrice = `-- name: InsertMarketPrice :exec
+INSERT INTO market_prices (waypoint, good, at, purchase, sell, supply, activity, volume)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (waypoint, good, at) DO UPDATE SET
+    purchase = excluded.purchase, sell = excluded.sell, supply = excluded.supply,
+    activity = excluded.activity, volume = excluded.volume
+`
+
+type InsertMarketPriceParams struct {
+	Waypoint string
+	Good     string
+	At       time.Time
+	Purchase int64
+	Sell     int64
+	Supply   string
+	Activity string
+	Volume   int64
+}
+
+func (q *Queries) InsertMarketPrice(ctx context.Context, arg InsertMarketPriceParams) error {
+	_, err := q.db.ExecContext(ctx, insertMarketPrice,
+		arg.Waypoint,
+		arg.Good,
+		arg.At,
+		arg.Purchase,
+		arg.Sell,
+		arg.Supply,
+		arg.Activity,
+		arg.Volume,
+	)
+	return err
+}
+
 const insertResetHistory = `-- name: InsertResetHistory :exec
 INSERT INTO reset_history (
     callsign, faction, reset_date, started_at, ended_at,
@@ -540,6 +605,33 @@ func (q *Queries) LatestCreditSample(ctx context.Context) (CreditSample, error) 
 	var i CreditSample
 	err := row.Scan(&i.At, &i.Credits)
 	return i, err
+}
+
+const listProbePosts = `-- name: ListProbePosts :many
+SELECT ship, waypoint, assigned_at FROM probe_posts ORDER BY ship
+`
+
+func (q *Queries) ListProbePosts(ctx context.Context) ([]ProbePost, error) {
+	rows, err := q.db.QueryContext(ctx, listProbePosts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ProbePost
+	for rows.Next() {
+		var i ProbePost
+		if err := rows.Scan(&i.Ship, &i.Waypoint, &i.AssignedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listResetHistory = `-- name: ListResetHistory :many
@@ -726,6 +818,51 @@ func (q *Queries) MarketGoods(ctx context.Context, waypoint string) ([]MarketGoo
 	return items, nil
 }
 
+const marketPriceHistory = `-- name: MarketPriceHistory :many
+SELECT waypoint, good, at, purchase, sell, supply, activity, volume
+FROM market_prices
+WHERE waypoint = ?1 AND good = ?2 AND at >= ?3
+ORDER BY at
+`
+
+type MarketPriceHistoryParams struct {
+	Waypoint string
+	Good     string
+	Since    time.Time
+}
+
+func (q *Queries) MarketPriceHistory(ctx context.Context, arg MarketPriceHistoryParams) ([]MarketPrice, error) {
+	rows, err := q.db.QueryContext(ctx, marketPriceHistory, arg.Waypoint, arg.Good, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MarketPrice
+	for rows.Next() {
+		var i MarketPrice
+		if err := rows.Scan(
+			&i.Waypoint,
+			&i.Good,
+			&i.At,
+			&i.Purchase,
+			&i.Sell,
+			&i.Supply,
+			&i.Activity,
+			&i.Volume,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const peakCreditSample = `-- name: PeakCreditSample :one
 SELECT CAST(COALESCE(MAX(credits), 0) AS INTEGER) AS peak FROM credit_samples
 `
@@ -735,6 +872,15 @@ func (q *Queries) PeakCreditSample(ctx context.Context) (int64, error) {
 	var peak int64
 	err := row.Scan(&peak)
 	return peak, err
+}
+
+const pruneMarketPrices = `-- name: PruneMarketPrices :exec
+DELETE FROM market_prices WHERE at < ?1
+`
+
+func (q *Queries) PruneMarketPrices(ctx context.Context, before time.Time) error {
+	_, err := q.db.ExecContext(ctx, pruneMarketPrices, before)
+	return err
 }
 
 const putAgent = `-- name: PutAgent :exec
@@ -796,6 +942,36 @@ type PutMarketFetchParams struct {
 
 func (q *Queries) PutMarketFetch(ctx context.Context, arg PutMarketFetchParams) error {
 	_, err := q.db.ExecContext(ctx, putMarketFetch, arg.Waypoint, arg.FetchedAt)
+	return err
+}
+
+const putMarketPricedAt = `-- name: PutMarketPricedAt :exec
+UPDATE markets SET priced_at = ? WHERE waypoint = ?
+`
+
+type PutMarketPricedAtParams struct {
+	PricedAt sql.NullTime
+	Waypoint string
+}
+
+func (q *Queries) PutMarketPricedAt(ctx context.Context, arg PutMarketPricedAtParams) error {
+	_, err := q.db.ExecContext(ctx, putMarketPricedAt, arg.PricedAt, arg.Waypoint)
+	return err
+}
+
+const putProbePost = `-- name: PutProbePost :exec
+INSERT INTO probe_posts (ship, waypoint, assigned_at) VALUES (?, ?, ?)
+ON CONFLICT (ship) DO UPDATE SET waypoint = excluded.waypoint, assigned_at = excluded.assigned_at
+`
+
+type PutProbePostParams struct {
+	Ship       string
+	Waypoint   string
+	AssignedAt time.Time
+}
+
+func (q *Queries) PutProbePost(ctx context.Context, arg PutProbePostParams) error {
+	_, err := q.db.ExecContext(ctx, putProbePost, arg.Ship, arg.Waypoint, arg.AssignedAt)
 	return err
 }
 

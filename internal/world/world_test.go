@@ -49,6 +49,8 @@ func (a agentToken) Get(context.Context, tokens.Kind) (secret.Secret, error) {
 
 type env struct {
 	srv   *fakest.Server
+	st    *store.Store
+	bus   *bus.Bus
 	clk   *clock.Fake
 	state *fleet.State
 	w     *world.World
@@ -95,9 +97,10 @@ func newEnvWrapped(t *testing.T, wrap func(http.Handler) http.Handler) *env {
 		Departure: t0, Arrival: t0,
 	})
 
-	state := fleet.NewState(bus.New(log))
-	w := world.New(world.Options{Client: client, Store: st, State: state, Clock: clk, Logger: log})
-	return &env{srv: srv, clk: clk, state: state, w: w,
+	b := bus.New(log)
+	state := fleet.NewState(b)
+	w := world.New(world.Options{Client: client, Store: st, State: state, Clock: clk, Logger: log, Bus: b})
+	return &env{srv: srv, st: st, bus: b, clk: clk, state: state, w: w,
 		ctx: dispatch.WithPriority(ctx, dispatch.Manual)}
 }
 

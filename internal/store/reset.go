@@ -41,6 +41,8 @@ func (s *Store) ClearPerReset(ctx context.Context, q *db.Queries) error {
 		{"system fetches", q.ClearSystemFetches},
 		{"markets", q.ClearMarkets},
 		{"market goods", q.ClearMarketGoods},
+		{"market prices", q.ClearMarketPrices},
+		{"probe posts", q.ClearProbePosts},
 		{"shipyards", q.ClearShipyards},
 		{"shipyard ships", q.ClearShipyardShips},
 		{"jump gates", q.ClearJumpGates},

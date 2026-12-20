@@ -15,8 +15,10 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/dragonginger10/spacetraders-command-center/internal/bus"
 	"github.com/dragonginger10/spacetraders-command-center/internal/clock"
 	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
 	"github.com/dragonginger10/spacetraders-command-center/internal/stapi"
@@ -64,11 +66,28 @@ type Good struct {
 }
 
 // Market is a waypoint's market. Priced is true when any good has prices.
+// PricedAt is the time of the last fetch that carried prices; it is zero
+// when the market was never priced.
 type Market struct {
 	Waypoint  string
 	Goods     []Good
 	FetchedAt time.Time
+	PricedAt  time.Time
 	Priced    bool
+}
+
+// Age is how long ago the market was last priced. ok is false when it never was.
+func (m Market) Age(now time.Time) (time.Duration, bool) {
+	if m.PricedAt.IsZero() {
+		return 0, false
+	}
+	return now.Sub(m.PricedAt), true
+}
+
+// Fresh reports whether the market was priced less than maxAge ago.
+func (m Market) Fresh(now time.Time, maxAge time.Duration) bool {
+	age, ok := m.Age(now)
+	return ok && age < maxAge
 }
 
 // Offer is one ship type a shipyard sells.
@@ -78,11 +97,12 @@ type Offer struct {
 	Priced             bool
 }
 
-// Shipyard is a waypoint's shipyard.
+// Shipyard is a waypoint's shipyard. Priced is true when any offer has a price.
 type Shipyard struct {
 	Waypoint  string
 	Offers    []Offer
 	FetchedAt time.Time
+	Priced    bool
 }
 
 // Survey is a mining survey.
@@ -106,6 +126,17 @@ func (e *APIError) Error() string {
 	return fmt.Sprintf("SpaceTraders returned %d.", e.Status)
 }
 
+// EventMarket is published, with the waypoint (a string) as payload, after
+// a priced market fetch is stored.
+const EventMarket = "market"
+
+// priceKeep is how long market_prices rows are kept; pruneEvery is how often
+// at most they are pruned.
+const (
+	priceKeep  = 48 * time.Hour
+	pruneEvery = time.Hour
+)
+
 // Options configures New.
 type Options struct {
 	Client *stapi.ClientWithResponses
@@ -113,6 +144,7 @@ type Options struct {
 	State  *fleet.State
 	Clock  clock.Clock
 	Logger *slog.Logger
+	Bus    *bus.Bus // may be nil
 }
 
 // World reads and writes the cached game world.
@@ -121,6 +153,10 @@ type World struct {
 	// locks serialises check-then-fetch per key so concurrent callers of one
 	// key share one fetch while different keys fetch side by side.
 	locks keyLocks
+
+	pruneMu   sync.Mutex
+	lastPrune time.Time
+	prevPrune time.Time
 }
 
 // New returns a World.
@@ -139,7 +175,8 @@ func (w *World) now() time.Time { return stamp(w.o.Clock.Now()) }
 
 func (w *World) q() *db.Queries { return w.o.Store.Q }
 
-func systemOf(waypoint string) string {
+// SystemOf returns the system symbol of a waypoint symbol.
+func SystemOf(waypoint string) string {
 	if i := strings.LastIndex(waypoint, "-"); i > 0 {
 		return waypoint[:i]
 	}
@@ -297,7 +334,7 @@ func (w *World) Waypoint(ctx context.Context, symbol string) (Waypoint, bool, er
 	if wp, ok, err := get(); ok || err != nil {
 		return wp, ok, err
 	}
-	if _, err := w.Waypoints(ctx, systemOf(symbol)); err != nil {
+	if _, err := w.Waypoints(ctx, SystemOf(symbol)); err != nil {
 		return Waypoint{}, false, err
 	}
 	return get()
@@ -327,7 +364,7 @@ func (w *World) Market(ctx context.Context, waypoint string) (Market, error) {
 	case err != nil:
 		return Market{}, fmt.Errorf("market fetch: %w", err)
 	default:
-		fetched = sql.NullTime{Time: at, Valid: true}
+		fetched = sql.NullTime{Time: at.FetchedAt, Valid: true}
 	}
 	priced := false
 	if fetched.Valid {
@@ -348,7 +385,7 @@ func (w *World) Market(ctx context.Context, waypoint string) (Market, error) {
 }
 
 func (w *World) fetchMarket(ctx context.Context, waypoint string) error {
-	resp, err := w.o.Client.GetMarketWithResponse(ctx, systemOf(waypoint), waypoint)
+	resp, err := w.o.Client.GetMarketWithResponse(ctx, SystemOf(waypoint), waypoint)
 	if err != nil {
 		return fmt.Errorf("fetch market: %w", err)
 	}
@@ -359,7 +396,9 @@ func (w *World) fetchMarket(ctx context.Context, waypoint string) error {
 	if err != nil {
 		return err
 	}
-	return w.tx(ctx, func(q *db.Queries) error {
+	now := w.now()
+	prune := m.Priced && w.pruneDue(now)
+	err = w.tx(ctx, func(q *db.Queries) error {
 		if m.Priced {
 			if err := q.DeleteMarketGoods(ctx, waypoint); err != nil {
 				return fmt.Errorf("clear market goods: %w", err)
@@ -376,6 +415,12 @@ func (w *World) fetchMarket(ctx context.Context, waypoint string) error {
 					Activity: sql.NullString{String: g.Activity, Valid: true},
 					Volume:   sql.NullInt64{Int64: g.Volume, Valid: true},
 				})
+				if err == nil {
+					err = q.InsertMarketPrice(ctx, db.InsertMarketPriceParams{
+						Waypoint: waypoint, Good: g.Symbol, At: now, Purchase: g.Purchase, Sell: g.Sell,
+						Supply: g.Supply, Activity: g.Activity, Volume: g.Volume,
+					})
+				}
 			} else {
 				err = q.UpsertGoodKind(ctx, db.UpsertGoodKindParams{Waypoint: waypoint, Good: g.Symbol, Kind: g.Kind})
 			}
@@ -383,11 +428,51 @@ func (w *World) fetchMarket(ctx context.Context, waypoint string) error {
 				return fmt.Errorf("store market good: %w", err)
 			}
 		}
-		if err := q.PutMarketFetch(ctx, db.PutMarketFetchParams{Waypoint: waypoint, FetchedAt: w.now()}); err != nil {
+		if err := q.PutMarketFetch(ctx, db.PutMarketFetchParams{Waypoint: waypoint, FetchedAt: now}); err != nil {
 			return fmt.Errorf("store market fetch: %w", err)
+		}
+		if !m.Priced {
+			return nil
+		}
+		if err := q.PutMarketPricedAt(ctx, db.PutMarketPricedAtParams{PricedAt: sql.NullTime{Time: now, Valid: true}, Waypoint: waypoint}); err != nil {
+			return fmt.Errorf("store market priced at: %w", err)
+		}
+		if prune {
+			if err := q.PruneMarketPrices(ctx, now.Add(-priceKeep)); err != nil {
+				return fmt.Errorf("prune market prices: %w", err)
+			}
 		}
 		return nil
 	})
+	if err != nil {
+		if prune {
+			w.pruneUndo()
+		}
+		return err
+	}
+	if m.Priced && w.o.Bus != nil {
+		w.o.Bus.Publish(bus.Event{Type: EventMarket, Payload: waypoint})
+	}
+	return nil
+}
+
+// pruneDue reports whether the last prune is over pruneEvery old, and if so
+// marks now as the last prune so concurrent fetches do not prune twice.
+func (w *World) pruneDue(now time.Time) bool {
+	w.pruneMu.Lock()
+	defer w.pruneMu.Unlock()
+	if !w.lastPrune.IsZero() && now.Sub(w.lastPrune) <= pruneEvery {
+		return false
+	}
+	w.prevPrune, w.lastPrune = w.lastPrune, now
+	return true
+}
+
+// pruneUndo restores the last prune time after a prune that rolled back.
+func (w *World) pruneUndo() {
+	w.pruneMu.Lock()
+	defer w.pruneMu.Unlock()
+	w.lastPrune = w.prevPrune
 }
 
 // CachedMarket returns the stored copy of a waypoint's market and never
@@ -431,7 +516,10 @@ func loadMarket(ctx context.Context, q *db.Queries, waypoint string) (Market, er
 	if err != nil {
 		return Market{}, fmt.Errorf("market goods: %w", err)
 	}
-	m := Market{Waypoint: waypoint, FetchedAt: at.UTC(), Goods: make([]Good, len(rows))}
+	m := Market{Waypoint: waypoint, FetchedAt: at.FetchedAt.UTC(), Goods: make([]Good, len(rows))}
+	if at.PricedAt.Valid {
+		m.PricedAt = at.PricedAt.Time.UTC()
+	}
 	for i, r := range rows {
 		m.Goods[i] = toGood(r)
 		m.Priced = m.Priced || m.Goods[i].Priced
@@ -507,12 +595,13 @@ func loadShipyard(ctx context.Context, q *db.Queries, waypoint string) (Shipyard
 			Type: r.Type, Name: r.Name, Supply: r.Supply.String,
 			Price: r.Price.Int64, Priced: r.Price.Valid,
 		}
+		y.Priced = y.Priced || r.Price.Valid
 	}
 	return y, nil
 }
 
 func (w *World) fetchShipyard(ctx context.Context, waypoint string) error {
-	resp, err := w.o.Client.GetShipyardWithResponse(ctx, systemOf(waypoint), waypoint)
+	resp, err := w.o.Client.GetShipyardWithResponse(ctx, SystemOf(waypoint), waypoint)
 	if err != nil {
 		return fmt.Errorf("fetch shipyard: %w", err)
 	}
@@ -561,7 +650,7 @@ func (w *World) JumpGate(ctx context.Context, waypoint string) ([]string, error)
 	if !errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("jump gate: %w", err)
 	}
-	resp, err := w.o.Client.GetJumpGateWithResponse(ctx, systemOf(waypoint), waypoint)
+	resp, err := w.o.Client.GetJumpGateWithResponse(ctx, SystemOf(waypoint), waypoint)
 	if err != nil {
 		return nil, fmt.Errorf("fetch jump gate: %w", err)
 	}
@@ -699,6 +788,31 @@ func (w *World) Markets(ctx context.Context, system string) ([]Market, error) {
 			}
 		}
 		out = append(out, m)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Waypoint < out[j].Waypoint })
+	return out, nil
+}
+
+// CachedShipyards returns the cached copy of every SHIPYARD waypoint of a
+// system whose waypoints are cached, sorted by waypoint. It never fetches: a
+// shipyard never read, or a system never listed, is left out.
+func (w *World) CachedShipyards(ctx context.Context, system string) ([]Shipyard, error) {
+	rows, err := w.q().WaypointsBySystem(ctx, system)
+	if err != nil {
+		return nil, fmt.Errorf("waypoints: %w", err)
+	}
+	var out []Shipyard
+	for _, r := range rows {
+		if !toWaypoint(r).Has("SHIPYARD") {
+			continue
+		}
+		y, ok, err := w.CachedShipyard(ctx, r.Symbol)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			out = append(out, y)
+		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Waypoint < out[j].Waypoint })
 	return out, nil

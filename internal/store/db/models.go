@@ -45,6 +45,7 @@ type JumpGate struct {
 type Market struct {
 	Waypoint  string
 	FetchedAt time.Time
+	PricedAt  sql.NullTime
 }
 
 type MarketGood struct {
@@ -56,6 +57,23 @@ type MarketGood struct {
 	Supply   sql.NullString
 	Activity sql.NullString
 	Volume   sql.NullInt64
+}
+
+type MarketPrice struct {
+	Waypoint string
+	Good     string
+	At       time.Time
+	Purchase int64
+	Sell     int64
+	Supply   string
+	Activity string
+	Volume   int64
+}
+
+type ProbePost struct {
+	Ship       string
+	Waypoint   string
+	AssignedAt time.Time
 }
 
 type ResetHistory struct {
