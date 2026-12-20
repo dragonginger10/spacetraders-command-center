@@ -250,6 +250,12 @@ func (rn *engineRun) route(ctx context.Context, ev bus.Event) {
 				s.r.kickControl()
 			}
 		}
+	case EventJob:
+		if p, ok := ev.Payload.(JobChange); ok {
+			if s := rn.get(p.Ship); s != nil {
+				s.r.kickControl()
+			}
+		}
 	case fleet.EventAgent, fleet.EventContract, fleet.EventStatus:
 		rn.kickWorld()
 	}

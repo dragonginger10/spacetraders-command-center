@@ -30,6 +30,9 @@ type Snapshot struct {
 	Post       string
 	PostYard   world.Shipyard
 	PostYardOK bool
+
+	// Job is a Trader's job, nil when it has none. Read only for a Trader.
+	Job *Job
 }
 
 // Settle brings a cached ship up to now: a trip whose arrival has passed

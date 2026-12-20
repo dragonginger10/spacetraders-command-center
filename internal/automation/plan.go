@@ -32,13 +32,14 @@ const arrivalSlack = time.Second
 // Plan returns the next move for a ship with the given role.
 func Plan(role string, s Snapshot) Move {
 	switch role {
-	case control.RoleTrader:
-		return Move{Op: OpIdle, Step: "await-route", Detail: "Awaiting a route."}
-	case control.RoleMiner, control.RoleHauler, control.RoleContractor, control.RoleProbe:
+	case control.RoleMiner, control.RoleHauler, control.RoleContractor, control.RoleProbe, control.RoleTrader:
 	default:
 		return Move{Op: OpIdle, Step: "idle", Detail: "Unbound."}
 	}
 	if s.Ship.Nav.Status == statusTransit {
+		if role == control.RoleTrader {
+			return withCargo(s, transitWait(s))
+		}
 		return transitWait(s)
 	}
 	switch role {
@@ -46,6 +47,8 @@ func Plan(role string, s Snapshot) Move {
 		return planMiner(s)
 	case control.RoleProbe:
 		return planProbe(s)
+	case control.RoleTrader:
+		return planTrader(s)
 	case control.RoleHauler:
 		return planHauler(s)
 	default:
