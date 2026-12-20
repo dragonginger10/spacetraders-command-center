@@ -17,6 +17,7 @@ import (
 	"github.com/dragonginger10/spacetraders-command-center/internal/format"
 	"github.com/dragonginger10/spacetraders-command-center/internal/history"
 	"github.com/dragonginger10/spacetraders-command-center/internal/reset"
+	"github.com/dragonginger10/spacetraders-command-center/internal/world"
 )
 
 // pingInterval is how often an idle stream gets a comment line. A var so tests can shorten it.
@@ -130,6 +131,10 @@ func (s *server) messages(ctx context.Context, ev bus.Event) []sseMsg {
 		strip.Paused = paused
 		return append(s.swap("status-strip", "status-strip", strip), s.swap("pause-banner", "pause-banner", paused)...)
 	}
+	if ev.Type == world.EventMarket {
+		wp, _ := ev.Payload.(string)
+		return s.marketSwap(ctx, wp)
+	}
 	if ev.Type == fleet.EventShipRemoved {
 		sym, ok := ev.Payload.(string)
 		if !ok {
@@ -139,7 +144,8 @@ func (s *server) messages(ctx context.Context, ev bus.Event) []sseMsg {
 	}
 	switch p := ev.Payload.(type) {
 	case fleet.Ship:
-		card := shipCard(p, s.setting(ctx, p.Symbol), s.runnerState(ctx, p.Symbol), time.Now())
+		set := s.setting(ctx, p.Symbol)
+		card := s.withPost(ctx, shipCard(p, set, s.runnerState(ctx, p.Symbol), time.Now()), set.Role)
 		hold := s.liveHold(ctx, p)
 		return append(s.swap(card.ID, "ship-card", card), s.swap(hold.ID, "ship-hold", hold)...)
 	case control.Setting:
@@ -147,7 +153,7 @@ func (s *server) messages(ctx context.Context, ev bus.Event) []sseMsg {
 		if !ok {
 			return nil
 		}
-		card := shipCard(sh, p, s.runnerState(ctx, p.Ship), time.Now())
+		card := s.withPost(ctx, shipCard(sh, p, s.runnerState(ctx, p.Ship), time.Now()), p.Role)
 		ctl := shipControl(p)
 		return append(s.swap(card.ID, "ship-card", card), s.swap(ctl.ID, "ship-control", ctl)...)
 	case automation.Status:
@@ -155,8 +161,16 @@ func (s *server) messages(ctx context.Context, ev bus.Event) []sseMsg {
 		if !ok {
 			return nil
 		}
-		card := shipCard(sh, s.setting(ctx, p.Ship), p.Detail, time.Now())
+		set := s.setting(ctx, p.Ship)
+		card := s.withPost(ctx, shipCard(sh, set, p.Detail, time.Now()), set.Role)
 		return s.swap(card.ID, "ship-card", card)
+	case automation.Post:
+		out := append(s.marketSwap(ctx, p.Waypoint), s.marketSwap(ctx, p.Was)...)
+		if sh, ok := s.State.Ship(p.Ship); ok {
+			card := s.withPost(ctx, shipCard(sh, s.setting(ctx, p.Ship), s.runnerState(ctx, p.Ship), time.Now()), s.setting(ctx, p.Ship).Role)
+			out = append(out, s.swap(card.ID, "ship-card", card)...)
+		}
+		return out
 	case fleet.Contract:
 		card := contractCard(p, time.Now())
 		return s.swap(card.ID, "contract-card", card)

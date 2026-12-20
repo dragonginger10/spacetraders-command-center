@@ -36,6 +36,7 @@ type shipCardView struct {
 	RoleLabel                       string // the control role's label, e.g. "Unbound"
 	Manual                          bool   // mode badge: MANUAL, else AUTO
 	State                           string // the runner's Detail, empty before its first step
+	Post                            string // a Probe's post, or empty
 	Status, StatusLabel, FlightMode string
 	Location, Origin, Destination   string
 	Fuel, Cargo                     gaugeView

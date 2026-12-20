@@ -4,6 +4,7 @@
   <h3 class="ship__name"><a href="/ships/{{.Symbol}}">{{.Name}}</a>{{if ne .Name .Symbol}} <span class="ship__sym">{{.Symbol}}</span>{{end}}</h3>
   <p class="ship__control">{{if .Manual}}<span class="badge badge--mode badge--manual">MANUAL</span>{{else}}<span class="badge badge--mode badge--auto">AUTO</span>{{end}} <span class="ship__role">{{.RoleLabel}}</span></p>
   <p class="ship__state">{{.State}}</p>
+  {{with .Post}}<p class="ship__post">Post {{.}}</p>{{end}}
   <p class="ship__meta">{{.Role}} · {{.Frame}}</p>
   <p class="ship__nav"><span class="ship__status ship__status--{{.Status}}">{{.StatusLabel}}</span> {{.FlightMode}}
     {{- if .InTransit}} {{.Origin}} → {{.Destination}} · <span class="countdown" data-countdown="{{.Arrival}}"></span>{{else}} {{.Location}}{{end}}</p>
@@ -163,3 +164,13 @@
 </div>{{end}}
 
 {{define "pause-banner"}}{{if .}}<p class="banner" id="pause-banner" role="status">The fleet is stilled. Automation waits.</p>{{else}}<div id="pause-banner"></div>{{end}}{{end}}
+{{define "market-section"}}<section class="market" id="{{.ID}}" aria-labelledby="{{.ID}}-title">
+  <h2 id="{{.ID}}-title" class="market__head">{{.Waypoint}}{{if .Probe}} <span class="market__probe">· watched by {{.Probe}}</span>{{end}}
+    <span class="market__age">· {{if .Priced}}{{.Age}} ago{{else}}no prices yet{{end}}</span>{{if .Stale}} <span class="badge market__stale">stale</span>{{end}}</h2>
+  {{if .Goods}}<div class="annals__scroll"><table class="result__table market__goods">
+    <thead><tr><th scope="col">Good</th><th scope="col">Kind</th><th scope="col">Buy</th><th scope="col">Sell</th><th scope="col">Supply</th><th scope="col">Volume</th></tr></thead>
+    <tbody>
+    {{range .Goods}}<tr><td>{{.Good}}</td><td>{{.Kind}}</td><td>{{.Buy}}</td><td>{{.Sell}}</td><td>{{.Supply}}</td><td>{{.Volume}}</td></tr>
+    {{end}}</tbody>
+  </table></div>{{end}}
+</section>{{end}}

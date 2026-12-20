@@ -73,7 +73,7 @@ type server struct {
 type view struct {
 	Title string
 	User  string
-	// Nav names the current nav item: "sanctum", "pacts", "chronicle", "annals",
+	// Nav names the current nav item: "sanctum", "pacts", "bazaar", "chronicle", "annals",
 	// "settings", or "" for none.
 	Nav string
 	// Paused shows the pause banner under the header.
@@ -108,7 +108,7 @@ func New(d Deps) http.Handler {
 	}
 	s := &server{Deps: d, pages: map[string]*template.Template{}}
 	funcs := templateFuncs()
-	for _, p := range []string{"setup", "overview", "settings", "contracts", "log", "ship", "history"} {
+	for _, p := range []string{"setup", "overview", "settings", "contracts", "log", "ship", "history", "markets"} {
 		t, err := template.New(p).Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/partials.html", "templates/"+p+".html")
 		if err != nil {
 			panic(fmt.Sprintf("web: parse template %s: %v", p, err))
@@ -136,6 +136,7 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("POST /contracts/{id}/fulfill", s.contractAct(func(ctx context.Context, id string) (actions.Result, error) {
 		return s.Actions.Fulfill(ctx, id)
 	}))
+	mux.HandleFunc("GET /markets", s.markets)
 	mux.HandleFunc("GET /log", s.logPage)
 	mux.HandleFunc("GET /log/rows", s.logRows)
 	mux.HandleFunc("GET /history", s.historyPage)

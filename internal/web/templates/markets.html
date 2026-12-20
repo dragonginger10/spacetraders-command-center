@@ -1,0 +1,9 @@
+{{define "content"}}{{with .Data}}
+<section class="bazaar">
+  <h1>The Bazaar</h1>
+  {{if .Markets}}
+  {{range .Markets}}{{template "market-section" .}}
+  {{end}}
+  {{else}}<p class="note">No market is known yet.</p>{{end}}
+</section>
+{{end}}{{end}}

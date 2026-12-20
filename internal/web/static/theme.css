@@ -302,3 +302,13 @@ button.red:hover:not(:disabled) { background: var(--red); color: var(--bg-dark);
 .contract__acts { display: flex; gap: .6rem; margin-top: .75rem; }
 body[data-nav="sanctum"] .contract__acts { display: none; }
 body[data-nav="sanctum"] .contract--done {display:none}
+
+/* The Bazaar: one section per market; numbers line up on the right. */
+.market { margin: 1.25rem 0; }
+.market__head { font-size: 1rem; margin: 0 0 .25rem; }
+.market__probe, .market__age { color: var(--muted); font-weight: 400; }
+.market__stale { color: var(--yellow); border-color: currentColor; }
+.result__table.market__goods td { white-space: nowrap; }
+.market__goods td:nth-child(n+3), .market__goods th:nth-child(n+3) { text-align: right; }
+.market__goods td:nth-child(5), .market__goods th:nth-child(5) { text-align: left; }
+.fleet-mix input { width: 100%; }

@@ -824,3 +824,17 @@ func (w *World) CachedShipyards(ctx context.Context, system string) ([]Shipyard,
 	sort.Slice(out, func(i, j int) bool { return out[i].Waypoint < out[j].Waypoint })
 	return out, nil
 }
+
+// CachedWaypoints returns the stored waypoints of a system sorted by symbol
+// and never fetches: a system never listed gives none.
+func (w *World) CachedWaypoints(ctx context.Context, system string) ([]Waypoint, error) {
+	rows, err := w.q().WaypointsBySystem(ctx, system)
+	if err != nil {
+		return nil, fmt.Errorf("waypoints: %w", err)
+	}
+	out := make([]Waypoint, len(rows))
+	for i, r := range rows {
+		out[i] = toWaypoint(r)
+	}
+	return out, nil
+}
