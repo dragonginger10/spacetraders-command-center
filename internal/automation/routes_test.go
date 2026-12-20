@@ -77,7 +77,7 @@ func TestRankRoutesFixture(t *testing.T) {
 	assert.Equal(t, 60, best.Units, "3 × volume 20")
 	assert.Equal(t, int64(100), best.Purchase)
 	assert.Equal(t, int64(150), best.Sell)
-	assert.Equal(t, int64(135), best.MaxPrice, "150 × 90 / 100")
+	assert.Equal(t, int64(136), best.MaxPrice, "150 × 100 / 110, the most that still makes a 10% margin")
 	assert.Equal(t, int64(2000), best.BatchCost, "100 × min(volume 20, cargo 80)")
 }
 
@@ -122,6 +122,7 @@ func TestRankRoutesFilters(t *testing.T) {
 		{"cooling route", func(in *routeIn) { in.Cooling = map[Route]bool{f6g7: true} }, []Route{f6b2}},
 		{"min profit", func(in *routeIn) { in.Tune.MinProfit = 2_000 }, []Route{f6g7}},
 		{"min margin", func(in *routeIn) { in.Tune.MinMargin = 35 }, []Route{f6g7}},
+		{"margin 100 still leaves a price to pay", func(in *routeIn) { in.Tune.MinMargin = 100; in.Markets[3].Goods[0].Sell = 400 }, []Route{f6g7, b2g7}},
 		{"low margin and profit floors", func(in *routeIn) { in.Tune.MinMargin, in.Tune.MinProfit = 5, 0 }, []Route{f6g7, f6b2, b2g7}},
 		{"spend limit below one batch", func(in *routeIn) { in.SpendLimit = 1_999 }, nil},
 		{"other system", func(in *routeIn) { in.Waypoints[3].System = "X1-OTHER" }, []Route{f6b2}},
@@ -193,4 +194,24 @@ func TestContractGoods(t *testing.T) {
 		{ID: "d", Accepted: true, Deadline: t0.Add(-time.Hour), Deliver: []fleet.Delivery{{Good: "ICE", Required: 1}}},
 	}
 	assert.Equal(t, map[string]bool{"IRON_ORE": true}, contractGoods(cs, t0))
+}
+
+func TestFuelPriceStaysInSystem(t *testing.T) {
+	wps := append(tradeWaypoints(), world.Waypoint{Symbol: "X1-OTHER-A1", System: "X1-OTHER", X: 50, Y: 11})
+	from, _ := waypoint(Snapshot{Waypoints: wps}, F6)
+	ms := append(tradeMarkets(), pricedMarket("X1-OTHER-A1", t0.Add(time.Minute), tg("FUEL", "EXPORT", 5, 4, 100)))
+	ms[2].PricedAt = t0.Add(-time.Hour) // F6 stale: B2 (75) is the nearest fresh seller in the system
+	assert.Equal(t, int64(75), fuelPrice(from, wps, ms, t0.Add(time.Minute), 15*time.Minute))
+}
+
+func TestMaxPriceKeepsMargin(t *testing.T) {
+	for _, m := range []int{0, 10, 35, 100} {
+		in := routeInput()
+		in.Tune.MinMargin, in.Tune.MinProfit = m, 0
+		in.Markets[3].Goods[0].Sell = 400
+		for _, r := range rankRoutes(in) {
+			assert.GreaterOrEqual(t, r.MaxPrice, r.Purchase, "margin %d: today's price is payable", m)
+			assert.GreaterOrEqual(t, (r.Sell-r.MaxPrice)*100, int64(m)*r.MaxPrice, "margin %d: buying at MaxPrice still makes the margin", m)
+		}
+	}
 }

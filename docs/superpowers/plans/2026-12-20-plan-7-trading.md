@@ -62,7 +62,7 @@ Additionally:
   - One market FUEL unit fills 100 ship fuel units, so a trip's fuel cost is `ceil(fuel / 100) × price`.
 - **Jobs:**
   - Kinds `trade` and `sell-off`. Phases `buy` and `sell`. A sell-off job is always in phase `sell` and claims nothing.
-  - `MaxPrice = sell × (100 − MinMargin) / 100`, rounded down, from the sell price the route was scored on.
+  - `MaxPrice = sell × 100 / (100 + MinMargin)`, rounded down, from the sell price the route was scored on: the most a unit may cost and still make the minimum margin (ruling in Task 2; the spec wrote `sell × (1 − margin)`).
   - `SpendLimit = min(MaxSpend, credits − CreditReserve − holds)`. A route whose `SpendLimit` is below one batch (`purchase × min(buy volume, cargo capacity)`) is not given out.
   - A job's **hold** is `SpendLimit − SpentGoods` (at least 0) while it is a trade job in phase `buy`, else 0.
   - **Average cost** is `ceil(SpentGoods / UnitsBought)`.
@@ -255,7 +255,7 @@ Additionally:
     - `TestTraderSoldOutEndsDone`.
     - `TestTraderSellOff`: a sell-off job with IRON_ORE aboard sells it as `sellHold` would, then `OpEndJob` `sell-off`.
   - Runner (`trader_runner_test.go`, fakest, fake clock):
-    - `TestTraderRunsAJob`: a light hauler at A1 with a job ALUMINUM F6 → G7 (limit 50,000, `MaxPrice` 135) flies to F6, buys in batches of 20 until the price passes 135 or the hold is full, flies to G7, sells it all, and ends with one `done` result whose units, spend, fuel and earnings match the fake's transactions; the job is gone and one `EventTrade` was published.
+    - `TestTraderRunsAJob`: a light hauler at A1 with a job ALUMINUM F6 → G7 (limit 50,000, `MaxPrice` 136) flies to F6, buys in batches of 20 until the price passes 136 or the hold is full, flies to G7, sells it all, and ends with one `done` result whose units, spend, fuel and earnings match the fake's transactions; the job is gone and one `EventTrade` was published.
     - `TestTraderResumesAfterRestart`: stop the engine after the first buy batch, start a new one on the same store; the trader buys on from the saved totals (the fake shows exactly one purchase per batch, none repeated) and the result counts every batch.
     - `TestJobChangeWakesTrader`: an idle trader wakes at once on an `EventJob` for it.
 - [ ] **Step 2: Run** `nix develop -c go test ./internal/automation/ -run 'Trader|JobChange' -v`. Expected: FAIL.
@@ -280,7 +280,7 @@ Additionally:
   - `spendable(credits)` returns `credits − holds(jobs)` (a store error gives 0, so nothing is bought).
 
 - [ ] **Step 1: Write the failing tests** (fakest, the fixture world, all four markets fresh):
-  - `TestTradeAssignsBestRoute`: one auto Trader at A1 → one job ALUMINUM F6 → G7 with `MaxPrice = 150 × 90 / 100 = 135` and `SpendLimit = min(50,000, credits − 30,000)`; one `EventJob`.
+  - `TestTradeAssignsBestRoute`: one auto Trader at A1 → one job ALUMINUM F6 → G7 with `MaxPrice = 150 × 100 / 110 = 136` and `SpendLimit = min(50,000, credits − 30,000)`; one `EventJob`.
   - `TestTradeClaimsSpreadTraders`: two auto Traders. The first (by symbol) gets F6 → G7. That claims ALUMINUM buying at F6 and selling at G7, so every other fixture route that passes the filter is blocked, and the second gets no job and reads `Awaiting a route.` Then raise B2's ALUMINUM sell to 200 with `PutMarket`, refresh the cache, and check again: B2 is now a sell market F6 can't serve (F6's buy is claimed), so the second still gets nothing. Finally end the first job: the second now gets a route. At every step no two jobs share a (good, buy) or (good, sell).
   - `TestTradeSkipsContractGood`: an accepted contract needing ALUMINUM → no job.
   - `TestTradeCoolOff`: a losing `done` on F6 → G7 ended 10 min ago → the trader gets F6 → B2 instead; 31 min later F6 → G7 again.

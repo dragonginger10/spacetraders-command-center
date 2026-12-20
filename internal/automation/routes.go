@@ -47,6 +47,9 @@ func fuelPrice(from world.Waypoint, wps []world.Waypoint, markets []world.Market
 		if !ok {
 			continue
 		}
+		if wp, ok := waypoint(Snapshot{Waypoints: wps}, m.Waypoint); !ok || wp.System != from.System {
+			continue
+		}
 		if !haveNewest || m.PricedAt.After(newestAt) {
 			newest, newestAt, haveNewest = g, m.PricedAt, true
 		}
@@ -54,7 +57,7 @@ func fuelPrice(from world.Waypoint, wps []world.Waypoint, markets []world.Market
 			continue
 		}
 		to, ok := waypoint(Snapshot{Waypoints: wps}, m.Waypoint)
-		if !ok {
+		if !ok || to.System != from.System {
 			continue
 		}
 		if d := world.Distance(from, to); d < nearDist {
@@ -175,6 +178,11 @@ func rankRoutes(in routeIn) []scored {
 				if profit < in.Tune.MinProfit {
 					continue
 				}
+				// The most a unit may cost and still make MinMargin on sell.
+				maxPrice := sg.Sell * 100 / int64(100+in.Tune.MinMargin)
+				if maxPrice < bg.Purchase {
+					continue
+				}
 				batch := bg.Purchase * min(bg.Volume, int64(sh.Cargo.Capacity))
 				if in.SpendLimit < batch {
 					continue
@@ -182,7 +190,7 @@ func rankRoutes(in routeIn) []scored {
 				hours := (t1 + t2 + 2*visitTime).Hours()
 				out = append(out, scored{
 					Route: r, Purchase: bg.Purchase, Sell: sg.Sell, Units: int(units), Profit: profit,
-					Score: float64(profit) / hours, MaxPrice: sg.Sell * int64(100-in.Tune.MinMargin) / 100, BatchCost: batch,
+					Score: float64(profit) / hours, MaxPrice: maxPrice, BatchCost: batch,
 				})
 			}
 		}
