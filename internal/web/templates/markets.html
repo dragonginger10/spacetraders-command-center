@@ -3,7 +3,7 @@
   <h1>The Bazaar</h1>
   {{with .Prices}}<section class="panel prices" id="prices" aria-labelledby="prices-title">
     <h2 id="prices-title">{{.Good}} at {{.Waypoint}}</h2>
-    {{if .Count}}<p class="note">Buy and sell prices, last 48 hours ({{.Count}} readings).</p>
+    {{if .Count}}<p class="note">Buy and sell prices, last 48 hours ({{.Count}} {{if eq .Count 1}}reading{{else}}readings{{end}}).</p>
     <div class="chart"><div class="chart__plot" id="price-chart"></div></div>
     <script type="application/json" id="price-series">{{.Points}}</script>
     {{else}}<p class="note">No prices recorded in the last 48 hours.</p>{{end}}

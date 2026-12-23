@@ -218,15 +218,19 @@
     const axis = { stroke: color("--muted"), font, grid: { stroke: "rgba(164,140,242,0.14)", width: 1 },
       ticks: { stroke: "rgba(164,140,242,0.25)", width: 1 } };
     const num = (_, v) => (v == null ? "—" : commas(v));
-    const line = (label, i, c) => ({ label, stroke: color(c), width: 2, value: num,
-      show: points.some((p) => p[i] != null), points: { show: points.length < 40 } });
+    const line = (label, c) => ({ label, stroke: color(c), width: 2, value: num, points: { show: points.length < 40 } });
+    // A line the market does not have is left out, legend and all.
+    const lines = [["Buy", 1, "--yellow"], ["Sell", 2, "--green"]].filter(([, i]) => points.some((p) => p[i] != null));
+    // The x range comes from the data: uPlot stretches a lone reading over years.
+    const first = points[0][0], last = points[points.length - 1][0];
+    const span = first === last ? [first - 3600, last + 3600] : [first, last];
     const u = new window.uPlot({
       width: el.clientWidth || 600, height: 220,
       cursor: { drag: { x: false, y: false }, points: { size: 7 } },
-      scales: { x: { time: true, range: (_, min, max) => (min === max ? [min - 3600, max + 3600] : [min, max]) } },
+      scales: { x: { time: true, range: () => span } },
       axes: [axis, { ...axis, size: 70, values: (_, vals) => vals.map((v) => num(null, v)) }],
-      series: [{}, line("Buy", 1, "--yellow"), line("Sell", 2, "--green")],
-    }, [0, 1, 2].map((i) => points.map((p) => p[i])), el);
+      series: [{}, ...lines.map(([label, , c]) => line(label, c))],
+    }, [0, ...lines.map(([, i]) => i)].map((i) => points.map((p) => p[i])), el);
     if (window.ResizeObserver) new ResizeObserver(() => u.setSize({ width: el.clientWidth, height: 220 })).observe(el);
   }
 
