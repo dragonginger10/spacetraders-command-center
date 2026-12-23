@@ -2,6 +2,7 @@ package automation
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -168,7 +169,7 @@ func TestJobChangeWakesTrader(t *testing.T) {
 		require.NoError(t, err)
 		return st.Detail
 	}
-	e.runUntil(30*time.Minute, func() bool { return status() == "Awaiting a route." })
+	e.runUntil(30*time.Minute, func() bool { return strings.HasPrefix(status(), "Awaiting a route") })
 
 	// With the markets priced, a kick lets the commander give the trader a
 	// route, and the job it starts wakes the trader.

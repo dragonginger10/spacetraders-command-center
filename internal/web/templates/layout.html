@@ -30,7 +30,10 @@
     {{template "navlink" (navItem .Nav "annals" "/history" "The Annals")}}
     {{template "navlink" (navItem .Nav "settings" "/settings" "Settings")}}
   </nav>
-  <span class="user">{{.User}}</span>
+  <div class="whoami">
+    <span class="user">{{.User}}</span>
+    <span class="version">v{{.Version}}</span>
+  </div>
 </header>
 {{template "pause-banner" .Paused}}
 {{if .Refused}}<p class="banner" id="refused-banner" role="alert">SpaceTraders refused the agent token. The fleet is stilled until you set a new one in Settings.</p>{{end}}

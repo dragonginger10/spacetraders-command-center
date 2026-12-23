@@ -113,6 +113,7 @@ func (c *commander) trade(ctx context.Context, tune tunables.Tunables, credits i
 		}
 		limit := min(tune.MaxSpend, credits-tune.CreditReserve-holds(jobs))
 		if limit <= 0 {
+			c.setWaiting(sym, noSpend(tune, credits))
 			continue
 		}
 		actx := actions.Auto(ctx)
@@ -120,17 +121,20 @@ func (c *commander) trade(ctx context.Context, tune tunables.Tunables, credits i
 		if err == nil {
 			var markets []world.Market
 			if markets, err = c.d.World.Markets(actx, sh.Nav.System); err == nil {
-				j, ok, serr := c.startRoute(ctx, routeIn{
+				in := routeIn{
 					Now: now, Tune: tune, Trader: sh, Waypoints: wps, Markets: markets,
 					Avoid: avoid, Cooling: cooling, Jobs: jobs, SpendLimit: limit,
 					FuelPrice: fuelPrice(position(sh, wps), wps, markets, now, tune.PriceMaxAge),
-				})
+				}
+				j, ok, serr := c.startRoute(ctx, in)
 				if serr != nil {
 					c.log.Error("start trade job", "ship", sym, "err", serr)
 					return false, nil
 				}
 				if ok {
 					jobs[sym] = j
+				} else {
+					c.setWaiting(sym, noRoute(in))
 				}
 				continue
 			}
@@ -178,8 +182,17 @@ func (c *commander) startJob(ctx context.Context, j Job) error {
 	if err := c.d.Jobs.Start(ctx, j); err != nil {
 		return err
 	}
+	c.d.waiting.Delete(j.Ship)
 	c.publishJob(j.Ship)
 	return nil
+}
+
+// setWaiting records why ship has no job, and wakes its runner when that
+// changed.
+func (c *commander) setWaiting(ship, why string) {
+	if old, had := c.d.waiting.Swap(ship, why); !had || old != why {
+		c.publishJob(ship)
+	}
 }
 
 // endJob finishes ship's job as interrupted and announces it.

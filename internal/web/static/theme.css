@@ -79,6 +79,9 @@ nav a[aria-current="page"]::after {
 .user { color: var(--muted); font-size: .85rem; white-space: nowrap; }
 .user::before { content: ""; display: inline-block; width: .4rem; height: .4rem; margin-right: .5rem; border-radius: 50%; background: var(--green); box-shadow: 0 0 6px var(--green); vertical-align: middle; }
 
+.whoami { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.3; }
+.version { color: var(--muted); font-size: .7rem; white-space: nowrap; }
+
 /* Header and banners keep their height; main takes the rest of the page. */
 main { flex: 1 0 auto; width: 100%; max-width: 92rem; margin: 0 auto; padding: 2rem; }
 

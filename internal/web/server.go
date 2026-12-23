@@ -24,6 +24,7 @@ import (
 	"github.com/dragonginger10/spacetraders-command-center/internal/store"
 	"github.com/dragonginger10/spacetraders-command-center/internal/tokens"
 	"github.com/dragonginger10/spacetraders-command-center/internal/tunables"
+	"github.com/dragonginger10/spacetraders-command-center/internal/version"
 	"github.com/dragonginger10/spacetraders-command-center/internal/world"
 )
 
@@ -75,6 +76,8 @@ type server struct {
 type view struct {
 	Title string
 	User  string
+	// Version is the running release, shown under the user.
+	Version string
 	// Nav names the current nav item: "sanctum", "pacts", "bazaar", "orrery",
 	// "chronicle", "annals", "settings", or "" for none.
 	Nav string
@@ -183,7 +186,7 @@ func (s *server) render(w http.ResponseWriter, r *http.Request, page, title, nav
 // renderStatus writes a page with the given status code.
 func (s *server) renderStatus(w http.ResponseWriter, r *http.Request, code int, page, title, nav string, data any) {
 	buf := new(bufferedWriter)
-	v := view{Title: title, User: s.user(r), Nav: nav, Paused: s.paused(r.Context()), Refused: s.refused(r.Context()), Data: data}
+	v := view{Title: title, User: s.user(r), Version: version.Version, Nav: nav, Paused: s.paused(r.Context()), Refused: s.refused(r.Context()), Data: data}
 	if err := s.pages[page].ExecuteTemplate(buf, "layout", v); err != nil {
 		s.Logger.Error("render failed", "page", page, "err", err)
 		http.Error(w, "Something went wrong.", http.StatusInternalServerError)
