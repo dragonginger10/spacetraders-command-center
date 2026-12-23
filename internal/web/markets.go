@@ -29,6 +29,8 @@ type marketRow struct {
 type marketsData struct {
 	Markets []marketView
 	Routes  routesView
+	// Prices is the chart the reader picked, nil when none.
+	Prices *pricesView
 }
 
 // ageLabel is a short age: seconds below a minute, minutes below an hour,
@@ -59,6 +61,9 @@ func (s *server) markets(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	d.Routes = s.routesView(ctx)
+	if wp, good := r.URL.Query().Get("market"), r.URL.Query().Get("good"); wp != "" && good != "" {
+		d.Prices = s.pricesView(ctx, wp, good)
+	}
 	s.render(w, r, "markets", "The Bazaar", "bazaar", d)
 }
 

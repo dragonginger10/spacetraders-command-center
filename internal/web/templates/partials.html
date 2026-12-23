@@ -171,7 +171,7 @@
   {{if .Goods}}<div class="annals__scroll"><table class="result__table market__goods">
     <thead><tr><th scope="col">Good</th><th scope="col">Kind</th><th scope="col">Buy</th><th scope="col">Sell</th><th scope="col">Supply</th><th scope="col">Volume</th></tr></thead>
     <tbody>
-    {{range .Goods}}<tr><td>{{.Good}}</td><td>{{.Kind}}</td><td>{{.Buy}}</td><td>{{.Sell}}</td><td>{{.Supply}}</td><td>{{.Volume}}</td></tr>
+    {{range .Goods}}<tr><td><a href="/markets?market={{$.Waypoint}}&amp;good={{.Good}}#prices" title="Price history">{{.Good}}</a></td><td>{{.Kind}}</td><td>{{.Buy}}</td><td>{{.Sell}}</td><td>{{.Supply}}</td><td>{{.Volume}}</td></tr>
     {{end}}</tbody>
   </table></div>{{end}}
 </section>{{end}}

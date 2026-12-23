@@ -210,6 +210,26 @@
     };
   }
 
+  // prices draws one good's buy and sell history: [[unix, buy, sell], …].
+  function prices(el, points) {
+    const css = getComputedStyle(document.documentElement);
+    const color = (v) => css.getPropertyValue(v).trim();
+    const font = `12px ${color("--mono")}`;
+    const axis = { stroke: color("--muted"), font, grid: { stroke: "rgba(164,140,242,0.14)", width: 1 },
+      ticks: { stroke: "rgba(164,140,242,0.25)", width: 1 } };
+    const num = (_, v) => (v == null ? "—" : commas(v));
+    const line = (label, i, c) => ({ label, stroke: color(c), width: 2, value: num,
+      show: points.some((p) => p[i] != null), points: { show: points.length < 40 } });
+    const u = new window.uPlot({
+      width: el.clientWidth || 600, height: 220,
+      cursor: { drag: { x: false, y: false }, points: { size: 7 } },
+      scales: { x: { time: true, range: (_, min, max) => (min === max ? [min - 3600, max + 3600] : [min, max]) } },
+      axes: [axis, { ...axis, size: 70, values: (_, vals) => vals.map((v) => num(null, v)) }],
+      series: [{}, line("Buy", 1, "--yellow"), line("Sell", 2, "--green")],
+    }, [0, 1, 2].map((i) => points.map((p) => p[i])), el);
+    if (window.ResizeObserver) new ResizeObserver(() => u.setSize({ width: el.clientWidth, height: 220 })).observe(el);
+  }
+
   function onCredits(d) {
     const el = document.querySelector("[data-credits]");
     if (el && typeof d.credits === "number") {
@@ -351,6 +371,9 @@
       try { points = series ? JSON.parse(series.textContent) : []; } catch { points = []; }
       mainChart = chart(plot, Array.isArray(points) ? points : []);
     }
+    const priceEl = document.getElementById("price-chart");
+    const priceData = document.getElementById("price-series");
+    if (priceEl && priceData && window.uPlot) prices(priceEl, JSON.parse(priceData.textContent));
     localTimes(document);
     document.body.addEventListener("htmx:afterSwap", (ev) => {
       localTimes(ev.detail && ev.detail.target instanceof Element ? ev.detail.target : document);
