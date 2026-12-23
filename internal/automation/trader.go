@@ -14,7 +14,11 @@ import (
 func planTrader(s Snapshot) Move {
 	j := s.Job
 	if j == nil {
-		return Move{Op: OpIdle, Step: "await-route", Detail: "Awaiting a route."}
+		detail := "Awaiting a route."
+		if s.Waiting != "" {
+			detail = "Awaiting a route: " + s.Waiting + "."
+		}
+		return Move{Op: OpIdle, Step: "await-route", Detail: detail}
 	}
 	if j.Kind == JobSellOff {
 		if m, done := sellHold(s, ""); !done {

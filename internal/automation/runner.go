@@ -56,6 +56,10 @@ type deps struct {
 	// spend is held from a trader's live credit check to its purchase, so
 	// two traders never spend the same credits above the reserve.
 	spend sync.Mutex
+
+	// waiting is why each free trader has no job, by ship symbol. The
+	// commander writes it and the trader's runner shows it.
+	waiting sync.Map
 }
 
 // waitProbe records what the runner sleeps on, so tests on a fake clock
@@ -276,6 +280,8 @@ func (r *runner) snapshot(ctx context.Context) (Snapshot, error) {
 		}
 		if ok {
 			s.Job = &j
+		} else if why, ok := r.d.waiting.Load(r.ship); ok {
+			s.Waiting = why.(string)
 		}
 	}
 	return s, nil

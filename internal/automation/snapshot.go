@@ -33,6 +33,8 @@ type Snapshot struct {
 
 	// Job is a Trader's job, nil when it has none. Read only for a Trader.
 	Job *Job
+	// Waiting is why a Trader has no job, empty when not known.
+	Waiting string
 }
 
 // Settle brings a cached ship up to now: a trip whose arrival has passed
