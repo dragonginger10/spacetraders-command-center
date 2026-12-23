@@ -59,12 +59,14 @@
 //
 // SSE events (GET /events): swap {id, html}, credits {credits, perHour, t},
 // log {html, kind, ship}, ship-nav {symbol, role, status, system, waypoint,
-// origin, destination, departure, arrival}, remove {id}, reset {}. reset
+// origin, destination, departure, arrival}, waypoint-nav {symbol, pricedAt,
+// probe}, remove {id}, reset {}. reset
 // reloads the page (a server reset made every page stale). remove deletes the
 // element and, for a ship ("ship-X"), its hold "cargo-X"; a list left with no
 // cards shows its empty state again. ship-nav is re-dispatched on document as
-// the DOM event "stcc:ship-nav" (detail is the payload), and remove as
-// "stcc:remove" (detail is {id}), for static/orrery.js. On open after an error
+// the DOM event "stcc:ship-nav" (detail is the payload), waypoint-nav as
+// "stcc:waypoint-nav" and remove as "stcc:remove" (detail is {id}), for
+// static/orrery.js. On open after an error
 // the page reloads, at most once a minute (sessionStorage guard); a CLOSED
 // stream retries with backoff.
 (() => {
@@ -325,6 +327,7 @@
     on("log", onLog);
     on("remove", onRemove);
     on("ship-nav", (d) => document.dispatchEvent(new CustomEvent("stcc:ship-nav", { detail: d })));
+    on("waypoint-nav", (d) => document.dispatchEvent(new CustomEvent("stcc:waypoint-nav", { detail: d })));
     // A server reset remade the universe: every page is stale.
     es.addEventListener("reset", () => window.location.reload());
     es.addEventListener("error", () => {

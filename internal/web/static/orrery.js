@@ -2,14 +2,14 @@
 // Plain ES2020, no globals, no build step.
 //
 // Reads the JSON embedded by map.html:
-//   {system, waypoints: [{symbol, type, x, y, traits, market, priceAge, probe,
+//   {system, waypoints: [{symbol, type, x, y, traits, market, pricedAt, probe,
 //     anchor, satellite}], ships: [{symbol, role, status, system, waypoint,
 //     origin, destination, departure, arrival}]}
-// Departure and arrival are Unix milliseconds (0 when zero).
+// Departure, arrival and pricedAt are Unix milliseconds (0 when zero).
 //
-// The server and app.js open #orrery-data and dispatch two DOM events on
-// document: "stcc:ship-nav" (detail is one orreryShip) and "stcc:remove"
-// (detail is {id}).
+// app.js dispatches three DOM events on document: "stcc:ship-nav" (detail is
+// one ship), "stcc:waypoint-nav" (detail is {symbol, pricedAt, probe}) and
+// "stcc:remove" (detail is {id}).
 (() => {
   "use strict";
   const SVG_NS = "http://www.w3.org/2000/svg";
@@ -59,6 +59,8 @@
 
     let vb = { x: 0, y: 0, w: 100, h: 100 };
     let fitWidth = 100;
+    let fitted = true; // the view is still the one Fit chose
+    let boxW = 0; // the drawn width in pixels the view was last sized for
     let selected = null;
     let raf = 0;
     let panned = false;
@@ -181,9 +183,38 @@
       return a;
     }
 
+    // Offsets, in screen pixels, for n ships parked at a waypoint. They sit beside
+    // its dot, never on it, so the dot stays clickable.
+    function parkedOffsets(symbol, n) {
+      const s = satInfo.get(symbol);
+      if (s) {
+        // On the side facing away from the anchor, spread over at most 150 degrees.
+        const out = -Math.PI / 2 + (2 * Math.PI * s.i) / s.n;
+        const arc = (150 * Math.PI) / 180;
+        const step = Math.min(arc / Math.max(1, n - 1), (50 * Math.PI) / 180);
+        const r = Math.max(11, 10 / step);
+        return Array.from({ length: n }, (_, i) => {
+          const angle = out + (i - (n - 1) / 2) * step;
+          return { x: r * Math.cos(angle), y: r * Math.sin(angle) };
+        });
+      }
+      // Up to four fit inside the satellite ring, from the upper left; more go outside it.
+      const r = n <= 4 ? 11 : Math.max(24, (10 * n) / (2 * Math.PI));
+      return Array.from({ length: n }, (_, i) => {
+        const angle = -0.75 * Math.PI + (2 * Math.PI * i) / n;
+        return { x: r * Math.cos(angle), y: r * Math.sin(angle) };
+      });
+    }
+
     function shipLayout(now, pos, kk) {
       const entries = [...ships.values()].sort((a, b) => a.symbol.localeCompare(b.symbol));
       const drawn = [];
+      const parked = new Map(); // waypoint symbol -> entries
+      const park = (wp, e) => {
+        if (!parked.has(wp)) parked.set(wp, []);
+        parked.get(wp).push(e);
+        drawn.push(e);
+      };
       for (const sh of entries) {
         if (!isDrawn(sh)) continue;
         if (sh.status === "IN_TRANSIT") {
@@ -192,15 +223,22 @@
           if (sh.arrival > sh.departure) {
             f = clamp((now - sh.departure) / (sh.arrival - sh.departure), 0, 1);
           }
-          drawn.push({ sh, x: o.x + (d.x - o.x) * f, y: o.y + (d.y - o.y) * f, moving: true, o, d });
+          const e = { sh, x: o.x + (d.x - o.x) * f, y: o.y + (d.y - o.y) * f, moving: true, o, d };
+          // Past its arrival it is parked at the destination until its next update.
+          if (f >= 1) park(sh.destination, e); else drawn.push(e);
         } else {
           const p = pos.get(sh.waypoint);
-          drawn.push({ sh, x: p.x, y: p.y, moving: false });
+          park(sh.waypoint, { sh, x: p.x, y: p.y, moving: false });
         }
       }
-      // Ships sharing a point fan out on a ring of 8 * k, in symbol order.
+      for (const [wp, list] of parked) {
+        const off = parkedOffsets(wp, list.length);
+        list.forEach((e, i) => { e.x += off[i].x * kk; e.y += off[i].y * kk; e.parked = true; });
+      }
+      // Ships flying at the same point fan out on a ring of 8 * k, in symbol order.
       const groups = new Map();
       for (const e of drawn) {
+        if (e.parked) continue;
         const key = `${e.x.toFixed(3)},${e.y.toFixed(3)}`;
         if (!groups.has(key)) groups.set(key, []);
         groups.get(key).push(e);
@@ -323,6 +361,23 @@
       if (panel) { panel.hidden = true; panel.textContent = ""; }
     }
 
+    // ageText is a short age as on The Bazaar: seconds, then minutes, then hours.
+    function ageText(ms) {
+      const s = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+      if (s < 60) return s + "s";
+      if (s < 3600) return Math.floor(s / 60) + "m";
+      return Math.floor(s / 3600) + "h";
+    }
+
+    // tickAge keeps the open panel's price age counting.
+    function tickAge() {
+      const wp = selected && wpBySymbol.get(selected);
+      const a = panel && panel.querySelector(".orrery-panel__market a");
+      if (!wp || !a) return;
+      const text = "Prices " + ageText(wp.pricedAt) + " old";
+      if (a.textContent !== text) a.textContent = text;
+    }
+
     function openPanel(symbol) {
       const wp = wpBySymbol.get(symbol);
       if (!wp || !panel) return;
@@ -356,10 +411,10 @@
       if (wp.market) {
         const market = document.createElement("p");
         market.className = "orrery-panel__market";
-        if (wp.priceAge) {
+        if (wp.pricedAt) {
           const a = document.createElement("a");
           a.href = "/markets#market-" + encodeURIComponent(wp.symbol);
-          a.textContent = "Prices " + wp.priceAge + " old";
+          a.textContent = "Prices " + ageText(wp.pricedAt) + " old";
           market.append(a);
         } else {
           market.textContent = "Never priced";
@@ -424,6 +479,23 @@
       const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
       vb = { x: cx - w / 2, y: cy - h / 2, w, h };
       fitWidth = w;
+      fitted = true;
+      boxW = r.width;
+      applyView();
+    }
+
+    // The map's box changed size. An untouched view refits; one the user panned or
+    // zoomed keeps its centre and scale.
+    function onResize() {
+      const r = rectOf();
+      if (!r.width || !r.height) return;
+      if (fitted || !boxW) { fit(); return; }
+      const w = vb.w * (r.width / boxW), h = w * (r.height / r.width);
+      vb = { x: vb.x + (vb.w - w) / 2, y: vb.y + (vb.h - h) / 2, w, h };
+      fitWidth *= r.width / boxW;
+      boxW = r.width;
+      drag = null;
+      svg.classList.remove("dragging");
       applyView();
     }
 
@@ -442,6 +514,7 @@
       const wy = vb.y + ((e.clientY - r.top) / r.height) * vb.h;
       const fx = (wx - vb.x) / vb.w, fy = (wy - vb.y) / vb.h;
       vb = { x: wx - fx * newW, y: wy - fy * newH, w: newW, h: newH };
+      fitted = false;
       applyView();
     }, { passive: false });
 
@@ -452,15 +525,23 @@
         id: e.pointerId, x: e.clientX, y: e.clientY,
         x0: vb.x, y0: vb.y, moved: false,
       };
-      try { svg.setPointerCapture(e.pointerId); } catch { /* not supported */ }
     });
+    // Dragging from a ship link pans; it must not start a link drag.
+    svg.addEventListener("dragstart", (e) => e.preventDefault());
 
     svg.addEventListener("pointermove", (e) => {
       if (!drag || drag.id !== e.pointerId) return;
+      if (!(e.buttons & 1)) { endDrag(e); return; } // released outside the map
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
       if (!drag.moved && Math.hypot(dx, dy) < 3) return;
-      drag.moved = true;
+      if (!drag.moved) {
+        // Capture only once it is a drag: a captured press sends its click to the
+        // svg, so waypoints and ship links would never get theirs.
+        try { svg.setPointerCapture(e.pointerId); } catch { /* not supported */ }
+        drag.moved = true;
+      }
       panned = true;
+      fitted = false;
       svg.classList.add("dragging");
       const r = rectOf();
       if (!r.width || !r.height) return;
@@ -508,6 +589,15 @@
       refreshPanel();
     });
 
+    document.addEventListener("stcc:waypoint-nav", (ev) => {
+      const d = ev.detail;
+      const wp = d && wpBySymbol.get(d.symbol);
+      if (!wp) return;
+      wp.pricedAt = d.pricedAt;
+      wp.probe = d.probe;
+      if (selected === wp.symbol) refreshPanel();
+    });
+
     document.addEventListener("stcc:remove", (ev) => {
       const id = ev.detail && typeof ev.detail.id === "string" ? ev.detail.id : "";
       if (!id.startsWith("ship-")) return;
@@ -530,10 +620,8 @@
       }
     });
 
-    window.addEventListener("resize", () => {
-      layout();
-      schedule();
-    });
+    new ResizeObserver(onResize).observe(svg);
+    setInterval(tickAge, 1000);
 
     renderElsewhere();
     fit();

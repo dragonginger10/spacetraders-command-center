@@ -16,6 +16,7 @@ import (
 	"github.com/dragonginger10/spacetraders-command-center/internal/bus"
 	"github.com/dragonginger10/spacetraders-command-center/internal/control"
 	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
+	"github.com/dragonginger10/spacetraders-command-center/internal/world"
 )
 
 type sseEvent struct{ name, data string }
@@ -373,4 +374,27 @@ func TestSSESettingSendsShipNav(t *testing.T) {
 	got := shipNav(t, c)
 	assert.Equal(t, "BADGER-1", got.Symbol)
 	assert.Equal(t, control.RoleProbe, got.Role)
+}
+
+func TestSSEMarketSendsWaypointNav(t *testing.T) {
+	e, srv := sseServer(t)
+	e.homeAt(t, "X1-TEST-A1")
+	e.putMarket(t, "X1-TEST-A1", 2*time.Minute, testGood{"FUEL", "EXCHANGE", 70, 68, true})
+	require.NoError(t, e.auto.Posts().Put(context.Background(), "BADGER-2", "X1-TEST-A1", time.Now()))
+	c := e.openSSE(t, srv)
+	waitSubs(t, e.bus, 1)
+
+	e.bus.Publish(bus.Event{Type: world.EventMarket, Payload: "X1-TEST-A1"})
+	for {
+		ev := c.next(t)
+		if ev.name != "waypoint-nav" {
+			continue
+		}
+		var m orreryMarket
+		require.NoError(t, json.Unmarshal([]byte(ev.data), &m))
+		assert.Equal(t, "X1-TEST-A1", m.Symbol)
+		assert.Equal(t, "BADGER-2", m.Probe)
+		assert.WithinDuration(t, time.Now().Add(-2*time.Minute), time.UnixMilli(m.PricedAt), 30*time.Second)
+		return
+	}
 }

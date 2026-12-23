@@ -338,7 +338,7 @@ body[data-nav="sanctum"] .contract--done {display:none}
 .wp-moon .wp__dot { fill: var(--muted); }
 .wp-orbital_station .wp__dot, .wp-fuel_station .wp__dot { fill: var(--purple); }
 .wp-asteroid .wp__dot, .wp-engineered_asteroid .wp__dot, .wp-asteroid_base .wp__dot { fill: var(--yellow); }
-.wp-jump_gate .wp__dot { fill: none; stroke: var(--pink); stroke-width: 1.5; }
+.wp-jump_gate .wp__dot { fill: none; pointer-events: all; stroke: var(--pink); stroke-width: 1.5; }
 .ship-route { stroke: var(--muted); fill: none; pointer-events: none; }
 .ship { cursor: pointer; }
 .ship__marker { fill: var(--fg); stroke: var(--bg-dark); stroke-width: 1; }

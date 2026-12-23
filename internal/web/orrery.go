@@ -19,7 +19,7 @@ type orreryWaypoint struct {
 	Y         int      `json:"y"`
 	Traits    []string `json:"traits"`
 	Market    bool     `json:"market"`
-	PriceAge  string   `json:"priceAge"` // ageLabel of PricedAt; "" when never priced or no market
+	PricedAt  int64    `json:"pricedAt"` // Unix ms, 0 when never priced or no market
 	Probe     string   `json:"probe"`    // "" when none
 	Anchor    string   `json:"anchor"`   // own symbol for an anchor
 	Satellite bool     `json:"satellite"`
@@ -36,6 +36,14 @@ type orreryShip struct {
 	Destination string `json:"destination"`
 	Departure   int64  `json:"departure"` // Unix ms, 0 if zero
 	Arrival     int64  `json:"arrival"`
+}
+
+// orreryMarket is the live part of a market waypoint: what the waypoint-nav
+// event carries when its prices or its probe change.
+type orreryMarket struct {
+	Symbol   string `json:"symbol"`
+	PricedAt int64  `json:"pricedAt"` // Unix ms, 0 when never priced
+	Probe    string `json:"probe"`    // "" when none
 }
 
 type orreryData struct {
@@ -122,20 +130,12 @@ func (s *server) orrery(w http.ResponseWriter, r *http.Request) {
 		}
 		if len(wps) > 0 {
 			grouped := groupWaypoints(wps)
-			probes, now := s.probesByPost(ctx), time.Now()
+			probes := s.probesByPost(ctx)
 			for i := range grouped {
 				wp := &grouped[i]
 				wp.Market = slices.Contains(wp.Traits, "MARKETPLACE")
 				if wp.Market {
-					m, ok, err := s.World.CachedMarket(ctx, wp.Symbol)
-					if err != nil {
-						s.Logger.Warn("orrery: read market", "waypoint", wp.Symbol, "err", err)
-					}
-					if ok {
-						if age, priced := m.Age(now); priced {
-							wp.PriceAge = ageLabel(max(age, 0))
-						}
-					}
+					wp.PricedAt = s.pricedAt(ctx, wp.Symbol)
 				}
 				wp.Probe = probes[wp.Symbol]
 			}
@@ -143,6 +143,19 @@ func (s *server) orrery(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.render(w, r, "map", "The Orrery", "orrery", page)
+}
+
+// pricedAt returns when a market was last priced, in Unix milliseconds, or 0
+// if it never was.
+func (s *server) pricedAt(ctx context.Context, wp string) int64 {
+	m, ok, err := s.World.CachedMarket(ctx, wp)
+	if err != nil {
+		s.Logger.Warn("orrery: read market", "waypoint", wp, "err", err)
+	}
+	if !ok {
+		return 0
+	}
+	return unixMilli(m.PricedAt)
 }
 
 // orreryShips returns every cached ship with its role, sorted by symbol.

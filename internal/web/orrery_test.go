@@ -131,7 +131,7 @@ func TestOrreryEmbedsJSON(t *testing.T) {
 	require.Len(t, d.Waypoints, 1)
 	wp := d.Waypoints[0]
 	assert.True(t, wp.Market)
-	assert.Equal(t, "2m", wp.PriceAge)
+	assert.WithinDuration(t, time.Now().Add(-2*time.Minute), time.UnixMilli(wp.PricedAt), 30*time.Second)
 	assert.Contains(t, wp.Traits, "</script><b>")
 }
 
