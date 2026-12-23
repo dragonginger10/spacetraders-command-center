@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.1
+
+- **The Shipyards.** A new page (`/shipyards`) lists what every shipyard with a ship of yours is selling, with a buy button on each, so you no longer have to find the right ship first.
+
 ## v1.2.0
 
 The system map.
