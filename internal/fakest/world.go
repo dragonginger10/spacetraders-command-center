@@ -58,6 +58,7 @@ func fixtureWorld() *worldData {
 		{"X1-TEST-E5", "JUMP_GATE", -90, 0, nil},
 		{"X1-TEST-F6", "ORBITAL_STATION", 50, 10, []string{"MARKETPLACE"}},
 		{"X1-TEST-G7", "PLANET", -40, -60, []string{"MARKETPLACE"}},
+		{"X1-TEST-H8", "MOON", -40, -60, nil},
 	} {
 		w.put(wp)
 	}

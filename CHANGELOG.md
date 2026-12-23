@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.2.0
+
+The system map.
+
+- **The Orrery.** A new page (`/map`) draws the home system's waypoints and ships as a live SVG. Ships glide along their routes, moons and stations sit on rings around their planet, clicking a waypoint opens a panel with its market, probe and ships, and the map pans, zooms and fits. Ships outside the system are listed under the map as Elsewhere.
+- **Live ship positions.** A `ship-nav` event carries one ship's position and role, so moves, arrivals and role changes update the map without a reload.
+
+### After v1.2
+
+Automation that leaves the starting system, and the galaxy map.
+
 ## v1.1.0
 
 Markets and trading.
