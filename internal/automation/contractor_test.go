@@ -1,6 +1,7 @@
 package automation
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -122,9 +123,9 @@ func TestContractorBuysWhenProfitable(t *testing.T) {
 }
 
 func TestContractorSkipsBuyAboveReserve(t *testing.T) {
-	// 10 x 85 = 850; credits 30,800 leaves 800 above the 30,000 reserve.
-	s := snap(ship(at(B2), docked(), hold(40)), contracts(aluminumPact(10)), credits(30800))
-	if m := plan(s); m.Op == OpBuy || m.Detail != "No source of ALUMINUM is known." {
+	// One unit costs 85; credits 30,080 leaves 80 above the 30,000 reserve.
+	s := snap(ship(at(B2), docked(), hold(40)), contracts(aluminumPact(10)), credits(30080))
+	if m := plan(s); m.Op == OpBuy || !strings.HasPrefix(m.Detail, "Waiting on credits") {
 		t.Fatalf("reserve: %+v", m)
 	}
 	s = snap(ship(at(B2), docked(), hold(40)), contracts(aluminumPact(10)), credits(30850))
@@ -135,7 +136,7 @@ func TestContractorSkipsBuyWhenUnprofitable(t *testing.T) {
 	c := aluminumPact(10)
 	c.OnFulfilled = 849
 	m := plan(snap(ship(at(B2), docked(), hold(40)), contracts(c), credits(100000)))
-	if m.Op != OpIdle || m.Detail != "No source of ALUMINUM is known." {
+	if m.Op != OpIdle || !strings.HasPrefix(m.Detail, "Too dear") {
 		t.Fatalf("unprofitable: %+v", m)
 	}
 	// Unpriced listings and import-only markets are no source.
@@ -192,7 +193,7 @@ func TestContractorSellsOtherCargo(t *testing.T) {
 
 func TestContractorNoSource(t *testing.T) {
 	m := plan(snap(ship(at(A1)), contracts(pact(need("GOLD_ORE", 5, 0))), credits(100000)))
-	if m.Op != OpIdle || m.Step != "idle" || m.Detail != "No source of GOLD_ORE is known." {
+	if m.Op != OpIdle || m.Step != "idle" || m.Detail != "No market in this system sells GOLD_ORE." {
 		t.Fatalf("no source: %+v", m)
 	}
 }
@@ -265,4 +266,52 @@ func TestContractorIgnoresLapsedPact(t *testing.T) {
 	want(t, m, OpNegotiate, A1)
 	lapsed.Deadline = t0.Add(time.Second)
 	want(t, plan(snap(ship(at(A1), docked(), hold(40, item("IRON_ORE", 12))), contracts(lapsed))), OpDeliver, A1)
+}
+
+// unpricedSeller is fixtureMarkets with ALUMINUM's only seller, B2, never
+// visited.
+func unpricedSeller(fetched time.Time) snapOpt {
+	mk := fixtureMarkets()
+	mk[1] = world.Market{Waypoint: B2, FetchedAt: fetched, Goods: []world.Good{{Symbol: "ALUMINUM", Kind: "EXPORT"}}}
+	return markets(mk...)
+}
+
+func TestContractorScoutsUnpricedSeller(t *testing.T) {
+	old := unpricedSeller(t0.Add(-time.Hour))
+	// It flies there, laser or not, and reads the price.
+	m := plan(snap(ship(at(A1), mounts("MOUNT_MINING_LASER_I")), contracts(aluminumPact(10)), credits(100000), old))
+	want(t, m, OpNavigate, B2)
+	if m.Step != "to-scout" {
+		t.Fatalf("step = %q", m.Step)
+	}
+	want(t, plan(snap(ship(at(B2)), contracts(aluminumPact(10)), old)), OpMarket, B2)
+	want(t, plan(snap(ship(at(B2)), contracts(aluminumPact(10)), unpricedSeller(t0))), OpWait, B2)
+}
+
+func TestContractorBuysInTripsThenDelivers(t *testing.T) {
+	// 850 above the reserve pays for 10 of the 26 units at 80ish.
+	s := snap(ship(at(B2), docked(), hold(40)), contracts(aluminumPact(26)), credits(30850))
+	m := plan(s)
+	want(t, m, OpBuy, B2)
+	if price := fixtureMarkets()[1].Goods[1].Purchase; m.Units != int(850/price) {
+		t.Fatalf("units = %d at %d", m.Units, price)
+	}
+	// Out of money with some aboard: hand it over rather than mine or wait.
+	m = plan(snap(ship(at(B2), docked(), hold(40, item("ALUMINUM", 10))), contracts(aluminumPact(26)), credits(30000)))
+	if m.Step != "to-deliver" && m.Op != OpOrbit {
+		t.Fatalf("partial: %+v", m)
+	}
+}
+
+func TestContractorRereadsStalePriceBeforeBuying(t *testing.T) {
+	mk := fixtureMarkets()
+	mk[1].FetchedAt = t0.Add(-time.Hour)
+	want(t, plan(snap(ship(at(B2), docked(), hold(40)), contracts(aluminumPact(10)), credits(100000), markets(mk...))), OpMarket, B2)
+}
+
+func TestContractorNeverMinesGoodsAsteroidsLack(t *testing.T) {
+	m := plan(snap(ship(at(C3), mounts("MOUNT_MINING_LASER_I")), contracts(pact(need("EQUIPMENT", 26, 0)))))
+	if m.Op != OpIdle || m.Detail != "No market in this system sells EQUIPMENT." {
+		t.Fatalf("equipment: %+v", m)
+	}
 }
