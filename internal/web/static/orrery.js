@@ -49,13 +49,16 @@
       if (sh && typeof sh.symbol === "string") ships.set(sh.symbol, sh);
     }
 
+    const orbitLayer = svgEl("g");
+    orbitLayer.setAttribute("class", "orrery__orbits");
+    orbitLayer.setAttribute("aria-hidden", "true");
     const routeLayer = svgEl("g");
     routeLayer.setAttribute("class", "orrery__routes");
     const wpLayer = svgEl("g");
     wpLayer.setAttribute("class", "orrery__waypoints");
     const shipLayer = svgEl("g");
     shipLayer.setAttribute("class", "orrery__ships");
-    svg.append(routeLayer, wpLayer, shipLayer);
+    svg.append(orbitLayer, routeLayer, wpLayer, shipLayer);
 
     let vb = { x: 0, y: 0, w: 100, h: 100 };
     let fitWidth = 100;
@@ -72,86 +75,231 @@
       return vb.w / (r.width || svg.clientWidth || 800);
     }
 
+    // ---- Scale -----------------------------------------------------------
+    //
+    // Everything is sized in screen pixels, then grows gently as the view zooms
+    // in. Satellites spread out much faster, so a crowded orbit opens up.
+
+    const zoomLevel = () => Math.max(0.25, fitWidth / vb.w);
+    const markScale = () => clamp(Math.pow(zoomLevel(), 0.3), 1, 1.8);
+    const orbitPx = () => clamp(11 * Math.pow(zoomLevel(), 0.85), 11, 120);
+
     // ---- Waypoints -------------------------------------------------------
 
+    const RADIUS = { PLANET: 7, GAS_GIANT: 9.5, MOON: 4.5, JUMP_GATE: 6.5 };
+    const TYPE_NAME = {
+      PLANET: "planet", GAS_GIANT: "gas giant", MOON: "moon",
+      ORBITAL_STATION: "station", FUEL_STATION: "fuel", ASTEROID: "asteroid",
+      ENGINEERED_ASTEROID: "engineered", ASTEROID_BASE: "base", JUMP_GATE: "jump gate",
+    };
+    const radiusOf = (type) => RADIUS[type] || 5;
+
     function markerShape(type) {
+      const circle = (r) => { const c = svgEl("circle"); c.setAttribute("r", r); return c; };
       switch (type) {
-        case "PLANET": {
-          const c = svgEl("circle"); c.setAttribute("r", "5"); return c;
-        }
-        case "GAS_GIANT": {
-          const c = svgEl("circle"); c.setAttribute("r", "7"); return c;
-        }
-        case "MOON": {
-          const c = svgEl("circle"); c.setAttribute("r", "3.5"); return c;
-        }
         case "ORBITAL_STATION":
         case "FUEL_STATION": {
           const r = svgEl("rect");
-          r.setAttribute("x", "-4"); r.setAttribute("y", "-4");
-          r.setAttribute("width", "8"); r.setAttribute("height", "8");
+          r.setAttribute("x", "-5"); r.setAttribute("y", "-5");
+          r.setAttribute("width", "10"); r.setAttribute("height", "10");
+          r.setAttribute("rx", "2");
           return r;
         }
         case "ASTEROID":
         case "ENGINEERED_ASTEROID":
         case "ASTEROID_BASE": {
           const p = svgEl("polygon");
-          p.setAttribute("points", "0,-4.5 4.5,0 0,4.5 -4.5,0");
+          p.setAttribute("points", "-1,-5.5 4.5,-2.5 5,3 0,5 -5,2 -4,-3.5");
           return p;
         }
-        case "JUMP_GATE": {
-          const c = svgEl("circle"); c.setAttribute("r", "4.5"); return c;
-        }
-        default: {
-          const c = svgEl("circle"); c.setAttribute("r", "4"); return c;
-        }
+        default:
+          return circle(radiusOf(type));
       }
     }
 
-    const wpEls = new Map();
-    for (const wp of [...waypoints].sort((a, b) => a.symbol.localeCompare(b.symbol))) {
+    // The star sits at the system's origin; planets and gas giants circle it.
+    const star = svgEl("circle");
+    star.setAttribute("class", "orrery__star");
+    star.setAttribute("r", "6");
+    const orbits = new Set();
+    for (const wp of waypoints) {
+      if (wp.type !== "PLANET" && wp.type !== "GAS_GIANT") continue;
+      const r = Math.round(Math.hypot(wp.x, wp.y));
+      if (!r || orbits.has(r)) continue;
+      orbits.add(r);
+      const c = svgEl("circle");
+      c.setAttribute("class", "orrery__orbit");
+      c.setAttribute("r", String(r));
+      orbitLayer.append(c);
+    }
+    orbitLayer.append(star);
+    const localOrbits = new Map(); // anchor symbol -> ring around it
+    for (const anchor of satellitesOf.keys()) {
+      const c = svgEl("circle");
+      c.setAttribute("class", "orrery__orbit orrery__orbit--local");
+      orbitLayer.append(c);
+      localOrbits.set(anchor, c);
+    }
+
+    const wpEls = new Map(); // symbol -> {g, mark, label, name, sub}
+    // Anchors are added last, so they stay clickable above their satellites.
+    const drawOrder = [...waypoints].sort((a, b) =>
+      (satInfo.has(b.symbol) - satInfo.has(a.symbol)) || a.symbol.localeCompare(b.symbol));
+    for (const wp of drawOrder) {
       const g = svgEl("g");
       const sat = satInfo.has(wp.symbol);
       g.setAttribute("class", `wp wp-${String(wp.type || "").toLowerCase()}${sat ? " wp--satellite" : ""}`);
       const title = svgEl("title");
       title.textContent = wp.symbol;
+      const mark = svgEl("g");
+      const ring = svgEl("circle");
+      ring.setAttribute("class", "wp__ring");
+      ring.setAttribute("r", String(radiusOf(wp.type) + 5));
       const dot = markerShape(wp.type);
       dot.setAttribute("class", "wp__dot");
+      mark.append(ring, dot);
       const label = svgEl("text");
       label.setAttribute("class", "wp__label");
-      const dash = wp.symbol.lastIndexOf("-");
-      label.textContent = dash >= 0 ? wp.symbol.slice(dash + 1) : wp.symbol;
-      if (sat) {
-        label.setAttribute("x", "6");
-        label.setAttribute("y", "3");
-        label.setAttribute("text-anchor", "start");
-      } else {
-        label.setAttribute("x", "0");
-        label.setAttribute("y", "14");
-        label.setAttribute("text-anchor", "middle");
-      }
-      g.append(title, dot, label);
+      const name = svgEl("tspan");
+      const sub = svgEl("tspan");
+      sub.setAttribute("class", "wp__sub");
+      label.append(name, sub);
+      g.append(title, mark, label);
       g.addEventListener("click", () => openPanel(wp.symbol));
       wpLayer.append(g);
-      wpEls.set(wp.symbol, g);
+      wpEls.set(wp.symbol, { g, mark, label, name, sub });
     }
 
     function wpPositions(kk) {
       const pos = new Map();
+      const orbit = orbitPx() * kk;
       for (const wp of waypoints) {
         const s = satInfo.get(wp.symbol);
         if (s) {
           const anchor = wpBySymbol.get(s.anchor) || wp;
           const angle = -Math.PI / 2 + (2 * Math.PI * s.i) / s.n;
           pos.set(wp.symbol, {
-            x: anchor.x + 14 * kk * Math.cos(angle),
-            y: anchor.y + 14 * kk * Math.sin(angle),
+            x: anchor.x + orbit * Math.cos(angle),
+            y: anchor.y + orbit * Math.sin(angle),
           });
         } else {
           pos.set(wp.symbol, { x: wp.x, y: wp.y });
         }
       }
       return pos;
+    }
+
+    // ---- Labels ----------------------------------------------------------
+    //
+    // Labels never overlap each other or a marker: each tries a few places
+    // around its dot, most important first, and hides if none is free. A hidden
+    // label still shows on hover. Boxes are in screen pixels.
+
+    const overlaps = (a, b) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+    const box = (x, y, rx, ry = rx) => ({ x0: x - rx, y0: y - ry, x1: x + rx, y1: y + ry });
+    let taken = []; // boxes of markers and waypoint labels
+
+    // placeAt returns where a w by h block fits beside the point (x, y), trying
+    // each side in turn, or null.
+    function placeAt(x, y, gap, w, h, sides, boxes) {
+      for (const side of sides) {
+        let b, anchor = "middle", dx = 0, top;
+        if (side === "below") { b = box(x, y + gap + h / 2, w / 2, h / 2); top = gap; }
+        else if (side === "above") { b = box(x, y - gap - h / 2, w / 2, h / 2); top = -gap - h; }
+        else {
+          const left = side === "left";
+          b = box(x + (left ? -1 : 1) * (gap + w / 2), y, w / 2, h / 2);
+          anchor = left ? "end" : "start";
+          dx = left ? -gap : gap;
+          top = -h / 2;
+        }
+        if (!boxes.some((o) => overlaps(b, o))) return { b, anchor, dx, top };
+      }
+      return null;
+    }
+
+    function rankOf(wp, occupied) {
+      if (wp.symbol === selected) return 0;
+      if (occupied.has(wp.symbol)) return 1;
+      if (wp.type === "PLANET" || wp.type === "GAS_GIANT") return 2;
+      if (wp.type === "JUMP_GATE") return 3;
+      if (wp.type === "ASTEROID") return satInfo.has(wp.symbol) ? 6 : 7;
+      return wp.market ? 4 : 5;
+    }
+
+    function placeLabels(pos, kk, drawn) {
+      const m = markScale(), z = zoomLevel(), orbit = orbitPx();
+      const at = (p) => ({ x: p.x / kk, y: p.y / kk });
+      const occupied = new Set();
+      for (const sh of ships.values()) if (sh.status !== "IN_TRANSIT") occupied.add(sh.waypoint);
+      // While the whole system is in view, satellites fold into their anchor's
+      // "+N", unless a ship is there or one is selected.
+      const tucked = (wp) => orbit < 18 && satInfo.has(wp.symbol) &&
+        !occupied.has(wp.symbol) && wp.symbol !== selected;
+      taken = [];
+      for (const wp of waypoints) {
+        wpEls.get(wp.symbol).g.classList.toggle("wp--tucked", tucked(wp));
+        if (tucked(wp)) continue;
+        const p = at(pos.get(wp.symbol));
+        taken.push(box(p.x, p.y, radiusOf(wp.type) * m));
+      }
+      for (const e of drawn) {
+        if (e.parked) taken.push(box(e.x / kk, e.y / kk, 7 * m));
+      }
+      const order = [...waypoints].sort((a, b) =>
+        (rankOf(a, occupied) - rankOf(b, occupied)) || a.symbol.localeCompare(b.symbol));
+      for (const wp of order) {
+        const el = wpEls.get(wp.symbol);
+        const sat = satInfo.get(wp.symbol);
+        const count = (satellitesOf.get(wp.symbol) || []).length;
+        const size = (sat ? 11.5 : 13) * Math.min(m, 1.25);
+        const closed = orbit < 30; // satellites too tight to name
+        const dash = wp.symbol.lastIndexOf("-");
+        let text = dash >= 0 ? wp.symbol.slice(dash + 1) : wp.symbol;
+        if (count && closed) text += " +" + count;
+        const notes = [];
+        if (sat ? orbit >= 75 : z >= 2.5) {
+          notes.push(TYPE_NAME[wp.type] || String(wp.type || "").toLowerCase());
+          if (wp.market) notes.push("market");
+          if (Array.isArray(wp.traits) && wp.traits.includes("SHIPYARD")) notes.push("shipyard");
+        }
+        let note = notes.join(" · ");
+        const subSize = size * 0.8;
+        // The font is monospace: a character is 0.6 of the font size wide.
+        const p = at(pos.get(wp.symbol));
+        let sides = ["below", "right", "left", "above"];
+        if (sat) {
+          // Name a satellite on the side facing away from its anchor.
+          const angle = -Math.PI / 2 + (2 * Math.PI * sat.i) / sat.n;
+          const c = Math.cos(angle), s = Math.sin(angle);
+          const out = Math.abs(c) > 0.5 ? (c > 0 ? "right" : "left") : (s > 0 ? "below" : "above");
+          sides = [out, ...sides.filter((v) => v !== out)];
+        }
+        const gap = radiusOf(wp.type) * m + 3;
+        const fit = (extra) => placeAt(p.x, p.y, gap,
+          0.6 * Math.max(text.length * size, extra.length * subSize) + 4,
+          size * 1.15 + (extra ? subSize * 1.2 : 0), sides, taken);
+        let spot = null;
+        if (!tucked(wp) && !(sat && closed && wp.symbol !== selected)) {
+          spot = fit(note);
+          // Where the notes do not fit, the name alone may.
+          if (!spot && note) { note = ""; spot = fit(note); }
+        }
+        el.label.classList.toggle("wp__label--hidden", !spot && wp.symbol !== selected);
+        if (spot) taken.push(spot.b);
+        else {
+          spot = { anchor: "middle", dx: 0, top: gap };
+        }
+        el.name.textContent = text;
+        el.sub.textContent = note;
+        el.label.setAttribute("text-anchor", spot.anchor);
+        el.label.setAttribute("font-size", String(size));
+        el.name.setAttribute("x", String(spot.dx));
+        el.name.setAttribute("y", String(spot.top + size * 0.9));
+        el.sub.setAttribute("x", String(spot.dx));
+        el.sub.setAttribute("y", String(spot.top + size * 0.9 + subSize * 1.2));
+        el.sub.setAttribute("font-size", String(subSize));
+      }
     }
 
     // ---- Ships -----------------------------------------------------------
@@ -164,44 +312,53 @@
       return wpBySymbol.has(sh.waypoint);
     }
 
-    const shipEls = new Map();
+    const shipEls = new Map(); // symbol -> {a, marker, label}
     const routeEls = new Map();
 
     function shipEl(symbol) {
-      let a = shipEls.get(symbol);
-      if (a) return a;
-      a = svgEl("a");
+      let el = shipEls.get(symbol);
+      if (el) return el;
+      const a = svgEl("a");
       a.setAttribute("href", "/ships/" + encodeURIComponent(symbol));
       const title = svgEl("title");
       title.textContent = symbol;
       const marker = svgEl("polygon");
       marker.setAttribute("class", "ship__marker");
-      marker.setAttribute("points", "0,-6 4.5,5 -4.5,5");
-      a.append(title, marker);
+      marker.setAttribute("points", "0,-8 6,7 0,3.5 -6,7");
+      const label = svgEl("text");
+      label.setAttribute("class", "ship__label");
+      a.append(title, marker, label);
       shipLayer.append(a);
-      shipEls.set(symbol, a);
-      return a;
+      el = { a, marker, label };
+      shipEls.set(symbol, el);
+      return el;
     }
 
     // Offsets, in screen pixels, for n ships parked at a waypoint. They sit beside
     // its dot, never on it, so the dot stays clickable.
     function parkedOffsets(symbol, n) {
+      const m = markScale();
+      const wp = wpBySymbol.get(symbol);
+      const near = radiusOf(wp && wp.type) * m + 9 * m;
       const s = satInfo.get(symbol);
       if (s) {
         // On the side facing away from the anchor, spread over at most 150 degrees.
         const out = -Math.PI / 2 + (2 * Math.PI * s.i) / s.n;
         const arc = (150 * Math.PI) / 180;
-        const step = Math.min(arc / Math.max(1, n - 1), (50 * Math.PI) / 180);
-        const r = Math.max(11, 10 / step);
+        const step = Math.min(arc / Math.max(1, n - 1), (60 * Math.PI) / 180);
+        const r = Math.max(near, (13 * m) / step);
         return Array.from({ length: n }, (_, i) => {
           const angle = out + (i - (n - 1) / 2) * step;
           return { x: r * Math.cos(angle), y: r * Math.sin(angle) };
         });
       }
-      // Up to four fit inside the satellite ring, from the upper left; more go outside it.
-      const r = n <= 4 ? 11 : Math.max(24, (10 * n) / (2 * Math.PI));
+      // From the upper left, clear of satellites: outside a tight orbit, inside a
+      // wide one while there is room.
+      let r = Math.max(near, (13 * m * n) / (2 * Math.PI));
+      const orbit = orbitPx();
+      if (satellitesOf.has(symbol) && r > orbit - 12 * m) r = Math.max(r, orbit + 13 * m);
       return Array.from({ length: n }, (_, i) => {
-        const angle = -0.75 * Math.PI + (2 * Math.PI * i) / n;
+        const angle = -0.75 * Math.PI + (2 * Math.PI * i) / Math.max(n, 4);
         return { x: r * Math.cos(angle), y: r * Math.sin(angle) };
       });
     }
@@ -235,7 +392,7 @@
         const off = parkedOffsets(wp, list.length);
         list.forEach((e, i) => { e.x += off[i].x * kk; e.y += off[i].y * kk; e.parked = true; });
       }
-      // Ships flying at the same point fan out on a ring of 8 * k, in symbol order.
+      // Ships flying at the same point fan out on a ring of 11 * k, in symbol order.
       const groups = new Map();
       for (const e of drawn) {
         if (e.parked) continue;
@@ -245,7 +402,7 @@
       }
       for (const list of groups.values()) {
         if (list.length < 2) continue;
-        const r = 8 * kk;
+        const r = 11 * kk;
         list.forEach((e, i) => {
           const angle = -Math.PI / 2 + (2 * Math.PI * i) / list.length;
           e.x += r * Math.cos(angle);
@@ -255,43 +412,71 @@
       return drawn;
     }
 
-    function renderShips(now, pos, kk) {
-      const drawn = shipLayout(now, pos, kk);
+    // etaText is the time left to arrival, as short as ageText.
+    function etaText(ms) {
+      const s = Math.max(0, Math.ceil(ms / 1000));
+      if (s < 60) return s + "s";
+      if (s < 3600) return Math.ceil(s / 60) + "m";
+      return (s / 3600).toFixed(1) + "h";
+    }
+
+    function renderShips(now, drawn, kk) {
+      const m = markScale();
       const active = new Set();
       const moving = new Set();
+      const boxes = taken.slice();
+      const size = 11.5 * Math.min(m, 1.25);
       for (const e of drawn) {
         const { sh } = e;
         active.add(sh.symbol);
-        const a = shipEl(sh.symbol);
+        const el = shipEl(sh.symbol);
         const role = String(sh.role || "NONE").toLowerCase();
-        const cls = "ship role-" + role;
-        if (a.getAttribute("class") !== cls) a.setAttribute("class", cls);
+        const flying = e.moving && !e.parked;
+        const cls = "ship role-" + role + (flying ? " ship--moving" : "");
+        if (el.a.getAttribute("class") !== cls) el.a.setAttribute("class", cls);
         let angle = 0;
         if (e.moving) {
           const dx = e.d.x - e.o.x, dy = e.d.y - e.o.y;
           if (dx !== 0 || dy !== 0) angle = Math.atan2(dy, dx) * 180 / Math.PI + 90;
         }
-        a.setAttribute("transform", `translate(${e.x} ${e.y}) scale(${kk}) rotate(${angle})`);
+        el.a.setAttribute("transform", `translate(${e.x} ${e.y}) scale(${kk})`);
+        el.marker.setAttribute("transform", `rotate(${angle}) scale(${m})`);
+
+        const dash = sh.symbol.lastIndexOf("-");
+        let text = dash >= 0 ? sh.symbol.slice(dash + 1) : sh.symbol;
+        if (flying) text += " · " + etaText(sh.arrival - now);
+        const x = e.x / kk, y = e.y / kk;
+        let spot = placeAt(x, y, 8 * m, 0.6 * size * text.length + 4, size * 1.15,
+          ["right", "left", "above", "below"], boxes);
+        if (spot) boxes.push(spot.b);
+        // A ship in flight is always named; a parked one only where it fits.
+        const show = !!spot || flying;
+        if (!spot) spot = { anchor: "start", dx: 8 * m, top: -size * 0.6 };
+        if (el.label.textContent !== text) el.label.textContent = text;
+        el.label.classList.toggle("ship__label--hidden", !show);
+        el.label.setAttribute("font-size", String(size));
+        el.label.setAttribute("text-anchor", spot.anchor);
+        el.label.setAttribute("x", String(spot.dx));
+        el.label.setAttribute("y", String(spot.top + size * 0.9));
+
         if (e.moving) {
           moving.add(sh.symbol);
           let line = routeEls.get(sh.symbol);
           if (!line) {
             line = svgEl("line");
-            line.setAttribute("class", "ship-route");
             line.setAttribute("aria-hidden", "true");
             routeLayer.append(line);
             routeEls.set(sh.symbol, line);
           }
+          line.setAttribute("class", "ship-route role-" + role);
           line.setAttribute("x1", e.o.x);
           line.setAttribute("y1", e.o.y);
           line.setAttribute("x2", e.d.x);
           line.setAttribute("y2", e.d.y);
-          line.setAttribute("stroke-width", String(kk));
-          line.setAttribute("stroke-dasharray", `${4 * kk} ${4 * kk}`);
         }
       }
-      for (const [sym, a] of shipEls) {
-        if (!active.has(sym)) { a.remove(); shipEls.delete(sym); }
+      for (const [sym, el] of shipEls) {
+        if (!active.has(sym)) { el.a.remove(); shipEls.delete(sym); }
       }
       for (const [sym, line] of routeEls) {
         if (!moving.has(sym)) { line.remove(); routeEls.delete(sym); }
@@ -318,17 +503,33 @@
 
     function drawShips(now) {
       const kk = k();
-      renderShips(now, wpPositions(kk), kk);
+      renderShips(now, shipLayout(now, wpPositions(kk), kk), kk);
     }
 
     function layout() {
       const kk = k();
+      const m = markScale();
+      const orbit = orbitPx();
       const pos = wpPositions(kk);
-      for (const [sym, g] of wpEls) {
-        const p = pos.get(sym);
-        g.setAttribute("transform", `translate(${p.x} ${p.y}) scale(${kk})`);
+      const now = Date.now();
+      const drawn = shipLayout(now, pos, kk);
+      star.setAttribute("r", String(6 * m * kk));
+      for (const [anchor, c] of localOrbits) {
+        const a = wpBySymbol.get(anchor);
+        if (!a) continue;
+        c.setAttribute("cx", a.x);
+        c.setAttribute("cy", a.y);
+        c.setAttribute("r", String(orbit * kk));
+        c.style.display = orbit < 18 ? "none" : "";
       }
-      renderShips(Date.now(), pos, kk);
+      for (const [sym, el] of wpEls) {
+        const p = pos.get(sym);
+        el.g.setAttribute("transform", `translate(${p.x} ${p.y}) scale(${kk})`);
+        el.g.classList.toggle("wp--selected", sym === selected);
+        el.mark.setAttribute("transform", `scale(${m})`);
+      }
+      placeLabels(pos, kk, drawn);
+      renderShips(now, drawn, kk);
     }
 
     // ---- Animation -------------------------------------------------------
@@ -357,8 +558,10 @@
     // ---- Panel -----------------------------------------------------------
 
     function hidePanel() {
+      const had = selected;
       selected = null;
       if (panel) { panel.hidden = true; panel.textContent = ""; }
+      if (had) layout();
     }
 
     // ageText is a short age as on The Bazaar: seconds, then minutes, then hours.
@@ -381,7 +584,9 @@
     function openPanel(symbol) {
       const wp = wpBySymbol.get(symbol);
       if (!wp || !panel) return;
+      const changed = selected !== symbol;
       selected = symbol;
+      if (changed) layout();
       panel.textContent = "";
 
       const close = document.createElement("button");
@@ -584,7 +789,7 @@
       if (!d || typeof d !== "object" || typeof d.symbol !== "string") return;
       ships.set(d.symbol, d);
       renderElsewhere();
-      drawShips(Date.now());
+      layout();
       schedule();
       refreshPanel();
     });
@@ -603,12 +808,12 @@
       if (!id.startsWith("ship-")) return;
       const sym = id.slice(5);
       ships.delete(sym);
-      const a = shipEls.get(sym);
-      if (a) { a.remove(); shipEls.delete(sym); }
+      const el = shipEls.get(sym);
+      if (el) { el.a.remove(); shipEls.delete(sym); }
       const line = routeEls.get(sym);
       if (line) { line.remove(); routeEls.delete(sym); }
       renderElsewhere();
-      drawShips(Date.now());
+      layout();
       schedule();
       refreshPanel();
     });

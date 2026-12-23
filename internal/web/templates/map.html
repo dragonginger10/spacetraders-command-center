@@ -7,6 +7,15 @@
     <svg id="orrery" role="img" aria-label="Map of {{.Map.System}}"></svg>
     <aside id="orrery-panel" hidden></aside>
   </div>
+  <ul class="orrery__legend" aria-label="Map key">
+    <li style="--key: var(--cyan)">Planet</li>
+    <li style="--key: var(--orange)">Gas giant</li>
+    <li style="--key: #aab6ee">Moon</li>
+    <li class="key-square" style="--key: var(--purple)">Station</li>
+    <li style="--key: #a9ad6a">Asteroid</li>
+    <li style="--key: var(--pink)">Jump gate</li>
+    <li class="key-ship" style="--key: var(--fg)">Ship, coloured by role</li>
+  </ul>
   <button id="orrery-fit" type="button">Fit</button>
   <ul id="orrery-elsewhere" hidden></ul>
   <script src="/static/orrery.js" defer></script>

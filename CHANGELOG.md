@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.2
+
+A readable map.
+
+- **The Orrery, redrawn.** Markers, labels and ships are bigger and grow as you zoom. Moons and stations spread out as you zoom in, and fold into a "+N" count when the whole system is in view. Labels no longer overlap, and add the type, market and shipyard up close. A star, orbit rings, a selection ring, brighter routes with arrival times, and a map key are new.
+
 ## v1.2.1
 
 - **The Shipyards.** A new page (`/shipyards`) lists what every shipyard with a ship of yours is selling, with a buy button on each, so you no longer have to find the right ship first.
