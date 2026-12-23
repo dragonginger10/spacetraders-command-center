@@ -326,3 +326,51 @@ func TestSSEControlSwap(t *testing.T) {
 	assert.Contains(t, p["html"], "Hauler")
 	assert.Contains(t, p["html"], "MANUAL")
 }
+
+// shipNav reads SSE events until the next ship-nav and decodes it.
+func shipNav(t *testing.T, c *sseClient) orreryShip {
+	t.Helper()
+	for {
+		ev := c.next(t)
+		if ev.name != "ship-nav" {
+			continue
+		}
+		var sh orreryShip
+		require.NoError(t, json.Unmarshal([]byte(ev.data), &sh))
+		return sh
+	}
+}
+
+func TestSSEShipSendsShipNav(t *testing.T) {
+	e, srv := sseServer(t)
+	e.state.SetShips([]fleet.Ship{{
+		Symbol: "BADGER-1", Name: "Badger",
+		Nav: fleet.Nav{System: "X1-TEST", Waypoint: "X1-TEST-A1", Status: "DOCKED"},
+	}}, time.Now())
+	require.NoError(t, e.ctl.SetRole(context.Background(), "BADGER-1", control.RoleMiner))
+	c := e.openSSE(t, srv)
+	waitSubs(t, e.bus, 1)
+
+	e.bus.Publish(bus.Event{Type: fleet.EventShip, Payload: fleet.Ship{
+		Symbol: "BADGER-1", Name: "Badger",
+		Nav: fleet.Nav{System: "X1-TEST", Waypoint: "X1-TEST-A1", Status: "DOCKED"},
+	}})
+	got := shipNav(t, c)
+	assert.Equal(t, "BADGER-1", got.Symbol)
+	assert.Equal(t, control.RoleMiner, got.Role)
+	assert.Equal(t, "X1-TEST-A1", got.Waypoint)
+}
+
+func TestSSESettingSendsShipNav(t *testing.T) {
+	e, srv := sseServer(t)
+	e.state.SetShips([]fleet.Ship{{Symbol: "BADGER-1", Name: "Badger"}}, time.Now())
+	c := e.openSSE(t, srv)
+	waitSubs(t, e.bus, 1)
+
+	e.bus.Publish(bus.Event{Type: control.EventControl, Payload: control.Setting{
+		Ship: "BADGER-1", Role: control.RoleProbe, Mode: control.ModeManual,
+	}})
+	got := shipNav(t, c)
+	assert.Equal(t, "BADGER-1", got.Symbol)
+	assert.Equal(t, control.RoleProbe, got.Role)
+}
