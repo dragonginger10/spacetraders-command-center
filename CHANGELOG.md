@@ -2,6 +2,7 @@
 
 ## v1.2.1
 
+- **The Shipyards.** A new page (`/shipyards`) lists what every shipyard with a ship of yours is selling, with a buy button on each, so you no longer have to find the right ship first.
 Patch fixes.
 
 - **Contractor buys its goods.** A pact for goods that cannot be mined no longer sends the Contractor to the asteroid. It reads the price at a seller nobody has visited, buys in several trips when credits are short, delivers, and says on its status why it is waiting.

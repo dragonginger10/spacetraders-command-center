@@ -1,0 +1,28 @@
+{{define "content"}}{{with .Data}}
+<section class="sanctum__section">
+  <h2 class="section-title">The Shipyards</h2>
+  {{template "action-result" .Result}}
+  <div class="cards">
+    {{range .Here}}{{$sym := .Ship}}{{$wp := .Waypoint}}
+    <article class="panel" id="yard-{{.Waypoint}}">
+      <h3>{{.Waypoint}}</h3>
+      <p class="muted"><a href="/ships/{{.Ship}}">{{.Ship}}</a> is here.</p>
+      {{if .Err}}<p class="error">{{.Err}}</p>{{end}}
+      {{range .Offers}}<form class="act" method="post" action="/ships/{{$sym}}/act/purchase-ship" hx-post="/ships/{{$sym}}/act/purchase-ship" hx-target="#action-result" hx-swap="outerHTML" hx-confirm="Buy {{.Type}} at {{$wp}}{{if .Priced}} for {{commas .Price}} credits{{end}}?">
+        <input type="hidden" name="type" value="{{.Type}}">
+        <input type="hidden" name="waypoint" value="{{$wp}}">
+        <button type="submit">Buy {{.Type}}{{if .Priced}} for {{commas .Price}}{{end}}</button>
+      </form>
+      {{else}}{{if not .Err}}<p class="empty">The shipyard has nothing to sell.</p>{{end}}{{end}}
+    </article>
+    {{else}}<p class="empty">No vessel of yours is at a shipyard. Send one to buy.</p>{{end}}
+  </div>
+</section>
+{{if .Away}}<section class="sanctum__section">
+  <h2 class="section-title">No Vessel There</h2>
+  <ul>
+    {{range .Away}}<li>{{.Waypoint}}{{range $i, $o := .Offers}}{{if $i}},{{else}}:{{end}} {{$o.Type}}{{end}}</li>
+    {{end}}
+  </ul>
+</section>{{end}}
+{{end}}{{end}}
