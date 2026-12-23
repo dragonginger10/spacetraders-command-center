@@ -323,31 +323,61 @@ body[data-nav="sanctum"] .contract--done {display:none}
 .orrery { display: grid; gap: 1rem; }
 .orrery__map { position: relative; }
 #orrery {
-  display: block; width: 100%; height: 70vh; background: var(--bg-dark);
+  display: block; width: 100%; height: max(28rem, calc(100vh - 17rem));
+  background: radial-gradient(ellipse at center, #1f2236, #10111d 75%);
   border: 1px solid var(--bg-hl); border-radius: 3px; cursor: grab;
   touch-action: none; user-select: none;
 }
 #orrery.dragging { cursor: grabbing; }
 #orrery-fit { margin-top: 0; }
+.orrery__star { fill: #ffe9a8; filter: drop-shadow(0 0 6px rgb(247 198 127 / .9)); }
+.orrery__orbit { fill: none; stroke: var(--muted); stroke-width: 1; stroke-opacity: .2; vector-effect: non-scaling-stroke; }
+.orrery__orbit--local { stroke-opacity: .5; stroke-dasharray: 2 4; }
 .wp { cursor: pointer; }
-.wp__dot { fill: var(--fg); stroke: var(--bg-dark); stroke-width: 1; }
-.wp__label { fill: var(--fg); font: 400 10px var(--mono); pointer-events: none; }
-.wp--satellite .wp__label { fill: var(--muted); font-size: 9px; }
+.wp--tucked { display: none; }
+.wp__dot { fill: var(--fg); stroke: #10111d; stroke-width: 1.5; }
+.wp:hover .wp__dot { stroke: var(--fg); }
+.wp__ring { fill: none; stroke: none; stroke-width: 1.5; }
+.wp--selected .wp__ring { stroke: var(--green); }
+.wp__label, .ship__label {
+  font-family: var(--mono); pointer-events: none;
+  paint-order: stroke; stroke: #10111d; stroke-width: 3.5px; stroke-linejoin: round;
+}
+.wp__label { fill: var(--fg); font-weight: 700; }
+.wp--satellite .wp__label { fill: #c3ccf5; font-weight: 400; }
+.wp-asteroid .wp__label { fill: #b9bd8a; font-weight: 400; }
+.wp__sub { fill: #98a5e4; font-weight: 400; }
+.wp__label--hidden, .ship__label--hidden { display: none; }
+.wp:hover .wp__label--hidden, .ship:hover .ship__label--hidden { display: inline; }
 .wp-planet .wp__dot { fill: var(--cyan); }
 .wp-gas_giant .wp__dot { fill: var(--orange); }
-.wp-moon .wp__dot { fill: var(--muted); }
+.wp-moon .wp__dot { fill: #aab6ee; }
 .wp-orbital_station .wp__dot, .wp-fuel_station .wp__dot { fill: var(--purple); }
-.wp-asteroid .wp__dot, .wp-engineered_asteroid .wp__dot, .wp-asteroid_base .wp__dot { fill: var(--yellow); }
-.wp-jump_gate .wp__dot { fill: none; pointer-events: all; stroke: var(--pink); stroke-width: 1.5; }
-.ship-route { stroke: var(--muted); fill: none; pointer-events: none; }
-.ship { cursor: pointer; }
-.ship__marker { fill: var(--fg); stroke: var(--bg-dark); stroke-width: 1; }
-.ship.role-trader .ship__marker { fill: var(--green); }
-.ship.role-miner .ship__marker { fill: var(--yellow); }
-.ship.role-hauler .ship__marker { fill: var(--orange); }
-.ship.role-probe .ship__marker { fill: var(--cyan); }
-.ship.role-contractor .ship__marker { fill: var(--purple); }
-.ship.role-none .ship__marker { fill: var(--muted); }
+.wp-asteroid .wp__dot { fill: #a9ad6a; }
+.wp-engineered_asteroid .wp__dot, .wp-asteroid_base .wp__dot { fill: var(--yellow); }
+.wp-jump_gate .wp__dot { fill: #10111d; stroke: var(--pink); stroke-width: 2.5; }
+.ship { cursor: pointer; --role: var(--fg); }
+.ship-route { --role: var(--fg); }
+.role-trader { --role: var(--green); }
+.ship.role-miner, .ship-route.role-miner { --role: var(--yellow); }
+.ship.role-hauler, .ship-route.role-hauler { --role: var(--orange); }
+.ship.role-probe, .ship-route.role-probe { --role: var(--cyan); }
+.ship.role-contractor, .ship-route.role-contractor { --role: var(--purple); }
+.ship.role-none, .ship-route.role-none { --role: var(--muted); }
+.ship-route {
+  stroke: var(--role); stroke-width: 2; stroke-opacity: .65; stroke-dasharray: 7 6;
+  vector-effect: non-scaling-stroke; fill: none; pointer-events: none;
+  animation: orrery-flow 1s linear infinite;
+}
+@keyframes orrery-flow { to { stroke-dashoffset: -13; } }
+@media (prefers-reduced-motion: reduce) { .ship-route { animation: none; } }
+.ship__marker { fill: var(--role); stroke: #fff; stroke-width: 1; stroke-linejoin: round; }
+.ship--moving .ship__marker { filter: drop-shadow(0 0 4px var(--role)); }
+.ship__label { fill: var(--role); font-weight: 700; }
+.orrery__legend { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; margin: 0; padding: 0; list-style: none; color: var(--muted); font-size: .85rem; }
+.orrery__legend li::before { content: ""; display: inline-block; width: .65rem; height: .65rem; margin-right: .4rem; border-radius: 50%; background: var(--key); }
+.orrery__legend .key-square::before { border-radius: 2px; }
+.orrery__legend .key-ship::before { border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 #orrery-panel {
   position: absolute; top: 1rem; right: 1rem; width: min(22rem, 45%);
   max-height: calc(100% - 2rem); overflow: auto; padding: 1rem 1.25rem;
