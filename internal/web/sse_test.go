@@ -16,6 +16,7 @@ import (
 	"github.com/dragonginger10/spacetraders-command-center/internal/bus"
 	"github.com/dragonginger10/spacetraders-command-center/internal/control"
 	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
+	"github.com/dragonginger10/spacetraders-command-center/internal/world"
 )
 
 type sseEvent struct{ name, data string }
@@ -325,4 +326,75 @@ func TestSSEControlSwap(t *testing.T) {
 	assert.Equal(t, "ship-BADGER-1", p["id"])
 	assert.Contains(t, p["html"], "Hauler")
 	assert.Contains(t, p["html"], "MANUAL")
+}
+
+// shipNav reads SSE events until the next ship-nav and decodes it.
+func shipNav(t *testing.T, c *sseClient) orreryShip {
+	t.Helper()
+	for {
+		ev := c.next(t)
+		if ev.name != "ship-nav" {
+			continue
+		}
+		var sh orreryShip
+		require.NoError(t, json.Unmarshal([]byte(ev.data), &sh))
+		return sh
+	}
+}
+
+func TestSSEShipSendsShipNav(t *testing.T) {
+	e, srv := sseServer(t)
+	e.state.SetShips([]fleet.Ship{{
+		Symbol: "BADGER-1", Name: "Badger",
+		Nav: fleet.Nav{System: "X1-TEST", Waypoint: "X1-TEST-A1", Status: "DOCKED"},
+	}}, time.Now())
+	require.NoError(t, e.ctl.SetRole(context.Background(), "BADGER-1", control.RoleMiner))
+	c := e.openSSE(t, srv)
+	waitSubs(t, e.bus, 1)
+
+	e.bus.Publish(bus.Event{Type: fleet.EventShip, Payload: fleet.Ship{
+		Symbol: "BADGER-1", Name: "Badger",
+		Nav: fleet.Nav{System: "X1-TEST", Waypoint: "X1-TEST-A1", Status: "DOCKED"},
+	}})
+	got := shipNav(t, c)
+	assert.Equal(t, "BADGER-1", got.Symbol)
+	assert.Equal(t, control.RoleMiner, got.Role)
+	assert.Equal(t, "X1-TEST-A1", got.Waypoint)
+}
+
+func TestSSESettingSendsShipNav(t *testing.T) {
+	e, srv := sseServer(t)
+	e.state.SetShips([]fleet.Ship{{Symbol: "BADGER-1", Name: "Badger"}}, time.Now())
+	c := e.openSSE(t, srv)
+	waitSubs(t, e.bus, 1)
+
+	e.bus.Publish(bus.Event{Type: control.EventControl, Payload: control.Setting{
+		Ship: "BADGER-1", Role: control.RoleProbe, Mode: control.ModeManual,
+	}})
+	got := shipNav(t, c)
+	assert.Equal(t, "BADGER-1", got.Symbol)
+	assert.Equal(t, control.RoleProbe, got.Role)
+}
+
+func TestSSEMarketSendsWaypointNav(t *testing.T) {
+	e, srv := sseServer(t)
+	e.homeAt(t, "X1-TEST-A1")
+	e.putMarket(t, "X1-TEST-A1", 2*time.Minute, testGood{"FUEL", "EXCHANGE", 70, 68, true})
+	require.NoError(t, e.auto.Posts().Put(context.Background(), "BADGER-2", "X1-TEST-A1", time.Now()))
+	c := e.openSSE(t, srv)
+	waitSubs(t, e.bus, 1)
+
+	e.bus.Publish(bus.Event{Type: world.EventMarket, Payload: "X1-TEST-A1"})
+	for {
+		ev := c.next(t)
+		if ev.name != "waypoint-nav" {
+			continue
+		}
+		var m orreryMarket
+		require.NoError(t, json.Unmarshal([]byte(ev.data), &m))
+		assert.Equal(t, "X1-TEST-A1", m.Symbol)
+		assert.Equal(t, "BADGER-2", m.Probe)
+		assert.WithinDuration(t, time.Now().Add(-2*time.Minute), time.UnixMilli(m.PricedAt), 30*time.Second)
+		return
+	}
 }

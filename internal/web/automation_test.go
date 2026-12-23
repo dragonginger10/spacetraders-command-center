@@ -116,6 +116,9 @@ func TestSSERunnerSwapsCard(t *testing.T) {
 	ev = c.next(t)
 	require.NoError(t, json.Unmarshal([]byte(ev.data), &p))
 	assert.Equal(t, "cargo-BADGER-1", p["id"])
+	// And the map's ship-nav for the same ship.
+	ev = c.next(t)
+	assert.Equal(t, "ship-nav", ev.name)
 
 	// A status for a ship not in State swaps nothing; the next event still arrives.
 	e.bus.Publish(bus.Event{Type: automation.EventRunner, Payload: automation.Status{Ship: "GONE-9", Detail: "Stilled."}})

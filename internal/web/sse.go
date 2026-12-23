@@ -151,7 +151,8 @@ func (s *server) messages(ctx context.Context, ev bus.Event) []sseMsg {
 		set := s.setting(ctx, p.Symbol)
 		card := s.withAuto(ctx, shipCard(p, set, s.runnerState(ctx, p.Symbol), time.Now()), set.Role)
 		hold := s.liveHold(ctx, p)
-		return append(s.swap(card.ID, "ship-card", card), s.swap(hold.ID, "ship-hold", hold)...)
+		out := append(s.swap(card.ID, "ship-card", card), s.swap(hold.ID, "ship-hold", hold)...)
+		return append(out, sseMsg{"ship-nav", orreryShipOf(p, set.Role)})
 	case control.Setting:
 		sh, ok := s.State.Ship(p.Ship)
 		if !ok {
@@ -159,7 +160,8 @@ func (s *server) messages(ctx context.Context, ev bus.Event) []sseMsg {
 		}
 		card := s.withAuto(ctx, shipCard(sh, p, s.runnerState(ctx, p.Ship), time.Now()), p.Role)
 		ctl := shipControl(p)
-		return append(s.swap(card.ID, "ship-card", card), s.swap(ctl.ID, "ship-control", ctl)...)
+		out := append(s.swap(card.ID, "ship-card", card), s.swap(ctl.ID, "ship-control", ctl)...)
+		return append(out, sseMsg{"ship-nav", orreryShipOf(sh, p.Role)})
 	case automation.Status:
 		sh, ok := s.State.Ship(p.Ship)
 		if !ok {

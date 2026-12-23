@@ -135,7 +135,7 @@ func TestWaypointsFetchedOnce(t *testing.T) {
 	}
 	got, err := e.w.Waypoints(e.ctx, "X1-TEST")
 	require.NoError(t, err)
-	assert.Len(t, got, 32)
+	assert.Len(t, got, 33)
 	assert.Equal(t, 2, e.count("/systems/X1-TEST/waypoints"))
 	for i := 1; i < len(got); i++ {
 		assert.Less(t, got[i-1].Symbol, got[i].Symbol)
@@ -143,7 +143,7 @@ func TestWaypointsFetchedOnce(t *testing.T) {
 
 	again, err := e.w.Waypoints(e.ctx, "X1-TEST")
 	require.NoError(t, err)
-	assert.Len(t, again, 32)
+	assert.Len(t, again, 33)
 	assert.Equal(t, 2, e.count("/systems/X1-TEST/waypoints"), "second call is served from SQLite")
 
 	a1, ok, err := e.w.Waypoint(e.ctx, "X1-TEST-A1")

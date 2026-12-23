@@ -21,6 +21,8 @@
 //     <div class="chart__plot" id="credit-chart"></div>
 //   </div>
 //   <script type="application/json" id="credit-series">[[unix, credits], ...]</script>
+//   <script type="application/json" id="orrery-data">{system, waypoints, ships}</script>
+//                                        The Orrery's data, read by orrery.js, not app.js.
 //   <time class="chron__time" datetime="RFC3339">  text is rewritten to HH:MM:SS in browser
 //                                        local time (server text is UTC, the no-JS fallback).
 //   <ol id="chronicle-live">…</ol>       live log target; add data-filtered to pause it.
@@ -56,11 +58,17 @@
 //                                        data-ready-at are removed. No request is made.
 //
 // SSE events (GET /events): swap {id, html}, credits {credits, perHour, t},
-// log {html, kind, ship}, remove {id}, reset {}. reset reloads the page (a
-// server reset made every page stale). remove deletes the element and, for a
-// ship ("ship-X"), its hold "cargo-X"; a list left with no cards shows its
-// empty state again. On open after an error the page reloads, at most
-// once a minute (sessionStorage guard); a CLOSED stream retries with backoff.
+// log {html, kind, ship}, ship-nav {symbol, role, status, system, waypoint,
+// origin, destination, departure, arrival}, waypoint-nav {symbol, pricedAt,
+// probe}, remove {id}, reset {}. reset
+// reloads the page (a server reset made every page stale). remove deletes the
+// element and, for a ship ("ship-X"), its hold "cargo-X"; a list left with no
+// cards shows its empty state again. ship-nav is re-dispatched on document as
+// the DOM event "stcc:ship-nav" (detail is the payload), waypoint-nav as
+// "stcc:waypoint-nav" and remove as "stcc:remove" (detail is {id}), for
+// static/orrery.js. On open after an error
+// the page reloads, at most once a minute (sessionStorage guard); a CLOSED
+// stream retries with backoff.
 (() => {
   "use strict";
   const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -265,6 +273,7 @@
   const EMPTY = { ship: "No vessels answer.", contract: "No pacts are sealed." };
 
   function onRemove(d) {
+    document.dispatchEvent(new CustomEvent("stcc:remove", { detail: d }));
     const id = typeof d.id === "string" ? d.id : "";
     const el = id && document.getElementById(id);
     if (id.startsWith("ship-")) {
@@ -317,6 +326,8 @@
     on("credits", onCredits);
     on("log", onLog);
     on("remove", onRemove);
+    on("ship-nav", (d) => document.dispatchEvent(new CustomEvent("stcc:ship-nav", { detail: d })));
+    on("waypoint-nav", (d) => document.dispatchEvent(new CustomEvent("stcc:waypoint-nav", { detail: d })));
     // A server reset remade the universe: every page is stale.
     es.addEventListener("reset", () => window.location.reload());
     es.addEventListener("error", () => {

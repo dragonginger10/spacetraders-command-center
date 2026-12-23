@@ -142,13 +142,16 @@ func (s *server) marketView(ctx context.Context, wp, probe string, maxAge time.D
 	return v
 }
 
-// marketSwap renders one market's section for SSE.
+// marketSwap renders one market's section for SSE, with the same change for
+// The Orrery.
 func (s *server) marketSwap(ctx context.Context, wp string) []sseMsg {
 	if wp == "" || s.World == nil {
 		return nil
 	}
-	v := s.marketView(ctx, wp, s.probesByPost(ctx)[wp], s.priceMaxAge(ctx), time.Now())
-	return s.swap(v.ID, "market-section", v)
+	probe := s.probesByPost(ctx)[wp]
+	v := s.marketView(ctx, wp, probe, s.priceMaxAge(ctx), time.Now())
+	return append(s.swap(v.ID, "market-section", v),
+		sseMsg{"waypoint-nav", orreryMarket{Symbol: wp, PricedAt: s.pricedAt(ctx, wp), Probe: probe}})
 }
 
 // withAuto adds a Probe's post or a Trader's job to its card.

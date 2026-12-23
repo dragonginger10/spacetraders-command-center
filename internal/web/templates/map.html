@@ -1,0 +1,15 @@
+{{define "content"}}{{with .Data}}
+<section class="orrery">
+  <h1>The Orrery</h1>
+  {{if .Empty}}<p class="note">The heavens are unmapped.</p>{{else}}
+  <script type="application/json" id="orrery-data">{{.Map}}</script>
+  <div class="orrery__map">
+    <svg id="orrery" role="img" aria-label="Map of {{.Map.System}}"></svg>
+    <aside id="orrery-panel" hidden></aside>
+  </div>
+  <button id="orrery-fit" type="button">Fit</button>
+  <ul id="orrery-elsewhere" hidden></ul>
+  <script src="/static/orrery.js" defer></script>
+  {{end}}
+</section>
+{{end}}{{end}}
