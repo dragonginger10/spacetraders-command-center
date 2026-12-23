@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.1
+
+Patch fixes.
+
+- **Contractor buys its goods.** A pact for goods that cannot be mined no longer sends the Contractor to the asteroid. It reads the price at a seller nobody has visited, buys in several trips when credits are short, delivers, and says on its status why it is waiting.
+
 ## v1.2.0
 
 The system map.

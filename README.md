@@ -72,7 +72,7 @@ Once the token is in, every ship in Auto mode with a role works on its own. Each
 
 ### Roles
 
-- **Contractor**: takes procurement pacts at the headquarters, buys or mines the goods, delivers them, and waits for the commander to seal the pact.
+- **Contractor**: takes procurement pacts at the headquarters, gets the goods, delivers them, and waits for the commander to seal the pact. It buys at the cheapest known seller in its system, in as many trips as the credits above the reserve need, and first flies to a seller to read its price when none is known. It does not buy when the units still needed cost more than the delivery pays. It mines only goods an asteroid can yield, and otherwise waits and says why.
 - **Miner**: mines at a known asteroid, casts out junk, passes a full hold to a waiting Hauler at the same waypoint, or sells it: where it is docked if that market buys, else at the known market that pays most. Goods no known market buys are cast out.
 - **Hauler**: waits in orbit at the mining site for the miners' cargo, and sells when its hold is full or no miner is left.
 - **Probe**: sits at one waypoint of the home system (its *post*) and reads its market every probe interval, and its shipyard every hour, so automation always has fresh prices. The commander gives each probe the best post no other probe watches: the markets of current trade jobs first, then the headquarters, then the nearest.
