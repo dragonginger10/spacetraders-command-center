@@ -16,7 +16,7 @@
       packages = forAllSystems (pkgs: _: {
         default = pkgs.buildGoModule {
           pname = "stcc";
-          version = self.shortRev or "dirty";
+          version = nixpkgs.lib.fileContents ./internal/version/VERSION;
           src = ./.;
           subPackages = [ "cmd/stcc" ];
           vendorHash = "sha256-9BDbYR1cQsjAO9dd7iLoxkHsIsk8/ek7qzga4iamLq4=";

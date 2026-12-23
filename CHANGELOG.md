@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.3
+
+- **Waiting Traders say why.** A Trader with no route now names the reason on its card: stale prices at a market, credits at or below the reserve, routes taken or cooling off, or no route that clears the minimum margin and profit.
+- **Price history.** Click a good on The Bazaar to chart its buy and sell prices over the last 48 hours.
+- **Version stamp.** The running version shows under your name. It comes from `internal/version/VERSION`, which the Nix build reads too.
+
 ## v1.2.2
 
 A readable map.
