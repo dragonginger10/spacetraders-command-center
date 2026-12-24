@@ -24,7 +24,7 @@ Say this to Open Code, changing the file name each time:
 | [x] | 14-route-detail.md | Click a route, see its history |
 | [x] | 15-shipyards-table.md | Shipyard price comparison |
 | [x] | 16-ship-detail.md | Click a ship, see its specs |
-| [ ] | 17-ship-history.md | Ship price and supply charts |
+| [x] | 17-ship-history.md | Ship price and supply charts |
 | [ ] | 18-release.md | Version 1.3.0, changelog, readme |
 
 Looks: `docs/superpowers/mockups/v1.3/*.html` (open in a browser).

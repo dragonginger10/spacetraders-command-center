@@ -230,7 +230,7 @@
       const i = j + 1;
       // A line with no readings is left out, legend and all.
       if (!points.some((p) => p[i] != null)) continue;
-      lines.push({ index: i, style: { label: labels[j] || "", stroke: color(colors[j] || ""), width: 2, value: num, points: { show: points.length < 40 } } });
+      lines.push({ index: i, spanGaps: true, style: { label: labels[j] || "", stroke: color(colors[j] || ""), width: 2, value: num, points: { show: points.length < 40 } } });
     }
     // The x range comes from the data: uPlot stretches a lone reading over years.
     const first = points[0][0], last = points[points.length - 1][0];

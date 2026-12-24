@@ -60,6 +60,7 @@ type shiptypeData struct {
 	Yards        []shiptypeYard
 	CompareNames []string
 	CompareRows  []shiptypeCompareRow
+	Charts       []chartView
 }
 
 type shiptypeOffer struct {
@@ -69,6 +70,58 @@ type shiptypeOffer struct {
 }
 
 func commasInt(n int) string { return format.Commas(int64(n)) }
+
+var shipHistoryColors = []string{"--green", "--cyan", "--yellow", "--pink", "--purple", "--orange"}
+
+// shipCharts builds the price and supply history of one ship type: one line
+// per yard, merged by time, with null where a yard has no reading then.
+func shipCharts(rows []world.ShipPrice) []chartView {
+	yards := map[string]bool{}
+	type reading struct {
+		price, supply *int64
+	}
+	byTime := map[int64]map[string]reading{}
+	for _, r := range rows {
+		yards[r.Waypoint] = true
+		t := r.At.Unix()
+		if byTime[t] == nil {
+			byTime[t] = map[string]reading{}
+		}
+		byTime[t][r.Waypoint] = reading{
+			price:  ptrInt(r.Price),
+			supply: level(r.Supply, supplyScale),
+		}
+	}
+	names := slices.Sorted(maps.Keys(yards))
+	colors := make([]string, len(names))
+	for i := range colors {
+		colors[i] = shipHistoryColors[i%len(shipHistoryColors)]
+	}
+
+	times := slices.Sorted(maps.Keys(byTime))
+	price := make([][]*int64, 0, len(times))
+	supply := make([][]*int64, 0, len(times))
+	for _, t := range times {
+		prow := make([]*int64, 1, 1+len(names))
+		srow := make([]*int64, 1, 1+len(names))
+		prow[0], srow[0] = ptrInt(t), ptrInt(t)
+		for _, y := range names {
+			r, ok := byTime[t][y]
+			if !ok {
+				prow, srow = append(prow, nil), append(srow, nil)
+				continue
+			}
+			prow = append(prow, r.price)
+			srow = append(srow, r.supply)
+		}
+		price = append(price, prow)
+		supply = append(supply, srow)
+	}
+	return []chartView{
+		newChart("chart-price", "Price over time", names, colors, thin(price)),
+		newChart("chart-supply", "Supply over time", names, colors, thin(supply)),
+	}
+}
 
 func orDash(s string) string {
 	if s == "" {
@@ -150,6 +203,12 @@ func (s *server) shiptype(w http.ResponseWriter, r *http.Request) {
 	spec, hasSpec := specs[typ]
 
 	d := shiptypeData{Type: typ, Name: name, Description: dash, HasSpec: hasSpec}
+
+	prices, err := s.World.ShipPrices(ctx, typ)
+	if err != nil {
+		s.Logger.Warn("shiptype: ship prices failed", "type", typ, "err", err)
+	}
+	d.Charts = shipCharts(prices)
 
 	minIdx, buyIdx := -1, -1
 	for i := range found {
