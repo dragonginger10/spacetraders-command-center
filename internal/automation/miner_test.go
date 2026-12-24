@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/control"
+	"github.com/dragonginger10/spacetraders-command-center/internal/world"
+	"github.com/stretchr/testify/assert"
 )
 
 func TestMinerJettisonsJunk(t *testing.T) {
@@ -59,4 +61,22 @@ func TestMinerNoAsteroidIdles(t *testing.T) {
 	if m.Op != OpIdle || m.Detail != "No asteroid is known." {
 		t.Fatalf("no asteroid: %+v", m)
 	}
+}
+
+func TestMinerSiphonsAtGasGiant(t *testing.T) {
+	const giant = "X1-TEST-G1"
+	wps := append(fixtureWaypoints(), world.Waypoint{Symbol: giant, System: "X1-TEST", Type: "GAS_GIANT"})
+	siphoner := mounts("MOUNT_GAS_SIPHON_I")
+
+	m := Plan(control.RoleMiner, snap(ship(at(C3), siphoner, hold(15)), waypoints(wps...)))
+	want(t, m, OpNavigate, giant)
+	m = Plan(control.RoleMiner, snap(ship(at(giant), siphoner, hold(15)), waypoints(wps...)))
+	want(t, m, OpSiphon, giant)
+	m = Plan(control.RoleMiner, snap(ship(at(giant), docked(), siphoner, hold(15)), waypoints(wps...)))
+	want(t, m, OpOrbit, giant)
+	m = Plan(control.RoleMiner, snap(ship(at(C3), siphoner, hold(15))))
+	if m.Op != OpIdle || m.Detail != "No gas giant is known." {
+		t.Fatalf("no gas giant: %+v", m)
+	}
+	assert.Equal(t, control.RoleMiner, chooseRole(ship(siphoner, hold(15)), snap(ship()).Tune, true, map[string]int{}, map[string]int{}))
 }

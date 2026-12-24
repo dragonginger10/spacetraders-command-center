@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.6
+
+- **Siphon drones work.** A ship with a gas siphon and no mining laser gets the Miner role and siphons at the gas giant nearest your headquarters.
+
 ## v1.2.5
 
 - **XMPP sign-in.** The herald now logs in with SCRAM as well as PLAIN, accepts a `name@domain` username, and a failed test says why.

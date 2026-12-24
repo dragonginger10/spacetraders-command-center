@@ -20,9 +20,10 @@ const (
 	OpJettison   = "jettison"    // cast out Units of Good
 	OpTransfer   = "transfer"    // pass Units of Good to Target
 	OpExtract    = "extract"     // extract, with Survey when set
-	OpSurvey     = "survey"      // survey the current waypoint
-	OpDeliver    = "deliver"     // deliver Units of Good for Contract
-	OpNegotiate  = "negotiate"   // negotiate a new contract
+	OpSiphon     = "siphon"
+	OpSurvey     = "survey"    // survey the current waypoint
+	OpDeliver    = "deliver"   // deliver Units of Good for Contract
+	OpNegotiate  = "negotiate" // negotiate a new contract
 
 	// Local ops change a trader's job and make no API call.
 	OpEndBuy   = "end-buy"  // the job stops buying and starts selling

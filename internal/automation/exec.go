@@ -54,6 +54,8 @@ func (r *runner) exec(ctx context.Context, mv Move) error {
 		_, err = a.Transfer(ctx, ship, mv.Good, mv.Units, mv.Target)
 	case OpExtract:
 		_, err = a.Extract(ctx, ship, mv.Survey)
+	case OpSiphon:
+		_, err = a.Siphon(ctx, ship)
 	case OpSurvey:
 		_, err = a.Survey(ctx, ship)
 	case OpDeliver:
