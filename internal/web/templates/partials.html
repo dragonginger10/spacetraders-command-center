@@ -188,3 +188,5 @@
     {{end}}</tbody>
   </table>{{else}}<p class="note">No trade has finished yet.</p>{{end}}
 </div>{{end}}
+
+{{define "history-chart"}}<section class="panel"><h2>{{.Title}}</h2><div class="chart"><div class="chart__plot" data-history="{{.ID}}"></div></div><script type="application/json" id="{{.ID}}">{{.Data}}</script></section>{{end}}

@@ -187,6 +187,9 @@ h3 { font-size: .95rem; color: var(--fg); }
 .chart__ranges button[aria-pressed="true"] { color: var(--green); border-color: var(--green); box-shadow: 0 0 6px rgb(55 244 153 / .35); }
 .chart__plot { min-height: 220px; }
 .uplot, .uplot * { font-family: var(--mono); }
+/* Several history charts side by side; narrow screens stack them. */
+.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(28rem, 100%), 1fr)); gap: 1.25rem; }
+.charts > * { min-width: 0; }
 
 /* Forms */
 form { display: grid; gap: .5rem; margin-top: 1.25rem; }
