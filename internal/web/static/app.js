@@ -254,6 +254,8 @@
     if (mainChart && typeof d.t === "number" && typeof d.credits === "number") mainChart.append(d.t, d.credits);
   }
 
+  function changed() { document.dispatchEvent(new CustomEvent("stcc:changed")); }
+
   // A swap for an id not in the DOM (a new ship or contract) is appended to the
   // matching data-swap-list container, replacing its empty state.
   function addToList(d) {
@@ -266,6 +268,7 @@
     const fresh = document.getElementById(id);
     if (fresh && window.htmx) window.htmx.process(fresh);
     tick();
+    changed();
   }
 
   // On a ship's own page (it has the Helm "helm-SYMBOL"), a card swap whose
@@ -291,6 +294,7 @@
     if (fresh && window.htmx) window.htmx.process(fresh);
     if (fresh) refreshPanels(old, fresh);
     tick();
+    changed();
   }
 
   // Empty states for a list emptied by a removal, by data-swap-list kind.
@@ -313,6 +317,7 @@
       p.textContent = EMPTY[list.dataset.swapList] || "";
       list.append(p);
     }
+    changed();
   }
 
   function onLog(d) {

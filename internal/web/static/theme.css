@@ -403,3 +403,15 @@ button.orrery-panel__close:hover { background: transparent; color: var(--fg); bo
 .orrery-panel__ships { margin: .25rem 0 0; padding-left: 1.1rem; }
 #orrery-elsewhere { margin: 0; padding-left: 1.2rem; color: var(--muted); }
 #orrery-elsewhere[hidden] { display: none; }
+
+/* Lists: the toolbar above a searchable list. */
+[data-item][hidden] { display: none !important; }
+.tools { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+.tools input[type="search"] { flex: 1 1 14rem; }
+.chip { margin: 0; padding: .25rem .75rem; background: transparent; color: var(--muted); border: 1px solid var(--bg-hl); border-radius: 14px; font: inherit; }
+.chip[aria-pressed="true"] { color: var(--green); border-color: var(--green); }
+.sortkey { margin: 0; padding: 0; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; }
+/* The general button:hover glow would fill these quiet controls. */
+.chip:hover:not(:disabled) { background: transparent; border-color: var(--muted); box-shadow: none; }
+.chip[aria-pressed="true"]:hover:not(:disabled) { color: var(--green); border-color: var(--green); }
+.sortkey:hover:not(:disabled) { background: none; border-color: transparent; box-shadow: none; color: inherit; }
