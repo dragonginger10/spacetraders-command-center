@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Shipyards, half screen</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600&family=JetBrains+Mono:wght@400;700&display=swap">
+<style>
+body{margin:0;background:#212337}
+.app{background:#212337;color:#ebfafa;font:400 14px/1.5 'JetBrains Mono',monospace;min-height:100vh}
+.app *{box-sizing:border-box}
+a{color:#04d1f9;text-decoration:none}a:hover{color:#f265b5}
+h1,h2,h3{font-family:'Cinzel',serif;font-weight:600;letter-spacing:.05em;margin:0;line-height:1.2}
+h1{font-size:26px}h2{font-size:16px;color:#a48cf2}h3{font-size:15px}
+.top{display:flex;flex-wrap:wrap;gap:8px 28px;align-items:center;padding:12px 28px;background:#171928;border-bottom:1px solid #292e42;font-family:'Cinzel',serif}
+.top b{letter-spacing:.12em}.top span{color:#8b9ae0}.top .on{color:#ebfafa;border-bottom:1px solid #37f499}
+.top .who{margin-left:auto;font:12px 'JetBrains Mono',monospace}
+.main{padding:24px 28px;display:flex;flex-direction:column;gap:18px}
+.row{display:flex;gap:18px;align-items:flex-start}
+.col{display:flex;flex-direction:column;gap:16px;min-width:0}
+.grow{flex:1;min-width:0}
+.panel{background:#171928;border:1px solid #292e42;border-top-color:#5b5090;border-radius:3px;padding:16px 18px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.grid{display:grid;gap:14px;align-items:start}
+.muted{color:#8b9ae0}.green{color:#37f499}.cyan{color:#04d1f9}.yellow{color:#f1fc79}.orange{color:#f7c67f}.red{color:#f16c75}.pink{color:#f265b5}.purple{color:#a48cf2}
+.stat{font-size:40px;font-weight:700;color:#37f499;line-height:1.05}
+.badge{display:inline-block;padding:0 6px;border:1px solid currentColor;border-radius:2px;font-size:11px;text-transform:uppercase;white-space:nowrap}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.in{background:#171928;border:1px solid #7081d0;border-radius:2px;padding:6px 10px;color:#8b9ae0;white-space:nowrap}
+.search{flex:1;min-width:180px}
+.chip{border:1px solid #292e42;border-radius:14px;padding:4px 12px;color:#8b9ae0;white-space:nowrap}
+.chip.on{color:#37f499;border-color:#37f499}
+.btn{border:1px solid #37f499;color:#37f499;border-radius:2px;padding:4px 12px;white-space:nowrap;display:inline-block;background:transparent;font:inherit}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{color:#8b9ae0;font-weight:400;text-align:left;border-bottom:1px solid #5b5090;padding:6px 8px;white-space:nowrap}
+td{border-bottom:1px solid #292e42;padding:7px 8px;white-space:nowrap}
+.r{text-align:right}
+.bar{height:6px;background:#292e42;border-radius:1px}.bar i{display:block;height:6px}
+.line{display:flex;justify-content:space-between;gap:10px}
+.sel{background:#292e42}
+.made{color:#8b9ae0;font-size:12px}
+</style>
+</helmet>
+<div class="app">
+<div class="top">
+<b>Command Center</b>
+<span>The Sanctum</span>
+<span>Pacts</span>
+<span>The Bazaar</span>
+<span class="on">The Shipyards</span>
+<span>The Orrery</span>
+<span>The Chronicle</span>
+<span>The Annals</span>
+<span>Settings</span>
+<span class="who muted">DRAGON · made-up data</span>
+</div>
+<div class="main">
+<div class="line">
+<h1>The Shipyards</h1>
+<span class="muted">Treasury 1,482,930 credits</span>
+</div>
+<div class="tools">
+<div class="in search">Search ship type, yard or part…</div>
+<div class="in">Yard: all ▾</div>
+<div class="in">Supply: all ▾</div>
+<div class="in">Sort: price ▾</div>
+<span class="chip on">All</span>
+<span class="chip">Can buy now</span>
+<span class="chip">Can afford</span>
+<span class="chip">Has cargo</span>
+<span class="chip">Can mine</span>
+</div>
+<div class="panel">
+<table>
+<thead>
+<tr>
+<th>Ship type</th>
+<th>Yard</th>
+<th class="r">Price</th>
+<th>Supply</th>
+<th class="r">Cargo</th>
+<th class="r">Fuel</th>
+<th>
+</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>
+<a href="shipyards-D-detail-half.dc.html">PROBE</a>
+</td>
+<td>A2</td>
+<td class="r">24,100</td>
+<td>HIGH</td>
+<td class="r">0</td>
+<td class="r">0</td>
+<td>
+<span class="btn">Buy</span>
+</td>
+</tr>
+<tr>
+<td>
+<a href="shipyards-D-detail-half.dc.html">PROBE</a>
+</td>
+<td>C3</td>
+<td class="r">26,800</td>
+<td>MODERATE</td>
+<td class="r">0</td>
+<td class="r">0</td>
+<td>
+<span class="btn">Buy</span>
+</td>
+</tr>
+<tr>
+<td>
+<a href="shipyards-D-detail-half.dc.html">MINING_DRONE</a>
+</td>
+<td>H55</td>
+<td class="r">45,200</td>
+<td>MODERATE</td>
+<td class="r">15</td>
+<td class="r">80</td>
+<td>
+<span class="muted">send a ship</span>
+</td>
+</tr>
+<tr>
+<td>
+<a href="shipyards-D-detail-half.dc.html">MINING_DRONE</a>
+</td>
+<td>A2</td>
+<td class="r">48,900</td>
+<td>LIMITED</td>
+<td class="r">15</td>
+<td class="r">80</td>
+<td>
+<span class="btn">Buy</span>
+</td>
+</tr>
+<tr>
+<td>
+<a href="shipyards-D-detail-half.dc.html">SIPHON_DRONE</a>
+</td>
+<td>A2</td>
+<td class="r">41,300</td>
+<td>HIGH</td>
+<td class="r">15</td>
+<td class="r">80</td>
+<td>
+<span class="btn">Buy</span>
+</td>
+</tr>
+<tr>
+<td>
+<a href="shipyards-D-detail-half.dc.html">SURVEYOR</a>
+</td>
+<td>H55</td>
+<td class="r">36,700</td>
+<td>HIGH</td>
+<td class="r">0</td>
+<td class="r">80</td>
+<td>
+<span class="muted">send a ship</span>
+</td>
+</tr>
+<tr>
+<td>
+<a href="shipyards-D-detail-half.dc.html">LIGHT_HAULER</a>
+</td>
+<td>H55</td>
+<td class="r">298,500</td>
+<td>LIMITED</td>
+<td class="r">80</td>
+<td class="r">600</td>
+<td>
+<span class="muted">send a ship</span>
+</td>
+</tr>
+<tr>
+<td>
+<a href="shipyards-D-detail-half.dc.html">LIGHT_HAULER</a>
+</td>
+<td>C3</td>
+<td class="r">312,000</td>
+<td>SCARCE</td>
+<td class="r">80</td>
+<td class="r">600</td>
+<td>
+<span class="btn">Buy</span>
+</td>
+</tr>
+</tbody>
+</table>
+<span class="muted">Click a ship type for details and price history</span>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+class Component extends DCLogic { renderVals() { return {}; } }
+</script>
+</body>
+</html>

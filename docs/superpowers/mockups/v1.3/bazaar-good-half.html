@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Good detail, half screen</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600&family=JetBrains+Mono:wght@400;700&display=swap">
+<style>
+body{margin:0;background:#212337}
+.app{background:#212337;color:#ebfafa;font:400 14px/1.5 'JetBrains Mono',monospace;min-height:100vh}
+.app *{box-sizing:border-box}
+a{color:#04d1f9;text-decoration:none}a:hover{color:#f265b5}
+h1,h2,h3{font-family:'Cinzel',serif;font-weight:600;letter-spacing:.05em;margin:0;line-height:1.2}
+h1{font-size:26px}h2{font-size:16px;color:#a48cf2}h3{font-size:15px}
+.top{display:flex;flex-wrap:wrap;gap:8px 28px;align-items:center;padding:12px 28px;background:#171928;border-bottom:1px solid #292e42;font-family:'Cinzel',serif}
+.top b{letter-spacing:.12em}.top span{color:#8b9ae0}.top .on{color:#ebfafa;border-bottom:1px solid #37f499}
+.top .who{margin-left:auto;font:12px 'JetBrains Mono',monospace}
+.main{padding:24px 28px;display:flex;flex-direction:column;gap:18px}
+.row{display:flex;gap:18px;align-items:flex-start}
+.col{display:flex;flex-direction:column;gap:16px;min-width:0}
+.grow{flex:1;min-width:0}
+.panel{background:#171928;border:1px solid #292e42;border-top-color:#5b5090;border-radius:3px;padding:16px 18px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.grid{display:grid;gap:14px;align-items:start}
+.muted{color:#8b9ae0}.green{color:#37f499}.cyan{color:#04d1f9}.yellow{color:#f1fc79}.orange{color:#f7c67f}.red{color:#f16c75}.pink{color:#f265b5}.purple{color:#a48cf2}
+.stat{font-size:40px;font-weight:700;color:#37f499;line-height:1.05}
+.badge{display:inline-block;padding:0 6px;border:1px solid currentColor;border-radius:2px;font-size:11px;text-transform:uppercase;white-space:nowrap}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.in{background:#171928;border:1px solid #7081d0;border-radius:2px;padding:6px 10px;color:#8b9ae0;white-space:nowrap}
+.search{flex:1;min-width:180px}
+.chip{border:1px solid #292e42;border-radius:14px;padding:4px 12px;color:#8b9ae0;white-space:nowrap}
+.chip.on{color:#37f499;border-color:#37f499}
+.btn{border:1px solid #37f499;color:#37f499;border-radius:2px;padding:4px 12px;white-space:nowrap;display:inline-block;background:transparent;font:inherit}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{color:#8b9ae0;font-weight:400;text-align:left;border-bottom:1px solid #5b5090;padding:6px 8px;white-space:nowrap}
+td{border-bottom:1px solid #292e42;padding:7px 8px;white-space:nowrap}
+.r{text-align:right}
+.bar{height:6px;background:#292e42;border-radius:1px}.bar i{display:block;height:6px}
+.line{display:flex;justify-content:space-between;gap:10px}
+.sel{background:#292e42}
+.made{color:#8b9ae0;font-size:12px}
+</style>
+</helmet>
+<div class="app">
+<div class="top">
+<b>Command Center</b>
+<span>The Sanctum</span>
+<span>Pacts</span>
+<span class="on">The Bazaar</span>
+<span>The Shipyards</span>
+<span>The Orrery</span>
+<span>The Chronicle</span>
+<span>The Annals</span>
+<span>Settings</span>
+<span class="who muted">DRAGON · made-up data</span>
+</div>
+<div class="main">
+<div>
+<a href="bazaar-D-half.dc.html">← Back to the Bazaar</a>
+</div>
+<h1>FUEL at X1-DF44-B7</h1>
+<div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+<div class="panel">
+<div class="muted">Kind</div>
+<h3>EXCHANGE</h3>
+</div>
+<div class="panel">
+<div class="muted">Buy</div>
+<h3 class="green">76</h3>
+</div>
+<div class="panel">
+<div class="muted">Sell</div>
+<h3 class="yellow">68</h3>
+</div>
+<div class="panel">
+<div class="muted">Supply</div>
+<h3>MODERATE</h3>
+</div>
+<div class="panel">
+<div class="muted">Activity</div>
+<h3>GROWING</h3>
+</div>
+<div class="panel">
+<div class="muted">Volume</div>
+<h3>180</h3>
+</div>
+<div class="panel">
+<div class="muted">Seen</div>
+<h3 class="cyan">12m ago</h3>
+</div>
+<div class="panel">
+<div class="muted">Watched by</div>
+<h3>DRAGON-4</h3>
+</div>
+<div class="panel">
+<div class="muted">Ships there</div>
+<h3>DRAGON-3</h3>
+</div>
+<div class="panel">
+<div class="muted">Buy, 48h</div>
+<h3 class="green">+9%</h3>
+</div>
+<div class="panel">
+<div class="muted">Cheapest elsewhere</div>
+<h3>72 at A1</h3>
+</div>
+<div class="panel">
+<div class="muted">Pays most</div>
+<h3>91 at H55</h3>
+</div>
+</div>
+<div class="grid" style="grid-template-columns:repeat(1,minmax(0,1fr))">
+<div class="panel">
+<div class="line">
+<h2>Price</h2>
+<span class="muted">last 48 hours</span>
+</div>
+<svg viewBox="0 0 600 160" preserveAspectRatio="none" role="img" aria-label="Price" style="width:100%;height:170px">
+<path d="M0 40H600M0 90H600M0 140H600" stroke="#292e42" fill="none"/>
+<path d="M0 110L60 100L130 118L200 80L280 88L350 52L430 70L510 38L600 46" stroke="#37f499" stroke-width="2" fill="none"/>
+<path d="M0 140L60 134L130 142L200 118L280 126L350 100L430 112L510 86L600 92" stroke="#04d1f9" stroke-width="2" fill="none"/>
+</svg>
+<div class="tools">
+<span style="color:#37f499">— Buy</span>
+<span style="color:#04d1f9">— Sell</span>
+</div>
+</div>
+<div class="panel">
+<div class="line">
+<h2>Supply level</h2>
+<span class="muted">scarce at the bottom, abundant at the top</span>
+</div>
+<svg viewBox="0 0 600 160" preserveAspectRatio="none" role="img" aria-label="Supply level" style="width:100%;height:170px">
+<path d="M0 40H600M0 90H600M0 140H600" stroke="#292e42" fill="none"/>
+<path d="M0 120H130V90H280V55H430V90H510V60H600" stroke="#f1fc79" stroke-width="2" fill="none"/>
+</svg>
+<div class="tools">
+<span style="color:#f1fc79">— Supply</span>
+</div>
+</div>
+<div class="panel">
+<div class="line">
+<h2>Activity</h2>
+<span class="muted">last 48 hours</span>
+</div>
+<svg viewBox="0 0 600 160" preserveAspectRatio="none" role="img" aria-label="Activity" style="width:100%;height:170px">
+<path d="M0 40H600M0 90H600M0 140H600" stroke="#292e42" fill="none"/>
+<path d="M0 90H200V60H430V90H600" stroke="#a48cf2" stroke-width="2" fill="none"/>
+</svg>
+<div class="tools">
+<span style="color:#a48cf2">— Activity</span>
+</div>
+</div>
+<div class="panel">
+<div class="line">
+<h2>Trade volume</h2>
+<span class="muted">last 48 hours</span>
+</div>
+<svg viewBox="0 0 600 160" preserveAspectRatio="none" role="img" aria-label="Trade volume" style="width:100%;height:170px">
+<path d="M0 40H600M0 90H600M0 140H600" stroke="#292e42" fill="none"/>
+<path d="M0 100H350V60H600" stroke="#f7c67f" stroke-width="2" fill="none"/>
+</svg>
+<div class="tools">
+<span style="color:#f7c67f">— Units per trade</span>
+</div>
+</div>
+</div>
+<div class="grid" style="grid-template-columns:repeat(1,minmax(0,1fr))">
+<div class="panel">
+<h2>Same good elsewhere</h2>
+<table>
+<thead>
+<tr>
+<th>Market</th>
+<th class="r">Buy</th>
+<th class="r">Sell</th>
+<th>Supply</th>
+<th>Seen</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A1</td>
+<td class="r">72</td>
+<td class="r">64</td>
+<td>HIGH</td>
+<td>3m</td>
+</tr>
+<tr>
+<td>H55</td>
+<td class="r">97</td>
+<td class="r">91</td>
+<td>SCARCE</td>
+<td>5h</td>
+</tr>
+<tr>
+<td>D2</td>
+<td class="r">84</td>
+<td class="r">77</td>
+<td>MODERATE</td>
+<td>26m</td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="panel">
+<h2>Your trades here</h2>
+<table>
+<thead>
+<tr>
+<th>When</th>
+<th>Ship</th>
+<th>Did</th>
+<th class="r">Units</th>
+<th class="r">Each</th>
+<th class="r">Total</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2h ago</td>
+<td>DRAGON-3</td>
+<td>bought</td>
+<td class="r">40</td>
+<td class="r">74</td>
+<td class="r">2,960</td>
+</tr>
+<tr>
+<td>9h ago</td>
+<td>DRAGON-3</td>
+<td>bought</td>
+<td class="r">40</td>
+<td class="r">71</td>
+<td class="r">2,840</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+class Component extends DCLogic { renderVals() { return {}; } }
+</script>
+</body>
+</html>

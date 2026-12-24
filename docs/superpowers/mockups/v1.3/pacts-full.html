@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pacts A, full screen</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600&family=JetBrains+Mono:wght@400;700&display=swap">
+<style>
+body{margin:0;background:#212337}
+.app{background:#212337;color:#ebfafa;font:400 14px/1.5 'JetBrains Mono',monospace;min-height:100vh}
+.app *{box-sizing:border-box}
+a{color:#04d1f9;text-decoration:none}a:hover{color:#f265b5}
+h1,h2,h3{font-family:'Cinzel',serif;font-weight:600;letter-spacing:.05em;margin:0;line-height:1.2}
+h1{font-size:26px}h2{font-size:16px;color:#a48cf2}h3{font-size:15px}
+.top{display:flex;flex-wrap:wrap;gap:8px 28px;align-items:center;padding:12px 28px;background:#171928;border-bottom:1px solid #292e42;font-family:'Cinzel',serif}
+.top b{letter-spacing:.12em}.top span{color:#8b9ae0}.top .on{color:#ebfafa;border-bottom:1px solid #37f499}
+.top .who{margin-left:auto;font:12px 'JetBrains Mono',monospace}
+.main{padding:24px 28px;display:flex;flex-direction:column;gap:18px}
+.row{display:flex;gap:18px;align-items:flex-start}
+.col{display:flex;flex-direction:column;gap:16px;min-width:0}
+.grow{flex:1;min-width:0}
+.panel{background:#171928;border:1px solid #292e42;border-top-color:#5b5090;border-radius:3px;padding:16px 18px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.grid{display:grid;gap:14px;align-items:start}
+.muted{color:#8b9ae0}.green{color:#37f499}.cyan{color:#04d1f9}.yellow{color:#f1fc79}.orange{color:#f7c67f}.red{color:#f16c75}.pink{color:#f265b5}.purple{color:#a48cf2}
+.stat{font-size:40px;font-weight:700;color:#37f499;line-height:1.05}
+.badge{display:inline-block;padding:0 6px;border:1px solid currentColor;border-radius:2px;font-size:11px;text-transform:uppercase;white-space:nowrap}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.in{background:#171928;border:1px solid #7081d0;border-radius:2px;padding:6px 10px;color:#8b9ae0;white-space:nowrap}
+.search{flex:1;min-width:180px}
+.chip{border:1px solid #292e42;border-radius:14px;padding:4px 12px;color:#8b9ae0;white-space:nowrap}
+.chip.on{color:#37f499;border-color:#37f499}
+.btn{border:1px solid #37f499;color:#37f499;border-radius:2px;padding:4px 12px;white-space:nowrap;display:inline-block;background:transparent;font:inherit}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{color:#8b9ae0;font-weight:400;text-align:left;border-bottom:1px solid #5b5090;padding:6px 8px;white-space:nowrap}
+td{border-bottom:1px solid #292e42;padding:7px 8px;white-space:nowrap}
+.r{text-align:right}
+.bar{height:6px;background:#292e42;border-radius:1px}.bar i{display:block;height:6px}
+.line{display:flex;justify-content:space-between;gap:10px}
+.sel{background:#292e42}
+.made{color:#8b9ae0;font-size:12px}
+</style>
+</helmet>
+<div class="app">
+<div class="top">
+<b>Command Center</b>
+<span>The Sanctum</span>
+<span class="on">Pacts</span>
+<span>The Bazaar</span>
+<span>The Shipyards</span>
+<span>The Orrery</span>
+<span>The Chronicle</span>
+<span>The Annals</span>
+<span>Settings</span>
+<span class="who muted">DRAGON · made-up data</span>
+</div>
+<div class="main">
+<div class="line">
+<h1>Pacts</h1>
+<span class="muted">4 open · 214,000 credits still to earn</span>
+</div>
+<div class="tools">
+<div class="in search">Search good, faction, destination…</div>
+<div class="in">Faction: all ▾</div>
+<div class="in">Sort: time left ▾</div>
+<span class="chip on">Open 4</span>
+<span class="chip">Offered 1</span>
+<span class="chip">Ready 1</span>
+<span class="chip">Fulfilled 3</span>
+<span class="chip">Expired 1</span>
+<span class="chip">All 8</span>
+</div>
+<div class="panel">
+<table>
+<thead>
+<tr>
+<th>State</th>
+<th>Type</th>
+<th>Faction</th>
+<th>Good</th>
+<th>To</th>
+<th>Progress</th>
+<th>Time left</th>
+<th class="r">Payout</th>
+<th>
+</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>
+<span class="badge yellow">Active</span>
+</td>
+<td>Procurement</td>
+<td>COSMIC</td>
+<td>COPPER_ORE</td>
+<td>H55</td>
+<td>
+<div style="min-width:80px">
+<div class="bar">
+<i style="width:45%;background:#f1fc79">
+</i>
+</div>41/90</div>
+</td>
+<td>3d 4h</td>
+<td class="r">61,800</td>
+<td>
+</td>
+</tr>
+<tr>
+<td>
+<span class="badge cyan">Offered</span>
+</td>
+<td>Procurement</td>
+<td>VOID</td>
+<td>IRON</td>
+<td>A1</td>
+<td>
+<div style="min-width:80px">
+<div class="bar">
+<i style="width:0%;background:#f1fc79">
+</i>
+</div>0/60</div>
+</td>
+<td>accept in 9h</td>
+<td class="r">40,200</td>
+<td>
+<span class="btn">Accept</span>
+</td>
+</tr>
+<tr>
+<td>
+<span class="badge green">Ready</span>
+</td>
+<td>Transport</td>
+<td>COSMIC</td>
+<td>FUEL</td>
+<td>B7</td>
+<td>
+<div style="min-width:80px">
+<div class="bar">
+<i style="width:100%;background:#f1fc79">
+</i>
+</div>40/40</div>
+</td>
+<td>1d 2h</td>
+<td class="r">22,900</td>
+<td>
+<span class="btn">Fulfill</span>
+</td>
+</tr>
+<tr>
+<td>
+<span class="badge yellow">Active</span>
+</td>
+<td>Procurement</td>
+<td>GALACTIC</td>
+<td>ALUMINUM</td>
+<td>C3</td>
+<td>
+<div style="min-width:80px">
+<div class="bar">
+<i style="width:16%;background:#f1fc79">
+</i>
+</div>12/75</div>
+</td>
+<td>5d 0h</td>
+<td class="r">70,500</td>
+<td>
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+class Component extends DCLogic { renderVals() { return {}; } }
+</script>
+</body>
+</html>
