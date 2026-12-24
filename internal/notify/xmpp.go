@@ -1,9 +1,9 @@
 package notify
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
-	"encoding/base64"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -31,9 +31,12 @@ const (
 // XMPPConfig is a parsed XMPP URL, in the Apprise form:
 // xmpp[s]://user:password@host[:port]/recipient-jid. xmpps uses TLS from
 // the first byte (default port 5223); xmpp requires STARTTLS (port 5222).
+// The user may be written as name@domain (the @ plain or as %40) when the
+// XMPP domain is not the host connected to.
 type XMPPConfig struct {
 	Secure   bool
 	Host     string
+	Domain   string // the XMPP domain when it is not Host
 	Port     int
 	User     string
 	Password secret.Secret
@@ -70,6 +73,15 @@ func ParseXMPP(raw string) (XMPPConfig, error) {
 		}
 		c.Port = n
 	}
+	if i := strings.LastIndex(c.User, "@"); i >= 0 {
+		domain := c.User[i+1:]
+		if c.User = c.User[:i]; c.User == "" || domain == "" {
+			return XMPPConfig{}, ErrXMPPURL
+		}
+		if !strings.EqualFold(domain, c.Host) {
+			c.Domain = domain
+		}
+	}
 	to := strings.TrimPrefix(u.Path, "/")
 	if to == "" || strings.Contains(to, "/") || !strings.Contains(to, "@") || u.RawQuery != "" || u.Fragment != "" {
 		return XMPPConfig{}, ErrXMPPURL
@@ -105,7 +117,7 @@ type features struct {
 	Bind       *struct{} `xml:"bind"`
 }
 
-// SendXMPP opens one connection, logs in with SASL PLAIN over TLS, sends
+// SendXMPP opens one connection, logs in with SCRAM or PLAIN over TLS, sends
 // body as a chat message to cfg.To and closes. tlsConf may be nil; its
 // RootCAs, when set, are trusted instead of the system's. ctx bounds the
 // whole exchange.
@@ -121,7 +133,8 @@ func SendXMPP(ctx context.Context, cfg XMPPConfig, body string, tlsConf *tls.Con
 	stop := context.AfterFunc(ctx, func() { _ = raw.Close() })
 	defer stop()
 
-	tc := &tls.Config{ServerName: cfg.Host, MinVersion: tls.VersionTLS12}
+	domain := cmp.Or(cfg.Domain, cfg.Host)
+	tc := &tls.Config{ServerName: domain, MinVersion: tls.VersionTLS12}
 	if tlsConf != nil && tlsConf.RootCAs != nil {
 		tc.RootCAs = tlsConf.RootCAs
 	}
@@ -138,7 +151,7 @@ func SendXMPP(ctx context.Context, cfg XMPPConfig, body string, tlsConf *tls.Con
 			return err
 		}
 	}
-	s := &stream{conn: func() io.ReadWriter { return conn }, host: cfg.Host}
+	s := &stream{conn: func() io.ReadWriter { return conn }, host: domain}
 
 	f, err := s.open()
 	if err != nil {
@@ -162,23 +175,8 @@ func SendXMPP(ctx context.Context, cfg XMPPConfig, body string, tlsConf *tls.Con
 		}
 	}
 
-	plain := false
-	for _, m := range f.Mechanisms {
-		plain = plain || strings.EqualFold(strings.TrimSpace(m), "PLAIN")
-	}
-	if !plain {
-		return stageErr(StageLogIn, errors.New("the server offers no PLAIN login"))
-	}
-	auth := base64.StdEncoding.EncodeToString([]byte("\x00" + cfg.User + "\x00" + cfg.Password.Reveal()))
-	if err := s.write(`<auth xmlns='` + nsSASL + `' mechanism='PLAIN'>` + auth + `</auth>`); err != nil {
+	if err := s.logIn(f.Mechanisms, cfg.User, cfg.Password.Reveal()); err != nil {
 		return stageErr(StageLogIn, err)
-	}
-	se, err := s.next()
-	if err != nil {
-		return stageErr(StageLogIn, err)
-	}
-	if se.Name.Local != "success" {
-		return stageErr(StageLogIn, errors.New("the server refused the login"))
 	}
 	if _, err := s.open(); err != nil {
 		return stageErr(StageLogIn, err)
@@ -187,7 +185,7 @@ func SendXMPP(ctx context.Context, cfg XMPPConfig, body string, tlsConf *tls.Con
 	if err := s.write(`<iq type='set' id='bind1'><bind xmlns='` + nsBind + `'><resource>stcc</resource></bind></iq>`); err != nil {
 		return stageErr(StageSend, err)
 	}
-	se, err = s.next()
+	se, err := s.next()
 	if err != nil {
 		return stageErr(StageSend, err)
 	}

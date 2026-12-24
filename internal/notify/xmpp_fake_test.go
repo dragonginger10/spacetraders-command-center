@@ -3,15 +3,21 @@ package notify
 import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/hmac"
+	"crypto/pbkdf2"
 	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/xml"
 	"io"
 	"math/big"
 	"net"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -25,7 +31,8 @@ type fakeXMPP struct {
 	cert     tls.Certificate
 	direct   bool // TLS from the first byte (xmpps://)
 	noTLS    bool // offer no STARTTLS
-	noPlain  bool // offer no PLAIN
+	noPlain  bool // offer only a login the app lacks
+	scram    bool // offer SCRAM-SHA-256 beside PLAIN
 	refuse   bool // fail the login
 	silent   bool // accept and never answer
 	pool     *x509.CertPool
@@ -121,7 +128,10 @@ func (f *fakeXMPP) handle(c net.Conn) {
 		case !authed:
 			mech := "<mechanism>PLAIN</mechanism>"
 			if f.noPlain {
-				mech = "<mechanism>SCRAM-SHA-1</mechanism>"
+				mech = "<mechanism>X-OAUTH2</mechanism>"
+			}
+			if f.scram {
+				mech += "<mechanism>SCRAM-SHA-256</mechanism>"
 			}
 			_, _ = io.WriteString(c, `<stream:features><mechanisms xmlns='urn:ietf:params:xml:ns:xmpp-sasl'>`+mech+`</mechanisms></stream:features>`)
 		default:
@@ -147,6 +157,13 @@ func (f *fakeXMPP) handle(c net.Conn) {
 					Text string `xml:",chardata"`
 				}
 				_ = d.DecodeElement(&a, &se)
+				if f.scram {
+					if !f.serveSCRAM(c, d, a.Text) {
+						return
+					}
+					authed, restart = true, true
+					continue
+				}
 				f.mu.Lock()
 				f.auths = append(f.auths, a.Text)
 				f.mu.Unlock()
@@ -189,4 +206,53 @@ func (f *fakeXMPP) got() (auths, binds []string, msgs []fakeMessage) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]string(nil), f.auths...), append([]string(nil), f.binds...), append([]fakeMessage(nil), f.messages...)
+}
+
+// serveSCRAM runs a SCRAM-SHA-256 login for a user whose password is
+// "secret", and reports whether the client's proof was right.
+func (f *fakeXMPP) serveSCRAM(c net.Conn, d *xml.Decoder, auth string) bool {
+	const sasl = ` xmlns='urn:ietf:params:xml:ns:xmpp-sasl'`
+	b64 := base64.StdEncoding
+	first, err := b64.DecodeString(auth)
+	if err != nil {
+		return false
+	}
+	bare := strings.TrimPrefix(string(first), "n,,")
+	_, nonce, _ := strings.Cut(bare, ",r=")
+	serverFirst := "r=" + nonce + "srv,s=" + b64.EncodeToString([]byte("salt")) + ",i=4096"
+	_, _ = io.WriteString(c, `<challenge`+sasl+`>`+b64.EncodeToString([]byte(serverFirst))+`</challenge>`)
+	se, err := nextStart(d)
+	if err != nil {
+		return false
+	}
+	var r struct {
+		Text string `xml:",chardata"`
+	}
+	_ = d.DecodeElement(&r, &se)
+	final, err := b64.DecodeString(r.Text)
+	if err != nil {
+		return false
+	}
+	withoutProof, proof, _ := strings.Cut(string(final), ",p=")
+	mac := func(key []byte, data string) []byte {
+		m := hmac.New(sha256.New, key)
+		_, _ = m.Write([]byte(data))
+		return m.Sum(nil)
+	}
+	salted, err := pbkdf2.Key(sha256.New, "secret", []byte("salt"), 4096, sha256.Size)
+	if err != nil {
+		return false
+	}
+	msg := bare + "," + serverFirst + "," + withoutProof
+	clientKey := mac(salted, "Client Key")
+	stored := sha256.Sum256(clientKey)
+	want := mac(stored[:], msg)
+	subtle.XORBytes(want, want, clientKey)
+	if proof != b64.EncodeToString(want) {
+		_, _ = io.WriteString(c, `<failure`+sasl+`><not-authorized/></failure>`)
+		return false
+	}
+	v := "v=" + b64.EncodeToString(mac(mac(salted, "Server Key"), msg))
+	_, _ = io.WriteString(c, `<success`+sasl+`>`+b64.EncodeToString([]byte(v))+`</success>`)
+	return true
 }
