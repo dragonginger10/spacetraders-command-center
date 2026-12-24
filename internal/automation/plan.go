@@ -185,6 +185,14 @@ func travel(s Snapshot, dest string) (Move, bool) {
 // miningSite is the asteroid with deposits nearest the headquarters, then
 // by symbol, so every miner and hauler picks the same one.
 func miningSite(s Snapshot) (world.Waypoint, bool) {
+	return nearestHQ(s, func(w world.Waypoint) bool {
+		return strings.Contains(w.Type, "ASTEROID") && slices.ContainsFunc(w.Traits, func(t string) bool { return strings.HasSuffix(t, "_DEPOSITS") })
+	})
+}
+
+// nearestHQ is the matching waypoint nearest the headquarters, then by
+// symbol.
+func nearestHQ(s Snapshot, match func(world.Waypoint) bool) (world.Waypoint, bool) {
 	hq, hasHQ := waypoint(s, s.Agent.Headquarters)
 	dist := func(w world.Waypoint) float64 {
 		if !hasHQ {
@@ -195,7 +203,7 @@ func miningSite(s Snapshot) (world.Waypoint, bool) {
 	var best world.Waypoint
 	found := false
 	for _, w := range s.Waypoints {
-		if !strings.Contains(w.Type, "ASTEROID") || !slices.ContainsFunc(w.Traits, func(t string) bool { return strings.HasSuffix(t, "_DEPOSITS") }) {
+		if !match(w) {
 			continue
 		}
 		if !found || dist(w) < dist(best) || (dist(w) == dist(best) && w.Symbol < best.Symbol) {
@@ -339,6 +347,30 @@ func mine(s Snapshot, prefer string) Move {
 	}
 	if cd := s.Ship.Cooldown; cd != nil && cd.Expires.After(s.Now) {
 		move.Op, move.Until, move.Survey = OpWait, cd.Expires, ""
+	}
+	return move
+}
+
+// siphon returns the next move toward siphoning at the gas giant nearest
+// the headquarters.
+func siphon(s Snapshot) Move {
+	site, ok := nearestHQ(s, func(w world.Waypoint) bool { return w.Type == "GAS_GIANT" })
+	if !ok {
+		return Move{Op: OpIdle, Step: "idle", Detail: "No gas giant is known."}
+	}
+	if m, done := travel(s, site.Symbol); !done {
+		if m.Step == "travel" {
+			m.Step = "to-site"
+		}
+		return m
+	}
+	move := Move{Op: OpSiphon, Step: "mine", Waypoint: site.Symbol, Detail: "Siphoning at " + site.Symbol + "."}
+	if isDocked(s) {
+		move.Op = OpOrbit
+		return move
+	}
+	if cd := s.Ship.Cooldown; cd != nil && cd.Expires.After(s.Now) {
+		move.Op, move.Until = OpWait, cd.Expires
 	}
 	return move
 }

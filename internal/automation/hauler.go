@@ -1,13 +1,19 @@
 package automation
 
-import "github.com/dragonginger10/spacetraders-command-center/internal/control"
+import (
+	"slices"
+
+	"github.com/dragonginger10/spacetraders-command-center/internal/control"
+	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
+)
 
 // planHauler waits in orbit at the mining site for the miners' cargo and
 // sells it when the hold is full or no miner is left to fill it.
 func planHauler(s Snapshot) Move {
 	site, hasSite := miningSite(s)
 	cargo := s.Ship.Cargo.Current > 0
-	minerAtSite := hasSite && len(autoWithRole(s, control.RoleMiner)) > 0
+	// Siphoners work at a gas giant and sell for themselves.
+	minerAtSite := hasSite && slices.ContainsFunc(autoWithRole(s, control.RoleMiner), func(m fleet.Ship) bool { return !siphons(m) })
 	if holdFull(s) || (cargo && !minerAtSite) {
 		if m, done := sellHold(s, ""); !done {
 			return m

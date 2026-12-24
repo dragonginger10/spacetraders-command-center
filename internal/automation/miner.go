@@ -9,7 +9,7 @@ import (
 )
 
 // planMiner casts out junk, passes a full hold to a waiting hauler or sells
-// it, and otherwise mines.
+// it, and otherwise mines, or siphons if it has a gas siphon instead.
 func planMiner(s Snapshot) Move {
 	for _, it := range s.Ship.Items {
 		if it.Units > 0 && s.Tune.IsJunk(it.Symbol) {
@@ -28,6 +28,9 @@ func planMiner(s Snapshot) Move {
 		if m, done := sellHere(s, ""); !done {
 			return m
 		}
+	}
+	if siphons(s.Ship) {
+		return siphon(s)
 	}
 	if _, ok := miningSite(s); !ok {
 		return Move{Op: OpIdle, Step: "idle", Detail: "No asteroid is known."}
