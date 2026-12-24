@@ -341,6 +341,13 @@ body[data-nav="sanctum"] .pacts tr[data-state~="fulfilled"] { display: none; }
 .result__table.shipyards__table .num { text-align: right; }
 .shipyards__table form.act { margin-top: 0; }
 .shipyards__table form.act button { margin-top: 0; }
+
+/* Ship type detail: spec lines, and buy forms sitting in headings or rows. */
+.shiptype { display: grid; gap: 1.25rem; }
+.shiptype .section-head h1 { margin: 0; }
+.shiptype .section-head form.act, .shiptype__yards form.act { margin-top: 0; }
+.shiptype .section-head form.act button, .shiptype__yards form.act button { margin-top: 0; }
+.spec-line { display: flex; justify-content: space-between; gap: 1rem; padding: .15rem 0; }
 .fleet-mix input { width: 100%; }
 
 /* A Trader's job on its card, and the Routes table of The Bazaar. */

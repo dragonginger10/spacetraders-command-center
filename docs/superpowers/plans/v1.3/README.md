@@ -23,7 +23,7 @@ Say this to Open Code, changing the file name each time:
 | [x] | 13-good-detail.md | Click a good, see its history |
 | [x] | 14-route-detail.md | Click a route, see its history |
 | [x] | 15-shipyards-table.md | Shipyard price comparison |
-| [ ] | 16-ship-detail.md | Click a ship, see its specs |
+| [x] | 16-ship-detail.md | Click a ship, see its specs |
 | [ ] | 17-ship-history.md | Ship price and supply charts |
 | [ ] | 18-release.md | Version 1.3.0, changelog, readme |
 
