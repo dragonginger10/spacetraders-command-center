@@ -50,7 +50,7 @@ func TestDefaultsFleetMix(t *testing.T) {
 	if d.ProbeInterval != 5*time.Minute || d.PriceMaxAge != 15*time.Minute {
 		t.Fatalf("intervals %v %v", d.ProbeInterval, d.PriceMaxAge)
 	}
-	if !reflect.DeepEqual(d.AssignRoles, []string{"CONTRACTOR", "MINER", "HAULER", "PROBE", "TRADER"}) {
+	if !reflect.DeepEqual(d.AssignRoles, []string{"CONTRACTOR", "MINER", "HAULER", "PROBE", "TRADER", "SURVEYOR"}) {
 		t.Fatalf("AssignRoles = %v", d.AssignRoles)
 	}
 	if !reflect.DeepEqual(tunables.Buyable, []string{"PROBE", "TRADER", "MINER", "HAULER"}) {
@@ -99,7 +99,7 @@ func TestValidateFleetMixCopy(t *testing.T) {
 		{map[string]string{"probe_interval": "61"}, "probe_interval", "Probe interval must be between 1 and 60 minutes."},
 		{map[string]string{"price_max_age": "1441"}, "price_max_age", "Price max age must be between 1 and 1440 minutes."},
 		{map[string]string{"probe_interval": "10", "price_max_age": "10"}, "price_max_age", "Price max age must be longer than the probe interval."},
-		{map[string]string{"assign_roles": "EXPLORER"}, "assign_roles", "Auto-assign may use only Contractor, Miner, Hauler, Probe and Trader."},
+		{map[string]string{"assign_roles": "EXPLORER"}, "assign_roles", "Auto-assign may use only Contractor, Miner, Hauler, Probe, Trader and Surveyor."},
 	}
 	for _, c := range cases {
 		form := baseForm()

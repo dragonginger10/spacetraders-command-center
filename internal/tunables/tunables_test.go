@@ -31,7 +31,7 @@ func TestDefaults(t *testing.T) {
 	}
 	want := tunables.Tunables{
 		CreditReserve: 30000, SellAt: 90, RefuelAt: 50, MaxShips: 20,
-		AutoAssign: true, AssignRoles: []string{"CONTRACTOR", "MINER", "HAULER", "PROBE", "TRADER"},
+		AutoAssign: true, AssignRoles: []string{"CONTRACTOR", "MINER", "HAULER", "PROBE", "TRADER", "SURVEYOR"},
 		Targets:       map[string]int{"PROBE": tunables.TargetAuto, "TRADER": 2, "MINER": 6, "HAULER": 1},
 		ShipTypes:     map[string]string{"PROBE": "SHIP_PROBE", "TRADER": "SHIP_LIGHT_HAULER", "MINER": "SHIP_MINING_DRONE", "HAULER": "SHIP_LIGHT_HAULER"},
 		ProbeInterval: 5 * time.Minute, PriceMaxAge: 15 * time.Minute,
@@ -106,7 +106,7 @@ func TestParseValidates(t *testing.T) {
 		{"refuel_at", "101", "Refuel threshold must be between 0 and 100."},
 		{"junk", "ICE WATER", "Junk must be good symbols separated by commas."},
 		{"junk", "ice-water", "Junk must be good symbols separated by commas."},
-		{"assign_roles", "MINER,NONE", "Auto-assign may use only Contractor, Miner, Hauler, Probe and Trader."},
+		{"assign_roles", "MINER,NONE", "Auto-assign may use only Contractor, Miner, Hauler, Probe, Trader and Surveyor."},
 		{"max_ships", "501", "Fleet limit must be between 0 and 500."},
 		{"max_ships", "-1", "Fleet limit must be between 0 and 500."},
 	}

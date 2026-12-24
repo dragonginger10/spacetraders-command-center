@@ -366,6 +366,7 @@ body[data-nav="sanctum"] .contract--done {display:none}
 .ship.role-hauler, .ship-route.role-hauler { --role: var(--orange); }
 .ship.role-probe, .ship-route.role-probe { --role: var(--cyan); }
 .ship.role-contractor, .ship-route.role-contractor { --role: var(--purple); }
+.ship.role-surveyor, .ship-route.role-surveyor { --role: var(--pink); }
 .ship.role-none, .ship-route.role-none { --role: var(--muted); }
 .ship-route {
   stroke: var(--role); stroke-width: 2; stroke-opacity: .65; stroke-dasharray: 7 6;

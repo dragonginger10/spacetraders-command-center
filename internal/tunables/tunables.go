@@ -67,7 +67,7 @@ const (
 	msgSellAt   = "Sell threshold must be between 1 and 100."
 	msgRefuel   = "Refuel threshold must be between 0 and 100."
 	msgJunk     = "Junk must be good symbols separated by commas."
-	msgRoles    = "Auto-assign may use only Contractor, Miner, Hauler, Probe and Trader."
+	msgRoles    = "Auto-assign may use only Contractor, Miner, Hauler, Probe, Trader and Surveyor."
 	msgMax      = "Fleet limit must be between 0 and 500."
 	msgInterval = "Probe interval must be between 1 and 60 minutes."
 	msgMaxAge   = "Price max age must be between 1 and 1440 minutes."
@@ -83,7 +83,7 @@ var (
 	symbolRE  = regexp.MustCompile(`^[A-Z0-9_]+$`)
 	shipTypRE = regexp.MustCompile(`^SHIP_[A-Z0-9_]+$`)
 
-	assignable = []string{control.RoleContractor, control.RoleMiner, control.RoleHauler, control.RoleProbe, control.RoleTrader}
+	assignable = []string{control.RoleContractor, control.RoleMiner, control.RoleHauler, control.RoleProbe, control.RoleTrader, control.RoleSurveyor}
 
 	defaultTargets = map[string]int{control.RoleProbe: TargetAuto, control.RoleTrader: 2, control.RoleMiner: 6, control.RoleHauler: 1}
 	defaultTypes   = map[string]string{

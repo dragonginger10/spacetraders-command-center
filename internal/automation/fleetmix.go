@@ -116,8 +116,9 @@ func choosePost(probe fleet.Ship, wps []world.Waypoint, watched map[string]bool,
 // chooseRole is the role auto-assign gives an unbound ship, or NONE. Each
 // rule applies only when its role may be assigned: the first COMMAND ship
 // with a hold is the Contractor, a ship with a mining laser or gas siphon
-// a Miner, one with neither hold nor laser a Probe, and any other with a hold the Trader
-// or Hauler, whichever is further below its target (ties to Trader).
+// a Miner, any other with a surveyor a Surveyor, one with neither hold nor
+// laser a Probe, and any other with a hold the Trader or Hauler, whichever
+// is further below its target (ties to Trader).
 func chooseRole(sh fleet.Ship, tune tunables.Tunables, contractorTaken bool, targets, counts map[string]int) string {
 	laser := hasMiningLaser(sh) || siphons(sh)
 	hold := sh.Cargo.Capacity > 0
@@ -126,9 +127,11 @@ func chooseRole(sh fleet.Ship, tune tunables.Tunables, contractorTaken bool, tar
 		return control.RoleContractor
 	case tune.MayAssign(control.RoleMiner) && laser:
 		return control.RoleMiner
-	case tune.MayAssign(control.RoleProbe) && !hold && !laser:
+	case tune.MayAssign(control.RoleSurveyor) && !laser && hasSurveyor(sh):
+		return control.RoleSurveyor
+	case tune.MayAssign(control.RoleProbe) && !hold && !laser && !hasSurveyor(sh):
 		return control.RoleProbe
-	case !hold || laser:
+	case !hold || laser || hasSurveyor(sh):
 		return control.RoleNone
 	}
 	trader, hauler := tune.MayAssign(control.RoleTrader), tune.MayAssign(control.RoleHauler)
