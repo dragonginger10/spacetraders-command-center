@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -64,6 +65,7 @@ func (s *server) overview(w http.ResponseWriter, r *http.Request) {
 			d.Contracts = append(d.Contracts, contractCard(c, now))
 		}
 	}
+	slices.SortStableFunc(d.Contracts, func(a, b contractCardView) int { return a.Priority - b.Priority })
 	st, _ := s.State.Status()
 	d.Strip = s.stripView(ctx, st)
 	s.render(w, r, "overview", "The Sanctum", "sanctum", d)

@@ -246,7 +246,11 @@ button.red:hover:not(:disabled) { background: var(--red); color: var(--bg-dark);
 
 /* The Sanctum (overview) */
 .sanctum { display: grid; gap: 1.75rem; }
+.sanctum__top { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: 1.75rem; align-items: stretch; }
+@media (max-width: 56rem) { .sanctum__top { grid-template-columns: 1fr; } }
 .sanctum__section { display: grid; gap: 1rem; }
+.section-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: .25rem 1rem; }
+.section-head p { margin: 0; }
 .section-title { margin: 0; }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); gap: 1.25rem; align-items: start; }
 .cards > .empty { grid-column: 1 / -1; }
@@ -255,6 +259,7 @@ button.red:hover:not(:disabled) { background: var(--red); color: var(--bg-dark);
 /* Pacts and Chronicle pages. */
 .pacts__summary { margin: 0 0 1rem; color: var(--muted); }
 .pacts td { white-space: nowrap; }
+.pacts--compact .col--wide { display: none; }
 @media (max-width: 70rem) { .col--wide { display: none; } }
 .chronicle { list-style: none; margin: 1rem 0 0; padding: 0; }
 .chronicle__filters { display: flex; flex-wrap: wrap; gap: .6rem; }

@@ -87,6 +87,46 @@ func TestShipCardZeroCapacity(t *testing.T) {
 	assert.Contains(t, card, "DOCKED")
 }
 
+func TestOverviewOrder(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	body := e.overviewBody(t)
+	treasury := strings.Index(body, "Treasury")
+	void := strings.Index(body, "The Void")
+	pacts := strings.Index(body, "Open Pacts")
+	fleet := strings.Index(body, "The Fleet Stirs")
+	require.GreaterOrEqual(t, treasury, 0)
+	require.GreaterOrEqual(t, void, 0)
+	require.GreaterOrEqual(t, pacts, 0)
+	require.GreaterOrEqual(t, fleet, 0)
+	assert.Less(t, treasury, void)
+	assert.Less(t, void, pacts)
+	assert.Less(t, pacts, fleet)
+	assert.Contains(t, body, `class="sanctum__top"`)
+}
+
+func TestOverviewPactsSortedByPriority(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	now := time.Now()
+	e.state.SetContracts([]fleet.Contract{
+		{ID: "active", Accepted: true, Deadline: now.Add(time.Hour),
+			Deliver: []fleet.Delivery{{Good: "IRON_ORE", Destination: "X1-T-A1", Required: 10, Fulfilled: 2}}},
+		{ID: "offered", AcceptBy: now.Add(time.Hour), Deadline: now.Add(time.Hour)},
+		{ID: "ready", Accepted: true, Deadline: now.Add(time.Hour),
+			Deliver: []fleet.Delivery{{Good: "IRON_ORE", Destination: "X1-T-A1", Required: 10, Fulfilled: 10}}},
+	}, now)
+	body := e.overviewBody(t)
+	ready := strings.Index(body, `id="contract-ready"`)
+	offered := strings.Index(body, `id="contract-offered"`)
+	active := strings.Index(body, `id="contract-active"`)
+	require.GreaterOrEqual(t, ready, 0)
+	require.GreaterOrEqual(t, offered, 0)
+	require.GreaterOrEqual(t, active, 0)
+	assert.Less(t, ready, offered)
+	assert.Less(t, offered, active)
+}
+
 func TestOverviewContracts(t *testing.T) {
 	e := newEnv(t)
 	e.onboard(t)
