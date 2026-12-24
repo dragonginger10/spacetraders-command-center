@@ -263,15 +263,69 @@ func shipyardJSON(wp string, offers []ShipOffer, withShips bool) map[string]any 
 	if withShips {
 		ships := []any{}
 		for _, o := range offers {
-			ships = append(ships, map[string]any{
+			ship := map[string]any{
 				"type": o.Type, "name": niceName(o.Type), "description": "",
 				"supply": "MODERATE", "purchasePrice": o.Price,
-			})
+			}
+			for k, v := range shipSpecJSON(o.Type) {
+				ship[k] = v
+			}
+			ships = append(ships, ship)
 		}
 		y["ships"] = ships
 		y["transactions"] = []any{}
 	}
 	return y
+}
+
+// shipSpecJSON is what a fake shipyard says about one ship type: its
+// activity and parts.
+func shipSpecJSON(typ string) map[string]any {
+	part := func(sym, name string) map[string]any {
+		return map[string]any{
+			"symbol": sym, "name": name, "description": "", "condition": 1,
+			"requirements": map[string]any{},
+		}
+	}
+	frame := part("FRAME_PROBE", "Probe")
+	reactor := part("REACTOR_SOLAR_I", "Solar Reactor I")
+	engine := part("ENGINE_IMPULSE_DRIVE_I", "Impulse Drive I")
+	frame["fuelCapacity"], frame["moduleSlots"], frame["mountingPoints"] = 10, 0, 0
+	reactor["powerOutput"], engine["speed"] = 1, 30
+	modules, mounts := []any{}, []any{}
+	crew := map[string]any{"required": 0, "capacity": 0}
+	activity := "GROWING"
+	switch typ {
+	case "SHIP_MINING_DRONE":
+		frame = part("FRAME_DRONE", "Drone")
+		frame["fuelCapacity"], frame["moduleSlots"], frame["mountingPoints"] = 30, 2, 1
+		modules = append(modules, map[string]any{
+			"symbol": "MODULE_CARGO_HOLD_I", "name": "Cargo Hold I", "description": "",
+			"capacity": 15, "requirements": map[string]any{},
+		})
+		mount := part("MOUNT_MINING_LASER_I", "Mining Laser I")
+		mount["strength"], mount["deposits"] = 5, []string{"IRON_ORE", "COPPER_ORE"}
+		mounts = append(mounts, mount)
+		crew = map[string]any{"required": 1, "capacity": 2}
+		activity = "STRONG"
+	case "SHIP_LIGHT_HAULER":
+		frame = part("FRAME_LIGHT_FREIGHTER", "Light Freighter")
+		frame["fuelCapacity"], frame["moduleSlots"], frame["mountingPoints"] = 70, 4, 2
+		reactor = part("REACTOR_FISSION_I", "Fission Reactor I")
+		reactor["powerOutput"] = 10
+		engine = part("ENGINE_ION_DRIVE_I", "Ion Drive I")
+		engine["speed"] = 25
+		modules = append(modules, map[string]any{
+			"symbol": "MODULE_CARGO_HOLD_II", "name": "Cargo Hold II", "description": "",
+			"capacity": 60, "requirements": map[string]any{},
+		})
+		crew = map[string]any{"required": 1, "capacity": 3}
+		activity = "RESTRICTED"
+	}
+	return map[string]any{
+		"activity": activity, "frame": frame, "reactor": reactor, "engine": engine,
+		"modules": modules, "mounts": mounts, "crew": crew,
+	}
 }
 
 // PutShipyard sets the ships a waypoint's shipyard sells.

@@ -117,10 +117,12 @@ func decodeShipyard(body []byte) (decodedShipyard, error) {
 				Type string `json:"type"`
 			} `json:"shipTypes"`
 			Ships []struct {
-				Type   string `json:"type"`
-				Name   string `json:"name"`
-				Supply string `json:"supply"`
-				Price  int64  `json:"purchasePrice"`
+				Type     string `json:"type"`
+				Name     string `json:"name"`
+				Supply   string `json:"supply"`
+				Activity string `json:"activity"`
+				Price    int64  `json:"purchasePrice"`
+				ShipSpec
 			} `json:"ships"`
 		} `json:"data"`
 	}
@@ -130,8 +132,10 @@ func decodeShipyard(body []byte) (decodedShipyard, error) {
 	if len(w.Data.Ships) > 0 {
 		out := decodedShipyard{Priced: true}
 		for _, s := range w.Data.Ships {
+			spec := s.ShipSpec
 			out.Offers = append(out.Offers, Offer{
-				Type: s.Type, Name: s.Name, Supply: s.Supply, Price: s.Price, Priced: true,
+				Type: s.Type, Name: s.Name, Supply: s.Supply, Activity: s.Activity,
+				Price: s.Price, Priced: true, Spec: &spec,
 			})
 		}
 		return out, nil

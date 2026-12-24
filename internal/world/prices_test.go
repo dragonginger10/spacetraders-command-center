@@ -155,6 +155,69 @@ func TestShipyardPriced(t *testing.T) {
 	assert.True(t, y.Priced)
 }
 
+func (e *env) countRows(t *testing.T, table string) int {
+	t.Helper()
+	var n int
+	require.NoError(t, e.st.DB.QueryRow(`SELECT COUNT(*) FROM `+table).Scan(&n))
+	return n
+}
+
+func TestShipyardRecordsPricesAndSpecs(t *testing.T) {
+	e := newEnv(t)
+
+	// No ship at the yard: the fetch is unpriced and records neither prices
+	// nor specs.
+	_, err := e.w.Shipyard(e.ctx, "X1-TEST-A1")
+	require.NoError(t, err)
+	assert.Zero(t, e.countRows(t, "shipyard_prices"))
+	assert.Zero(t, e.countRows(t, "ship_specs"))
+	specs, err := e.w.ShipSpecs(e.ctx)
+	require.NoError(t, err)
+	assert.Empty(t, specs)
+	prices, err := e.w.ShipPrices(e.ctx, "SHIP_PROBE")
+	require.NoError(t, err)
+	assert.Empty(t, prices)
+
+	// A ship arrives and the yard is fetched again priced: one price row per
+	// offer and one spec per type.
+	e.shipAt("X1-TEST-A1", "DOCKED")
+	e.clk.Advance(61 * time.Second)
+	y, err := e.w.Shipyard(e.ctx, "X1-TEST-A1")
+	require.NoError(t, err)
+	require.True(t, y.Priced)
+	assert.Equal(t, len(y.Offers), e.countRows(t, "shipyard_prices"))
+	assert.Equal(t, len(y.Offers), e.countRows(t, "ship_specs"))
+
+	specs, err = e.w.ShipSpecs(e.ctx)
+	require.NoError(t, err)
+	require.Len(t, specs, len(y.Offers))
+	for _, o := range y.Offers {
+		assert.Contains(t, specs, o.Type)
+	}
+	assert.Equal(t, 60, specs["SHIP_LIGHT_HAULER"].Cargo())
+	assert.Zero(t, specs["SHIP_PROBE"].Cargo())
+	assert.Equal(t, "FRAME_LIGHT_FREIGHTER", specs["SHIP_LIGHT_HAULER"].Frame.Symbol)
+	require.Len(t, specs["SHIP_MINING_DRONE"].Mounts, 1)
+	assert.Equal(t, "MOUNT_MINING_LASER_I", specs["SHIP_MINING_DRONE"].Mounts[0].Symbol)
+
+	prices, err = e.w.ShipPrices(e.ctx, "SHIP_PROBE")
+	require.NoError(t, err)
+	require.Len(t, prices, 1)
+	assert.Equal(t, world.ShipPrice{
+		Waypoint: "X1-TEST-A1", Type: "SHIP_PROBE", Price: 20000,
+		Supply: "MODERATE", Activity: "GROWING", At: t0.Add(61 * time.Second),
+	}, prices[0])
+
+	// An unpriced refresh later adds no rows.
+	e.srv.PutShip("EXISTING", fakeShipAt("X1-TEST-B2"))
+	e.clk.Advance(2 * time.Minute)
+	_, err = e.w.Shipyard(e.ctx, "X1-TEST-A1")
+	require.NoError(t, err)
+	assert.Equal(t, 3, e.count("/waypoints/X1-TEST-A1/shipyard"))
+	assert.Equal(t, len(y.Offers), e.countRows(t, "shipyard_prices"))
+	assert.Equal(t, len(y.Offers), e.countRows(t, "ship_specs"))
+}
+
 func TestSystemOf(t *testing.T) {
 	assert.Equal(t, "X1-TEST", world.SystemOf("X1-TEST-A1"))
 }
