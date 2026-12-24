@@ -112,27 +112,17 @@ func TestMarketFresh(t *testing.T) {
 	}
 }
 
-func TestPruneKeeps48Hours(t *testing.T) {
+func TestPricesKeptUntilReset(t *testing.T) {
 	e := newEnv(t)
-	put := func(at time.Time) {
-		require.NoError(t, e.st.Q.InsertMarketPrice(e.ctx, db.InsertMarketPriceParams{
-			Waypoint: "X1-TEST-B2", Good: "FUEL", At: at.UTC(), Purchase: 1, Sell: 1,
-			Supply: "MODERATE", Activity: "WEAK", Volume: 1,
-		}))
-	}
-	put(t0.Add(-49 * time.Hour))
-	put(t0.Add(-47 * time.Hour))
+	require.NoError(t, e.st.Q.InsertMarketPrice(e.ctx, db.InsertMarketPriceParams{
+		Waypoint: "X1-TEST-B2", Good: "FUEL", At: t0.Add(-30 * 24 * time.Hour).UTC(), Purchase: 1, Sell: 1,
+		Supply: "MODERATE", Activity: "WEAK", Volume: 1,
+	}))
 
 	e.shipAt("X1-TEST-A1", "DOCKED")
 	_, err := e.w.Market(e.ctx, "X1-TEST-A1")
 	require.NoError(t, err)
-	assert.Equal(t, 1+4, e.countPrices(t), "the -49h row is pruned")
-
-	put(t0.Add(-49 * time.Hour))
-	e.clk.Advance(10 * time.Minute)
-	_, err = e.w.Market(e.ctx, "X1-TEST-A1")
-	require.NoError(t, err)
-	assert.Equal(t, 2+4+4, e.countPrices(t), "no prune within the hour")
+	assert.Equal(t, 1+4, e.countPrices(t), "the 30-day-old row is still there")
 }
 
 func TestCachedShipyardsNeverFetches(t *testing.T) {

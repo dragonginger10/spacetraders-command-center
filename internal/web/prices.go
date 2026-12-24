@@ -10,8 +10,8 @@ import (
 	"github.com/dragonginger10/spacetraders-command-center/internal/store/db"
 )
 
-// priceSpan is how far back the price chart looks: as long as prices are
-// kept.
+// priceSpan is how far back the price chart looks. Prices are kept until a
+// server reset, but the chart still shows only the last 48 hours.
 const priceSpan = 48 * time.Hour
 
 // pricesView is the price history chart of one good at one market.

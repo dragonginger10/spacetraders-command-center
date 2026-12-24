@@ -1150,15 +1150,6 @@ func (q *Queries) PeakCreditSample(ctx context.Context) (int64, error) {
 	return peak, err
 }
 
-const pruneMarketPrices = `-- name: PruneMarketPrices :exec
-DELETE FROM market_prices WHERE at < ?1
-`
-
-func (q *Queries) PruneMarketPrices(ctx context.Context, before time.Time) error {
-	_, err := q.db.ExecContext(ctx, pruneMarketPrices, before)
-	return err
-}
-
 const putAgent = `-- name: PutAgent :exec
 INSERT INTO agent (id, symbol, faction, headquarters, reset_date, registered_at)
 VALUES (1, ?, ?, ?, ?, ?)

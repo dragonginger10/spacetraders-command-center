@@ -15,7 +15,6 @@ import (
 	"net/http"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/bus"
@@ -130,13 +129,6 @@ func (e *APIError) Error() string {
 // a priced market fetch is stored.
 const EventMarket = "market"
 
-// priceKeep is how long market_prices rows are kept; pruneEvery is how often
-// at most they are pruned.
-const (
-	priceKeep  = 48 * time.Hour
-	pruneEvery = time.Hour
-)
-
 // Options configures New.
 type Options struct {
 	Client *stapi.ClientWithResponses
@@ -153,10 +145,6 @@ type World struct {
 	// locks serialises check-then-fetch per key so concurrent callers of one
 	// key share one fetch while different keys fetch side by side.
 	locks keyLocks
-
-	pruneMu   sync.Mutex
-	lastPrune time.Time
-	prevPrune time.Time
 }
 
 // New returns a World.
@@ -404,7 +392,6 @@ func (w *World) fetchMarket(ctx context.Context, waypoint string) error {
 		return err
 	}
 	now := w.now()
-	prune := m.Priced && w.pruneDue(now)
 	err = w.tx(ctx, func(q *db.Queries) error {
 		if m.Priced {
 			if err := q.DeleteMarketGoods(ctx, waypoint); err != nil {
@@ -444,42 +431,15 @@ func (w *World) fetchMarket(ctx context.Context, waypoint string) error {
 		if err := q.PutMarketPricedAt(ctx, db.PutMarketPricedAtParams{PricedAt: sql.NullTime{Time: now, Valid: true}, Waypoint: waypoint}); err != nil {
 			return fmt.Errorf("store market priced at: %w", err)
 		}
-		if prune {
-			if err := q.PruneMarketPrices(ctx, now.Add(-priceKeep)); err != nil {
-				return fmt.Errorf("prune market prices: %w", err)
-			}
-		}
 		return nil
 	})
 	if err != nil {
-		if prune {
-			w.pruneUndo()
-		}
 		return err
 	}
 	if m.Priced && w.o.Bus != nil {
 		w.o.Bus.Publish(bus.Event{Type: EventMarket, Payload: waypoint})
 	}
 	return nil
-}
-
-// pruneDue reports whether the last prune is over pruneEvery old, and if so
-// marks now as the last prune so concurrent fetches do not prune twice.
-func (w *World) pruneDue(now time.Time) bool {
-	w.pruneMu.Lock()
-	defer w.pruneMu.Unlock()
-	if !w.lastPrune.IsZero() && now.Sub(w.lastPrune) <= pruneEvery {
-		return false
-	}
-	w.prevPrune, w.lastPrune = w.lastPrune, now
-	return true
-}
-
-// pruneUndo restores the last prune time after a prune that rolled back.
-func (w *World) pruneUndo() {
-	w.pruneMu.Lock()
-	defer w.pruneMu.Unlock()
-	w.lastPrune = w.prevPrune
 }
 
 // CachedMarket returns the stored copy of a waypoint's market and never

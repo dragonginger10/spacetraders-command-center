@@ -263,9 +263,6 @@ ON CONFLICT (waypoint, good, at) DO UPDATE SET
     purchase = excluded.purchase, sell = excluded.sell, supply = excluded.supply,
     activity = excluded.activity, volume = excluded.volume;
 
--- name: PruneMarketPrices :exec
-DELETE FROM market_prices WHERE at < sqlc.arg(before);
-
 -- name: MarketPriceHistory :many
 SELECT waypoint, good, at, purchase, sell, supply, activity, volume
 FROM market_prices
