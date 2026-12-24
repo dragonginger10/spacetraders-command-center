@@ -53,6 +53,43 @@ func TestContractsPage(t *testing.T) {
 	assert.NotContains(t, body, "No pacts are sealed.")
 }
 
+func TestContractsFilters(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	now := time.Now()
+	e.state.SetContracts([]fleet.Contract{
+		{ID: "ZETA", Faction: "ZETA", Type: "PROCUREMENT", Deadline: now.Add(time.Hour)},
+		{ID: "ALPHA", Faction: "ALPHA", Type: "PROCUREMENT", Deadline: now.Add(time.Hour)},
+		{ID: "ALPHA2", Faction: "ALPHA", Type: "PROCUREMENT", Deadline: now.Add(time.Hour)},
+	}, now)
+	body := e.do("GET", "/contracts", nil, nil).Body.String()
+	assert.Contains(t, body, `data-list="pacts"`)
+	assert.Contains(t, body, `data-list-search placeholder="Search good, faction, destination…"`)
+	assert.Contains(t, body, `<select data-list-filter="faction"`)
+	alpha := strings.Index(body, `<option value="ALPHA">ALPHA</option>`)
+	zeta := strings.Index(body, `<option value="ZETA">ZETA</option>`)
+	require.GreaterOrEqual(t, alpha, 0)
+	require.Greater(t, zeta, alpha)
+	assert.Equal(t, 1, strings.Count(body, `<option value="ALPHA">ALPHA</option>`))
+	assert.Contains(t, body, `<select data-list-sort`)
+	assert.Contains(t, body, `<option value="priority">Priority</option>`)
+	assert.Contains(t, body, `<option value="left">Time left</option>`)
+	assert.Contains(t, body, `<option value="-payout">Payout</option>`)
+	assert.Contains(t, body, `data-list-chip="state" value="open" aria-pressed="true">Open</button>`)
+	assert.Contains(t, body, `data-list-chip="state" value="offered" aria-pressed="false">Offered</button>`)
+	assert.Contains(t, body, `data-list-chip="state" value="ready" aria-pressed="false">Ready</button>`)
+	assert.Contains(t, body, `data-list-chip="state" value="fulfilled" aria-pressed="false">Fulfilled</button>`)
+	assert.Contains(t, body, `data-list-chip="state" value="expired" aria-pressed="false">Expired</button>`)
+	assert.Contains(t, body, `data-list-chip="state" value="" aria-pressed="false">All</button>`)
+	assert.Contains(t, body, `data-list-items data-list-default="priority"`)
+	assert.Contains(t, body, `<button type="button" class="sortkey" data-list-sortkey="priority">State</button>`)
+	assert.Contains(t, body, `data-list-sortkey="search"`)
+	assert.Contains(t, body, `data-list-sortkey="faction"`)
+	assert.Contains(t, body, `data-list-sortkey="left"`)
+	assert.Contains(t, body, `data-list-sortkey="payout"`)
+	assert.Contains(t, body, `<p class="note" data-list-none hidden>No pacts match.</p>`)
+}
+
 func TestContractsEmpty(t *testing.T) {
 	e := newEnv(t)
 	e.onboard(t)

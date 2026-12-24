@@ -18,7 +18,7 @@
   <div class="bar bar--cooldown" style="--pct:{{.CooldownPct}}" data-cooldown-end="{{.CooldownEnd}}" data-cooldown-total="{{.CooldownTotal}}"><span class="bar__label"></span></div>{{end}}
 </article>{{end}}
 
-{{define "pacts-head"}}<tr><th>State</th><th class="col--wide">Type</th><th class="col--wide">Faction</th><th>Good</th><th>To</th><th>Progress</th><th>Time left</th><th>Payout</th><th></th></tr>{{end}}
+{{define "pacts-head"}}<tr><th><button type="button" class="sortkey" data-list-sortkey="priority">State</button></th><th class="col--wide"><button type="button" class="sortkey" data-list-sortkey="search">Type</button></th><th class="col--wide"><button type="button" class="sortkey" data-list-sortkey="faction">Faction</button></th><th>Good</th><th>To</th><th>Progress</th><th><button type="button" class="sortkey" data-list-sortkey="left">Time left</button></th><th><button type="button" class="sortkey" data-list-sortkey="payout">Payout</button></th><th></th></tr>{{end}}
 
 {{define "contract-card"}}<tr id="{{.ID}}" data-item data-state="{{.StateTags}}" data-priority="{{.Priority}}" data-search="{{.Search}}" data-faction="{{.Faction}}" data-left="{{.Left}}" data-payout="{{.Payout}}">
   <td><span class="badge badge--{{.State}}">{{.State}}</span></td>

@@ -14,7 +14,7 @@ Say this to Open Code, changing the file name each time:
 | [x] | 04-shipyard-tables.md | Database tables for ship prices and specs |
 | [x] | 05-record-shipyards.md | Ship prices and specs get saved |
 | [x] | 06-pacts-table.md | Pacts is a table |
-| [ ] | 07-pacts-filters.md | Pacts search, chips and sort |
+| [x] | 07-pacts-filters.md | Pacts search, chips and sort |
 | [ ] | 08-sanctum-layout.md | New Sanctum order, 3 open pacts |
 | [ ] | 09-sanctum-fleet-filters.md | Fleet search, filters and sort |
 | [ ] | 10-bazaar-market-table.md | One market table |

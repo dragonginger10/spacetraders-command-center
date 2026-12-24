@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/actions"
@@ -13,6 +14,7 @@ type contractsData struct {
 	OpenCount int
 	ToEarn    int64
 	Cards     []contractCardView
+	Factions  []string
 	Result    resultView
 }
 
@@ -41,6 +43,9 @@ func (s *server) renderContracts(w http.ResponseWriter, r *http.Request, res res
 	var open, done, expired []contractCardView
 	d := contractsData{Result: res}
 	for _, c := range s.State.Contracts() {
+		if c.Faction != "" {
+			d.Factions = append(d.Factions, c.Faction)
+		}
 		card := contractCard(c, now)
 		switch {
 		case c.Fulfilled:
@@ -57,6 +62,8 @@ func (s *server) renderContracts(w http.ResponseWriter, r *http.Request, res res
 	}
 	d.OpenCount = len(open)
 	d.Cards = append(append(open, done...), expired...)
+	slices.Sort(d.Factions)
+	d.Factions = slices.Compact(d.Factions)
 	s.render(w, r, "contracts", "Pacts", "pacts", d)
 }
 
