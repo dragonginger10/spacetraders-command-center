@@ -55,6 +55,20 @@
     </div>
     {{if not .Rows}}<p class="note">No market is known yet.</p>{{end}}
   </section>
-  {{template "routes-section" .Routes}}
+  <section class="routes" data-list="routes">
+    <h2 id="routes-title">Routes</h2>
+    <div class="tools">
+      <input type="search" data-list-search placeholder="Search route or ship…">
+      <select data-list-sort aria-label="Sort">
+        <option value="-profit">Profit</option>
+        <option value="-jobs">Jobs</option>
+        <option value="-units">Units</option>
+      </select>
+      <button type="button" class="chip" data-list-chip="active" value="" aria-pressed="true">All</button>
+      <button type="button" class="chip" data-list-chip="active" value="yes" aria-pressed="false">Active now</button>
+      <button type="button" class="chip" data-list-chip="loss" value="yes" aria-pressed="false">Losing money</button>
+    </div>
+    {{template "routes-section" .Routes}}
+  </section>
 </section>
 {{end}}{{end}}

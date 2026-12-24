@@ -1550,6 +1550,7 @@ SELECT good, buy_market, sell_market,
     CAST(COUNT(*) AS INTEGER) AS jobs,
     CAST(SUM(units_sold) AS INTEGER) AS units,
     CAST(SUM(spent_goods + spent_fuel) AS INTEGER) AS spent,
+    CAST(SUM(spent_fuel) AS INTEGER) AS fuel,
     CAST(SUM(earned) AS INTEGER) AS earned,
     CAST(MAX(id) AS INTEGER) AS last_id
 FROM trade_results WHERE kind = 'trade' AND outcome IN ('done', 'failed')
@@ -1564,6 +1565,7 @@ type RouteTotalsRow struct {
 	Jobs       int64
 	Units      int64
 	Spent      int64
+	Fuel       int64
 	Earned     int64
 	LastID     int64
 }
@@ -1584,6 +1586,7 @@ func (q *Queries) RouteTotals(ctx context.Context) ([]RouteTotalsRow, error) {
 			&i.Jobs,
 			&i.Units,
 			&i.Spent,
+			&i.Fuel,
 			&i.Earned,
 			&i.LastID,
 		); err != nil {

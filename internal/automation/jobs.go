@@ -105,8 +105,8 @@ func (r TradeResult) Profit() int64 { return r.Earned - r.SpentGoods - r.SpentFu
 // and fuel.
 type RouteTotal struct {
 	Route
-	Jobs, Units           int
-	Spent, Earned, Profit int64
+	Jobs, Units                 int
+	Spent, Fuel, Earned, Profit int64
 }
 
 // Jobs stores the traders' jobs and their results.
@@ -305,7 +305,7 @@ func (j *Jobs) Totals(ctx context.Context) ([]RouteTotal, error) {
 	for i, r := range rows {
 		out[i] = RouteTotal{
 			Route: Route{Good: r.Good, Buy: r.BuyMarket, Sell: r.SellMarket},
-			Jobs:  int(r.Jobs), Units: int(r.Units), Spent: r.Spent, Earned: r.Earned, Profit: r.Earned - r.Spent,
+			Jobs:  int(r.Jobs), Units: int(r.Units), Spent: r.Spent, Fuel: r.Fuel, Earned: r.Earned, Profit: r.Earned - r.Spent,
 		}
 	}
 	return out, nil

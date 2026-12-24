@@ -29,6 +29,11 @@ const (
 // trip runs one finished trade job through the jobs store.
 func (e *env) trip(t *testing.T, ship, kind, sell string, units int, buy, sold int64, outcome string, at time.Time) {
 	t.Helper()
+	e.tripFuel(t, ship, kind, sell, units, buy, sold, outcome, at, 0)
+}
+
+func (e *env) tripFuel(t *testing.T, ship, kind, sell string, units int, buy, sold int64, outcome string, at time.Time, fuel int64) {
+	t.Helper()
 	ctx := context.Background()
 	j := automation.Job{Ship: ship, Kind: kind, Phase: automation.PhaseBuy, Good: "ALUMINUM",
 		BuyMarket: tF6, SellMarket: sell, Target: sell, MaxPrice: 200, SpendLimit: 50_000, StartedAt: at.Add(-time.Hour)}
@@ -41,6 +46,9 @@ func (e *env) trip(t *testing.T, ship, kind, sell string, units int, buy, sold i
 		require.NoError(t, jobs.Record(ctx, ship, automation.OpBuy, fleet.Transaction{
 			Good: "ALUMINUM", Units: units, PricePerUnit: buy, Total: int64(units) * buy, At: at}))
 	}
+	if fuel > 0 {
+		require.NoError(t, jobs.Record(ctx, ship, automation.OpRefuel, fleet.Transaction{Total: fuel, At: at}))
+	}
 	require.NoError(t, jobs.Record(ctx, ship, automation.OpSell, fleet.Transaction{
 		Good: "ALUMINUM", Units: units, PricePerUnit: sold, Total: int64(units) * sold, At: at}))
 	_, _, err := jobs.Finish(ctx, ship, outcome, at)
@@ -52,34 +60,93 @@ func TestBazaarRoutes(t *testing.T) {
 	e.onboard(t)
 	e.homeAt(t)
 	now := time.Now()
-	e.trip(t, "T-1", automation.JobTrade, tG7, 20, 100, 150, automation.OutcomeDone, now.Add(-3*time.Hour))
+	e.tripFuel(t, "T-1", automation.JobTrade, tG7, 20, 100, 150, automation.OutcomeDone, now.Add(-3*time.Hour), 140)
 	e.trip(t, "T-1", automation.JobTrade, tG7, 20, 100, 90, automation.OutcomeDone, now.Add(-2*time.Hour))
-	e.trip(t, "T-2", automation.JobTrade, tB2, 10, 100, 80, automation.OutcomeDone, now.Add(-time.Hour))
+	e.tripFuel(t, "T-2", automation.JobTrade, tB2, 10, 100, 80, automation.OutcomeDone, now.Add(-time.Hour), 40)
 	e.trip(t, "T-3", automation.JobSellOff, "", 5, 0, 70, automation.OutcomeSellOff, now)
+
+	ctx := context.Background()
+	jobs := e.auto.Jobs()
+	require.NoError(t, jobs.Start(ctx, automation.Job{Ship: "T-9", Kind: automation.JobTrade,
+		Phase: automation.PhaseBuy, Good: "ALUMINUM", BuyMarket: tF6, SellMarket: tG7, Target: tG7,
+		MaxPrice: 200, SpendLimit: 50_000, StartedAt: now}))
+	require.NoError(t, jobs.Start(ctx, automation.Job{Ship: "T-8", Kind: automation.JobTrade,
+		Phase: automation.PhaseBuy, Good: "IRON", BuyMarket: tB2, SellMarket: tG7, Target: tG7,
+		MaxPrice: 200, SpendLimit: 50_000, StartedAt: now}))
+	require.NoError(t, jobs.Start(ctx, automation.Job{Ship: "T-4", Kind: automation.JobSellOff,
+		Phase: automation.PhaseSell, StartedAt: now}))
 
 	body := e.do("GET", "/markets", nil, nil).Body.String()
 	sec := element(t, body, "routes")
-	assert.Contains(t, sec, `<h2 id="routes-title">Routes</h2>`)
-	for _, col := range []string{"Good", "From", "To", "Jobs", "Units", "Spent", "Earned", "Profit"} {
-		assert.Contains(t, sec, `<th scope="col">`+col+`</th>`)
+	assert.True(t, strings.HasPrefix(sec, `<div id="routes">`))
+	assert.NotContains(t, sec, "data-list-search", "the toolbar stays outside the swapped element")
+	for _, col := range []string{"Route", "Ships on it now", "Jobs", "Units", "Spent", "Fuel", "Profit"} {
+		assert.Contains(t, sec, col)
 	}
+	assert.Contains(t, sec, `<th scope="col" class="col--wide">Spent</th>`)
+	assert.Contains(t, sec, `<th scope="col" class="col--wide">Fuel</th>`)
 	rows := strings.Split(sec, "<tr class=\"route")[1:]
-	require.Len(t, rows, 2, "a sell-off adds no row")
-	assert.Contains(t, rows[0], tB2, "the newest route first")
-	assert.Contains(t, rows[0], "route--loss", "a loss is marked")
-	assert.Contains(t, rows[0], "<td>-200</td>")
-	for _, cell := range []string{tF6, tG7, "<td>2</td>", "<td>40</td>", "<td>4,000</td>", "<td>4,800</td>", "<td>800</td>"} {
-		assert.Contains(t, rows[1], cell)
+	require.Len(t, rows, 3, "a sell-off adds no row")
+
+	b2 := rows[0] // newest route first
+	assert.Contains(t, b2, `href="/routes/ALUMINUM/X1-TEST-F6/X1-TEST-B2"`)
+	assert.Contains(t, b2, "ALUMINUM: X1-TEST-F6 → X1-TEST-B2")
+	assert.Contains(t, b2, `data-search="ALUMINUM X1-TEST-F6 X1-TEST-B2"`)
+	assert.Contains(t, b2, `data-profit="-240"`)
+	assert.Contains(t, b2, `data-jobs="1"`)
+	assert.Contains(t, b2, `data-units="10"`)
+	assert.Contains(t, b2, `data-active=""`)
+	assert.Contains(t, b2, `data-loss="yes"`)
+	assert.Contains(t, b2, "route--loss")
+	assert.Contains(t, b2, "<td>—</td>")
+	for _, cell := range []string{"<td>1</td>", "<td>10</td>", `<td class="col--wide">1,040</td>`, `<td class="col--wide">40</td>`, "<td>-240</td>"} {
+		assert.Contains(t, b2, cell)
 	}
-	assert.NotContains(t, rows[1], "route--loss")
+
+	g7 := rows[1]
+	assert.Contains(t, g7, `<td>2</td>`, "two finished jobs")
+	assert.Contains(t, g7, "<td>40</td>")
+	assert.Contains(t, g7, `<td class="col--wide">4,140</td>`)
+	assert.Contains(t, g7, `<td class="col--wide">140</td>`)
+	assert.Contains(t, g7, "<td>660</td>")
+	assert.Contains(t, g7, `data-profit="660"`)
+	assert.Contains(t, g7, `data-jobs="2"`)
+	assert.Contains(t, g7, `data-units="40"`)
+	assert.Contains(t, g7, `data-active="yes"`)
+	assert.Contains(t, g7, `data-loss=""`)
+	assert.Contains(t, g7, `<td>T-9</td>`, "the trader on the route now")
+	assert.Contains(t, g7, `data-search="ALUMINUM X1-TEST-F6 X1-TEST-G7 T-9"`)
+	assert.NotContains(t, g7, "route--loss")
+
+	iron := rows[2]
+	assert.Contains(t, iron, `href="/routes/IRON/X1-TEST-B2/X1-TEST-G7"`)
+	assert.Contains(t, iron, "<td>T-8</td>", "an active job alone still gets a row")
+	assert.Contains(t, iron, `data-active="yes"`)
+	assert.Contains(t, iron, `data-profit="0"`)
+	assert.Contains(t, iron, `data-jobs="0"`)
+	assert.Contains(t, iron, `data-units="0"`)
+	assert.Contains(t, iron, `data-loss=""`)
+	assert.Contains(t, iron, `<td class="col--wide">0</td>`)
+	assert.NotContains(t, iron, "T-4", "a sell-off job is not on a route")
 }
 
-func TestBazaarRoutesEmpty(t *testing.T) {
+func TestBazaarRoutesToolbarAndEmpty(t *testing.T) {
 	e := newEnv(t)
 	e.onboard(t)
 	e.homeAt(t)
 	body := e.do("GET", "/markets", nil, nil).Body.String()
-	assert.Contains(t, element(t, body, "routes"), "No trade has finished yet.")
+	assert.Contains(t, body, `<section class="routes" data-list="routes">`)
+	assert.Contains(t, body, `<h2 id="routes-title">Routes</h2>`)
+	assert.Contains(t, body, `data-list-search placeholder="Search route or ship…"`)
+	assert.Contains(t, body, `<select data-list-sort aria-label="Sort">`)
+	for _, s := range []string{`value="-profit"`, `value="-jobs"`, `value="-units"`} {
+		assert.Contains(t, body, s)
+	}
+	assert.Contains(t, body, `<button type="button" class="chip" data-list-chip="active" value="" aria-pressed="true">All</button>`)
+	assert.Contains(t, body, `<button type="button" class="chip" data-list-chip="active" value="yes" aria-pressed="false">Active now</button>`)
+	assert.Contains(t, body, `<button type="button" class="chip" data-list-chip="loss" value="yes" aria-pressed="false">Losing money</button>`)
+	assert.Less(t, strings.Index(body, `data-list-sort`), strings.Index(body, `<div id="routes">`))
+	assert.Contains(t, element(t, body, "routes"), `<p class="note">No trade has finished yet.</p>`)
 }
 
 // swapsOf reads SSE events until one swaps id, failing after a few.

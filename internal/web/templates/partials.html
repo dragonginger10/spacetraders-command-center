@@ -180,12 +180,11 @@
   <td>{{if .Ships}}{{.Ships}}{{else}}—{{end}}</td>
 </tr>{{end}}
 
-{{define "routes-section"}}<section class="routes" id="routes" aria-labelledby="routes-title">
-  <h2 id="routes-title">Routes</h2>
+{{define "routes-section"}}<div id="routes">
   {{if .Rows}}<table class="result__table routes__table">
-    <thead><tr><th scope="col">Good</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Jobs</th><th scope="col">Units</th><th scope="col">Spent</th><th scope="col">Earned</th><th scope="col">Profit</th></tr></thead>
-    <tbody>
-    {{range .Rows}}<tr class="route{{if .Loss}} route--loss{{end}}"><td>{{.Good}}</td><td>{{.From}}</td><td>{{.To}}</td><td>{{.Jobs}}</td><td>{{.Units}}</td><td>{{.Spent}}</td><td>{{.Earned}}</td><td>{{.Profit}}</td></tr>
+    <thead><tr><th scope="col">Route</th><th scope="col">Ships on it now</th><th scope="col">Jobs</th><th scope="col">Units</th><th scope="col" class="col--wide">Spent</th><th scope="col" class="col--wide">Fuel</th><th scope="col">Profit</th></tr></thead>
+    <tbody data-list-items data-list-default="-profit">
+    {{range .Rows}}<tr class="route{{if .Loss}} route--loss{{end}}" data-item data-search="{{.Search}}" data-profit="{{.ProfitRaw}}" data-jobs="{{.JobsRaw}}" data-units="{{.UnitsRaw}}" data-active="{{if .Active}}yes{{end}}" data-loss="{{if .Loss}}yes{{end}}"><td><a href="{{.URL}}">{{.Good}}: {{.From}} → {{.To}}</a></td><td>{{.ShipsNow}}</td><td>{{.Jobs}}</td><td>{{.Units}}</td><td class="col--wide">{{.Spent}}</td><td class="col--wide">{{.Fuel}}</td><td>{{.Profit}}</td></tr>
     {{end}}</tbody>
   </table>{{else}}<p class="note">No trade has finished yet.</p>{{end}}
-</section>{{end}}
+</div>{{end}}
