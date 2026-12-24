@@ -168,7 +168,7 @@
 {{define "market-head"}}<tr><th><button type="button" class="sortkey" data-list-sortkey="good">Good</button></th><th><button type="button" class="sortkey" data-list-sortkey="market">Market</button></th><th>Kind</th><th class="num"><button type="button" class="sortkey" data-list-sortkey="buy">Buy</button></th><th class="num"><button type="button" class="sortkey" data-list-sortkey="sell">Sell</button></th><th>Supply</th><th class="col--wide num">Volume</th><th><button type="button" class="sortkey" data-list-sortkey="seen">Last seen</button></th><th class="col--wide">Watched by</th><th>Ships there</th></tr>{{end}}
 
 {{define "market-row"}}<tr id="{{.ID}}" data-item data-search="{{.Search}}" data-good="{{.Good}}" data-market="{{.Waypoint}}" data-kind="{{.Kind}}" data-supply="{{.Supply}}" data-buy="{{.BuyRaw}}" data-sell="{{.SellRaw}}" data-seen="{{.SeenRaw}}" data-watched="{{if .Probe}}yes{{end}}" data-here="{{if .Ships}}yes{{end}}">
-  <td><a href="/markets?market={{.Waypoint}}&amp;good={{.Good}}#prices" title="Price history">{{.Good}}</a></td>
+  <td><a href="/markets/{{.Waypoint}}/{{.Good}}" title="Price history">{{.Good}}</a></td>
   <td>{{.Waypoint}}</td>
   <td>{{if eq .Kind "EXCHANGE"}}EXCH{{else}}{{.Kind}}{{end}}</td>
   <td class="num">{{.Buy}}</td>

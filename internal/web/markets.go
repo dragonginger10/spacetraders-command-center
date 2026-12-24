@@ -18,19 +18,17 @@ const dash = "—"
 // marketRow is one good of a market on The Bazaar, and the "market-row"
 // fragment.
 type marketRow struct {
-	ID, Waypoint, Good, Kind  string
-	Buy, Sell, Supply, Volume string
-	BuyRaw, SellRaw, SeenRaw  string
-	Seen                      string
-	Stale                     bool
-	Probe, Ships, Search      string
+	ID, Waypoint, Good, Kind            string
+	Buy, Sell, Supply, Activity, Volume string
+	BuyRaw, SellRaw, SeenRaw            string
+	Seen                                string
+	Stale                               bool
+	Probe, Ships, Search                string
 }
 
 type marketsData struct {
 	Rows   []marketRow
 	Routes routesView
-	// Prices is the chart the reader picked, nil when none.
-	Prices *pricesView
 }
 
 // ageLabel is a short age: seconds below a minute, minutes below an hour,
@@ -62,9 +60,6 @@ func (s *server) markets(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	d.Routes = s.routesView(ctx)
-	if wp, good := r.URL.Query().Get("market"), r.URL.Query().Get("good"); wp != "" && good != "" {
-		d.Prices = s.pricesView(ctx, wp, good)
-	}
 	s.render(w, r, "markets", "The Bazaar", "bazaar", d)
 }
 
@@ -153,7 +148,7 @@ func (s *server) marketRows(ctx context.Context, wp, probe string, maxAge time.D
 	for _, g := range m.Goods {
 		row := marketRow{
 			ID: "mg-" + wp + "-" + g.Symbol, Waypoint: wp, Good: g.Symbol, Kind: g.Kind,
-			Buy: dash, Sell: dash, Supply: dash, Volume: dash,
+			Buy: dash, Sell: dash, Supply: dash, Activity: dash, Volume: dash,
 			Seen: seen, SeenRaw: seenRaw, Stale: stale, Probe: probe, Ships: at,
 		}
 		if g.Priced {
@@ -163,7 +158,7 @@ func (s *server) marketRows(ctx context.Context, wp, probe string, maxAge time.D
 			if g.Kind != "EXPORT" {
 				row.Sell, row.SellRaw = format.Commas(g.Sell), strconv.FormatInt(g.Sell, 10)
 			}
-			row.Supply, row.Volume = g.Supply, format.Commas(g.Volume)
+			row.Supply, row.Activity, row.Volume = g.Supply, g.Activity, format.Commas(g.Volume)
 		}
 		row.Search = strings.Join([]string{row.Good, row.Waypoint, row.Probe, row.Ships}, " ")
 		rows = append(rows, row)

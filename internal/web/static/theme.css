@@ -190,6 +190,11 @@ h3 { font-size: .95rem; color: var(--fg); }
 /* Several history charts side by side; narrow screens stack them. */
 .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(28rem, 100%), 1fr)); gap: 1.25rem; }
 .charts > * { min-width: 0; }
+.goodpage { display: grid; gap: 1.25rem; }
+.good__facts { grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 1rem; }
+.good__facts .panel { padding: 1rem 1.1rem; }
+.good__facts .panel p { margin: 0 0 .25rem; }
+.good__facts .panel h3 { margin: 0; }
 
 /* Forms */
 form { display: grid; gap: .5rem; margin-top: 1.25rem; }

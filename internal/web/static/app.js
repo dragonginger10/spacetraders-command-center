@@ -211,30 +211,6 @@
     };
   }
 
-  // prices draws one good's buy and sell history: [[unix, buy, sell], …].
-  function prices(el, points) {
-    const css = getComputedStyle(document.documentElement);
-    const color = (v) => css.getPropertyValue(v).trim();
-    const font = `12px ${color("--mono")}`;
-    const axis = { stroke: color("--muted"), font, grid: { stroke: "rgba(164,140,242,0.14)", width: 1 },
-      ticks: { stroke: "rgba(164,140,242,0.25)", width: 1 } };
-    const num = (_, v) => (v == null ? "—" : commas(v));
-    const line = (label, c) => ({ label, stroke: color(c), width: 2, value: num, points: { show: points.length < 40 } });
-    // A line the market does not have is left out, legend and all.
-    const lines = [["Buy", 1, "--yellow"], ["Sell", 2, "--green"]].filter(([, i]) => points.some((p) => p[i] != null));
-    // The x range comes from the data: uPlot stretches a lone reading over years.
-    const first = points[0][0], last = points[points.length - 1][0];
-    const span = first === last ? [first - 3600, last + 3600] : [first, last];
-    const u = new window.uPlot({
-      width: el.clientWidth || 600, height: 220,
-      cursor: { drag: { x: false, y: false }, points: { size: 7 } },
-      scales: { x: { time: true, range: () => span } },
-      axes: [axis, { ...axis, size: 70, values: (_, vals) => vals.map((v) => num(null, v)) }],
-      series: [{}, ...lines.map(([label, , c]) => line(label, c))],
-    }, [0, ...lines.map(([, i]) => i)].map((i) => points.map((p) => p[i])), el);
-    if (window.ResizeObserver) new ResizeObserver(() => u.setSize({ width: el.clientWidth, height: 220 })).observe(el);
-  }
-
   // history draws a history panel's chart: {labels, colors, points} where each
   // point is [unix, v1, v2, …] and a value may be null.
   function history(el, data) {
@@ -426,9 +402,6 @@
       try { points = series ? JSON.parse(series.textContent) : []; } catch { points = []; }
       mainChart = chart(plot, Array.isArray(points) ? points : []);
     }
-    const priceEl = document.getElementById("price-chart");
-    const priceData = document.getElementById("price-series");
-    if (priceEl && priceData && window.uPlot) prices(priceEl, JSON.parse(priceData.textContent));
     document.querySelectorAll("[data-history]").forEach((el) => {
       if (!window.uPlot) return;
       const src = document.getElementById(el.dataset.history);

@@ -20,7 +20,7 @@ Say this to Open Code, changing the file name each time:
 | [x] | 10-bazaar-market-table.md | One market table |
 | [x] | 11-bazaar-routes-table.md | Routes table with ships on each route |
 | [x] | 12-history-chart.md | Reusable history chart |
-| [ ] | 13-good-detail.md | Click a good, see its history |
+| [x] | 13-good-detail.md | Click a good, see its history |
 | [ ] | 14-route-detail.md | Click a route, see its history |
 | [ ] | 15-shipyards-table.md | Shipyard price comparison |
 | [ ] | 16-ship-detail.md | Click a ship, see its specs |
