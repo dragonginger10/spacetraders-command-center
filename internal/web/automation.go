@@ -89,7 +89,7 @@ type willView struct {
 
 func roleChecks(checked []string) []roleCheck {
 	var out []roleCheck
-	for _, r := range []string{control.RoleContractor, control.RoleMiner, control.RoleHauler, control.RoleProbe, control.RoleTrader} {
+	for _, r := range []string{control.RoleContractor, control.RoleMiner, control.RoleHauler, control.RoleProbe, control.RoleTrader, control.RoleSurveyor} {
 		out = append(out, roleCheck{Value: r, Label: control.RoleLabel(r), Checked: slices.Contains(checked, r)})
 	}
 	return out

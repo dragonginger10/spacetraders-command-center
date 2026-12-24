@@ -69,7 +69,7 @@ func TestDefaults(t *testing.T) {
 		control.RoleLabel(control.RoleMiner) != "Miner" || control.RoleLabel(control.RoleContractor) != "Contractor" {
 		t.Fatal("labels")
 	}
-	if len(control.Roles) != 6 || control.Roles[0] != control.RoleNone {
+	if len(control.Roles) != 7 || control.Roles[0] != control.RoleNone {
 		t.Fatalf("roles %v", control.Roles)
 	}
 }
@@ -175,7 +175,7 @@ func TestRolesIncludeProbeAndTrader(t *testing.T) {
 	if control.RoleLabel("PROBE") != "Probe" || control.RoleLabel("TRADER") != "Trader" {
 		t.Fatal("labels")
 	}
-	want := []string{"NONE", "CONTRACTOR", "MINER", "HAULER", "PROBE", "TRADER"}
+	want := []string{"NONE", "CONTRACTOR", "MINER", "HAULER", "PROBE", "TRADER", "SURVEYOR"}
 	if strings.Join(control.Roles, ",") != strings.Join(want, ",") {
 		t.Fatalf("Roles %v", control.Roles)
 	}
