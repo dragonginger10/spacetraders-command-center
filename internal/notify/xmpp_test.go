@@ -282,3 +282,28 @@ func TestHeraldUnparsableURLOnlyLogs(t *testing.T) {
 		t.Errorf("an unusable URL is not reported: %s", logs)
 	}
 }
+
+func TestSendXMPPSCRAM(t *testing.T) {
+	f := newFakeXMPP(t, true)
+	f.scram = true
+	if err := sendTo(t, f, "alice", "secret", "x"); err != nil {
+		t.Fatal(err)
+	}
+	err := sendTo(t, f, "alice", "wrong", "x")
+	if err == nil || err.Error() != "xmpp log in: the server refused the SCRAM-SHA-256 login (not-authorized)" {
+		t.Fatalf("err %v", err)
+	}
+}
+
+func TestParseXMPPUserWithDomain(t *testing.T) {
+	for raw, domain := range map[string]string{
+		"xmpps://alice%40a.org:pw@a.org/jp@a.org":          "",
+		"xmpps://alice@a.org:pw@a.org/jp@a.org":            "",
+		"xmpps://alice%40chat.org:pw@vps.example/jp@a.org": "chat.org",
+	} {
+		c, err := ParseXMPP(raw)
+		if err != nil || c.User != "alice" || c.Domain != domain {
+			t.Errorf("%s: %+v %v", raw, c, err)
+		}
+	}
+}

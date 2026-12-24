@@ -193,7 +193,7 @@ func (s *server) settingsXMPPTest(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, notify.ErrNoHerald):
 		d.Errors["xmpp_test"] = msgHeraldUnset
 	case errors.As(err, &xe):
-		d.Errors["xmpp_test"] = "The test could not be sent: " + xe.Stage + "."
+		d.Errors["xmpp_test"] = "The test could not be sent: " + xe.Stage + ": " + xe.Err.Error() + "."
 	default:
 		d.Errors["xmpp_test"] = "The test could not be sent: " + notify.StageConnect + "."
 	}

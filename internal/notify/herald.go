@@ -85,7 +85,7 @@ func (h *Herald) Notify(ctx context.Context, e Event) {
 			return
 		}
 		if err := h.send(cfg, e.Message); err != nil {
-			h.log.Warn("herald push failed", "kind", e.Kind, "stage", failStage(err))
+			h.log.Warn("herald push failed", "kind", e.Kind, "stage", failStage(err), "err", err)
 		}
 	})
 }
