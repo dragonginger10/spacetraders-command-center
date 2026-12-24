@@ -156,6 +156,24 @@ func (q *Queries) ClearShipRunner(ctx context.Context) error {
 	return err
 }
 
+const clearShipSpecs = `-- name: ClearShipSpecs :exec
+DELETE FROM ship_specs
+`
+
+func (q *Queries) ClearShipSpecs(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, clearShipSpecs)
+	return err
+}
+
+const clearShipyardPrices = `-- name: ClearShipyardPrices :exec
+DELETE FROM shipyard_prices
+`
+
+func (q *Queries) ClearShipyardPrices(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, clearShipyardPrices)
+	return err
+}
+
 const clearShipyardShips = `-- name: ClearShipyardShips :exec
 DELETE FROM shipyard_ships
 `
@@ -666,6 +684,34 @@ func (q *Queries) InsertResetHistory(ctx context.Context, arg InsertResetHistory
 	return err
 }
 
+const insertShipyardPrice = `-- name: InsertShipyardPrice :exec
+INSERT INTO shipyard_prices (waypoint, type, at, price, supply, activity)
+VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT (waypoint, type, at) DO UPDATE SET
+    price = excluded.price, supply = excluded.supply, activity = excluded.activity
+`
+
+type InsertShipyardPriceParams struct {
+	Waypoint string
+	Type     string
+	At       time.Time
+	Price    int64
+	Supply   string
+	Activity string
+}
+
+func (q *Queries) InsertShipyardPrice(ctx context.Context, arg InsertShipyardPriceParams) error {
+	_, err := q.db.ExecContext(ctx, insertShipyardPrice,
+		arg.Waypoint,
+		arg.Type,
+		arg.At,
+		arg.Price,
+		arg.Supply,
+		arg.Activity,
+	)
+	return err
+}
+
 const insertTradeJob = `-- name: InsertTradeJob :exec
 INSERT INTO trade_jobs (ship, kind, phase, good, buy_market, sell_market, target, max_price, spend_limit, started_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -957,6 +1003,33 @@ func (q *Queries) ListShipRunners(ctx context.Context) ([]ShipRunner, error) {
 			&i.Data,
 			&i.UpdatedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listShipSpecs = `-- name: ListShipSpecs :many
+SELECT type, spec, updated_at FROM ship_specs ORDER BY type
+`
+
+func (q *Queries) ListShipSpecs(ctx context.Context) ([]ShipSpec, error) {
+	rows, err := q.db.QueryContext(ctx, listShipSpecs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ShipSpec
+	for rows.Next() {
+		var i ShipSpec
+		if err := rows.Scan(&i.Type, &i.Spec, &i.UpdatedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1580,6 +1653,43 @@ func (q *Queries) SearchEvents(ctx context.Context, arg SearchEventsParams) ([]E
 	return items, nil
 }
 
+const shipyardPriceHistory = `-- name: ShipyardPriceHistory :many
+SELECT waypoint, type, at, price, supply, activity
+FROM shipyard_prices
+WHERE type = ?
+ORDER BY waypoint, at
+`
+
+func (q *Queries) ShipyardPriceHistory(ctx context.Context, type_ string) ([]ShipyardPrice, error) {
+	rows, err := q.db.QueryContext(ctx, shipyardPriceHistory, type_)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ShipyardPrice
+	for rows.Next() {
+		var i ShipyardPrice
+		if err := rows.Scan(
+			&i.Waypoint,
+			&i.Type,
+			&i.At,
+			&i.Price,
+			&i.Supply,
+			&i.Activity,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const shipyardShips = `-- name: ShipyardShips :many
 SELECT waypoint, type, name, price, supply FROM shipyard_ships WHERE waypoint = ? ORDER BY type
 `
@@ -1659,6 +1769,23 @@ func (q *Queries) UpsertGoodPriced(ctx context.Context, arg UpsertGoodPricedPara
 		arg.Activity,
 		arg.Volume,
 	)
+	return err
+}
+
+const upsertShipSpec = `-- name: UpsertShipSpec :exec
+INSERT INTO ship_specs (type, spec, updated_at) VALUES (?, ?, ?)
+ON CONFLICT (type) DO UPDATE SET
+    spec = excluded.spec, updated_at = excluded.updated_at
+`
+
+type UpsertShipSpecParams struct {
+	Type      string
+	Spec      string
+	UpdatedAt time.Time
+}
+
+func (q *Queries) UpsertShipSpec(ctx context.Context, arg UpsertShipSpecParams) error {
+	_, err := q.db.ExecContext(ctx, upsertShipSpec, arg.Type, arg.Spec, arg.UpdatedAt)
 	return err
 }
 

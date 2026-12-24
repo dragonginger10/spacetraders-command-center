@@ -31,6 +31,8 @@ func fillEveryTable(t *testing.T, s *Store) {
 		`INSERT INTO system_fetches VALUES ('X1-A', CURRENT_TIMESTAMP)`,
 		`INSERT INTO markets (waypoint, fetched_at) VALUES ('X1-A-1', CURRENT_TIMESTAMP)`,
 		`INSERT INTO market_prices VALUES ('X1-A-1', 'FUEL', CURRENT_TIMESTAMP, 70, 68, 'MODERATE', 'WEAK', 100)`,
+		`INSERT INTO shipyard_prices VALUES ('X1-A-1', 'SHIP_PROBE', CURRENT_TIMESTAMP, 1000, 'MODERATE', 'WEAK')`,
+		`INSERT INTO ship_specs VALUES ('SHIP_PROBE', '{}', CURRENT_TIMESTAMP)`,
 		`INSERT INTO probe_posts VALUES ('ZED-2', 'X1-A-1', CURRENT_TIMESTAMP)`,
 		`INSERT INTO trade_jobs (ship, kind, phase, good, buy_market, sell_market, target, max_price, spend_limit, started_at)
 			VALUES ('ZED-3', 'trade', 'buy', 'ALUMINUM', 'X1-A-1', 'X1-A-2', 'X1-A-2', 135, 50000, CURRENT_TIMESTAMP)`,
@@ -120,6 +122,19 @@ func TestClearPerResetEmptiesPerResetTables(t *testing.T) {
 		assert.Error(t, err, key)
 	}
 	assert.Equal(t, 1, countRows(t, s, "reset_history"))
+}
+
+func TestClearPerResetClearsShipyardTables(t *testing.T) {
+	ctx := context.Background()
+	s := openTemp(t)
+	fillEveryTable(t, s)
+	require.NotZero(t, countRows(t, s, "shipyard_prices"))
+	require.NotZero(t, countRows(t, s, "ship_specs"))
+
+	require.NoError(t, s.Tx(ctx, func(q *db.Queries) error { return s.ClearPerReset(ctx, q) }))
+
+	assert.Zero(t, countRows(t, s, "shipyard_prices"))
+	assert.Zero(t, countRows(t, s, "ship_specs"))
 }
 
 func TestClearPerResetRollsBack(t *testing.T) {

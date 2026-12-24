@@ -272,6 +272,32 @@ ORDER BY at;
 -- name: ClearMarketPrices :exec
 DELETE FROM market_prices;
 
+-- name: InsertShipyardPrice :exec
+INSERT INTO shipyard_prices (waypoint, type, at, price, supply, activity)
+VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT (waypoint, type, at) DO UPDATE SET
+    price = excluded.price, supply = excluded.supply, activity = excluded.activity;
+
+-- name: ShipyardPriceHistory :many
+SELECT waypoint, type, at, price, supply, activity
+FROM shipyard_prices
+WHERE type = ?
+ORDER BY waypoint, at;
+
+-- name: ClearShipyardPrices :exec
+DELETE FROM shipyard_prices;
+
+-- name: UpsertShipSpec :exec
+INSERT INTO ship_specs (type, spec, updated_at) VALUES (?, ?, ?)
+ON CONFLICT (type) DO UPDATE SET
+    spec = excluded.spec, updated_at = excluded.updated_at;
+
+-- name: ListShipSpecs :many
+SELECT type, spec, updated_at FROM ship_specs ORDER BY type;
+
+-- name: ClearShipSpecs :exec
+DELETE FROM ship_specs;
+
 -- name: ListProbePosts :many
 SELECT ship, waypoint, assigned_at FROM probe_posts ORDER BY ship;
 
