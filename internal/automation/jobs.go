@@ -295,6 +295,34 @@ func (j *Jobs) Cooling(ctx context.Context, now time.Time) (map[Route]bool, erro
 	return out, nil
 }
 
+// Results returns every finished trade job on route, oldest first.
+func (j *Jobs) Results(ctx context.Context, route Route) ([]TradeResult, error) {
+	rows, err := j.s.Q.RouteResults(ctx, db.RouteResultsParams{
+		Good: route.Good, BuyMarket: route.Buy, SellMarket: route.Sell,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("route results: %w", err)
+	}
+	out := make([]TradeResult, len(rows))
+	for i, r := range rows {
+		out[i] = toTradeResult(r)
+	}
+	return out, nil
+}
+
+func toTradeResult(r db.TradeResult) TradeResult {
+	var sells []string
+	if r.SellMarkets != "" {
+		sells = strings.Split(r.SellMarkets, ",")
+	}
+	return TradeResult{
+		Ship: r.Ship, Kind: r.Kind, Good: r.Good, BuyMarket: r.BuyMarket, SellMarkets: sells,
+		UnitsBought: int(r.UnitsBought), UnitsSold: int(r.UnitsSold),
+		SpentGoods: r.SpentGoods, SpentFuel: r.SpentFuel, Earned: r.Earned,
+		StartedAt: r.StartedAt.UTC(), EndedAt: r.EndedAt.UTC(), Outcome: r.Outcome,
+	}
+}
+
 // Totals sums the finished trade jobs per route, newest activity first.
 func (j *Jobs) Totals(ctx context.Context) ([]RouteTotal, error) {
 	rows, err := j.s.Q.RouteTotals(ctx)

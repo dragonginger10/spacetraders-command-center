@@ -370,5 +370,11 @@ FROM trade_results WHERE kind = 'trade' AND outcome IN ('done', 'failed')
 GROUP BY good, buy_market, sell_market
 ORDER BY last_id DESC;
 
+-- name: RouteResults :many
+SELECT * FROM trade_results
+WHERE kind = 'trade' AND outcome IN ('done', 'failed')
+  AND good = sqlc.arg(good) AND buy_market = sqlc.arg(buy_market) AND sell_market = sqlc.arg(sell_market)
+ORDER BY ended_at;
+
 -- name: ClearTradeResults :exec
 DELETE FROM trade_results;

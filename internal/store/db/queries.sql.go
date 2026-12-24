@@ -1545,6 +1545,58 @@ func (q *Queries) RetargetTradeJob(ctx context.Context, arg RetargetTradeJobPara
 	return err
 }
 
+const routeResults = `-- name: RouteResults :many
+SELECT id, ship, kind, good, buy_market, sell_market, sell_markets, units_bought, units_sold, spent_goods, spent_fuel, earned, started_at, ended_at, outcome FROM trade_results
+WHERE kind = 'trade' AND outcome IN ('done', 'failed')
+  AND good = ?1 AND buy_market = ?2 AND sell_market = ?3
+ORDER BY ended_at
+`
+
+type RouteResultsParams struct {
+	Good       string
+	BuyMarket  string
+	SellMarket string
+}
+
+func (q *Queries) RouteResults(ctx context.Context, arg RouteResultsParams) ([]TradeResult, error) {
+	rows, err := q.db.QueryContext(ctx, routeResults, arg.Good, arg.BuyMarket, arg.SellMarket)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TradeResult
+	for rows.Next() {
+		var i TradeResult
+		if err := rows.Scan(
+			&i.ID,
+			&i.Ship,
+			&i.Kind,
+			&i.Good,
+			&i.BuyMarket,
+			&i.SellMarket,
+			&i.SellMarkets,
+			&i.UnitsBought,
+			&i.UnitsSold,
+			&i.SpentGoods,
+			&i.SpentFuel,
+			&i.Earned,
+			&i.StartedAt,
+			&i.EndedAt,
+			&i.Outcome,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const routeTotals = `-- name: RouteTotals :many
 SELECT good, buy_market, sell_market,
     CAST(COUNT(*) AS INTEGER) AS jobs,

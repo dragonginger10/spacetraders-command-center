@@ -21,7 +21,7 @@ Say this to Open Code, changing the file name each time:
 | [x] | 11-bazaar-routes-table.md | Routes table with ships on each route |
 | [x] | 12-history-chart.md | Reusable history chart |
 | [x] | 13-good-detail.md | Click a good, see its history |
-| [ ] | 14-route-detail.md | Click a route, see its history |
+| [x] | 14-route-detail.md | Click a route, see its history |
 | [ ] | 15-shipyards-table.md | Shipyard price comparison |
 | [ ] | 16-ship-detail.md | Click a ship, see its specs |
 | [ ] | 17-ship-history.md | Ship price and supply charts |
