@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.3.2
+
+- **Refuel stops.** A ship on auto that cannot reach its destination on one tank now hops between waypoints that sell fuel, so it stays on CRUISE. It drifts only the legs with no seller in reach.
+- **Tops up before long trips.** A ship fills up when the trip needs it, even above the refuel threshold or when it is in orbit.
+- **Credit reserve.** A ship on auto no longer buys fuel that would take your credits below the reserve. It drifts instead.
+
 ## v1.3.1
 
 - **Shipyards at half screen.** Column headers no longer wrap letter by letter. The table's buy button now just says Buy.

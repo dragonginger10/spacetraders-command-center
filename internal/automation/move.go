@@ -45,6 +45,7 @@ type Move struct {
 	Contract string
 	Survey   string // survey signature for an extract
 	Mode     string // flight mode
+	Via      string // a fuel stop on the way to Waypoint
 	Units    int
 	Until    time.Time // end of an OpWait
 	Outcome  string    // how an OpEndJob ends the job

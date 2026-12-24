@@ -31,7 +31,11 @@ func (r *runner) exec(ctx context.Context, mv Move) error {
 	)
 	switch mv.Op {
 	case OpNavigate:
-		_, err = a.Navigate(ctx, ship, mv.Waypoint)
+		to := mv.Waypoint
+		if mv.Via != "" {
+			to = mv.Via
+		}
+		_, err = a.Navigate(ctx, ship, to)
 	case OpDock:
 		_, err = a.Dock(ctx, ship)
 	case OpOrbit:
