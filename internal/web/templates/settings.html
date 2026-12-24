@@ -114,7 +114,7 @@
     <p class="note">{{.Herald.Status}}</p>
     {{if not .Herald.Locked}}<form method="post" action="/settings/xmpp">
       <label for="xmpp_url">XMPP URL</label>
-      <input id="xmpp_url" name="xmpp_url" type="password" autocomplete="off" placeholder="xmpps://user:password@host/recipient@host">
+      <input id="xmpp_url" name="xmpp_url" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="xmpps://user:password@host/recipient@host">
       {{with index .Errors "xmpp_url"}}<p class="error">{{.}}</p>{{end}}
       {{with index .Done "xmpp"}}<p class="ok">{{.}}</p>{{end}}
       <button type="submit" name="action" value="save">Save</button>

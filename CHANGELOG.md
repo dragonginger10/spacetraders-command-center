@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.4
+
+- **See the XMPP URL as you type it.** The field under The Heralds now shows what you type. A saved URL is still never shown again.
+
 ## v1.2.3
 
 - **Waiting Traders say why.** A Trader with no route now names the reason on its card: stale prices at a market, credits at or below the reserve, routes taken or cooling off, or no route that clears the minimum margin and profit.

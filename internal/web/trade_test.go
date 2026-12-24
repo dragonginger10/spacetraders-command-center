@@ -171,7 +171,7 @@ func TestSettingsXMPPSave(t *testing.T) {
 	body := e.do("GET", "/settings", nil, nil).Body.String()
 	assert.Contains(t, body, "<h2 id=\"heralds-title\">The Heralds</h2>")
 	assert.Contains(t, body, "No herald is set; events are only logged.")
-	assert.Contains(t, body, `name="xmpp_url" type="password"`)
+	assert.Contains(t, body, `name="xmpp_url" type="text"`)
 
 	body = e.do("POST", "/settings/xmpp", xmppForm("save", goodXMPP), nil).Body.String()
 	got, err := e.tok.Get(context.Background(), tokens.XMPP)
