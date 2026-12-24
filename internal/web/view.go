@@ -35,6 +35,7 @@ func gauge(g fleet.Gauge) gaugeView {
 type shipCardView struct {
 	ID, Symbol, Name, Role, Frame   string
 	RoleLabel                       string // the control role's label, e.g. "Unbound"
+	ControlRole                     string // the control role, e.g. "NONE"
 	Manual                          bool   // mode badge: MANUAL, else AUTO
 	State                           string // the runner's Detail, empty before its first step
 	Post                            string // a Probe's post, or empty
@@ -56,7 +57,7 @@ type shipCardView struct {
 func shipCard(s fleet.Ship, set control.Setting, state string, now time.Time) shipCardView {
 	v := shipCardView{
 		ID: "ship-" + s.Symbol, Symbol: s.Symbol, Name: s.Name, Role: s.Role, Frame: s.Frame,
-		RoleLabel: control.RoleLabel(set.Role), Manual: set.Mode == control.ModeManual, State: state,
+		RoleLabel: control.RoleLabel(set.Role), ControlRole: set.Role, Manual: set.Mode == control.ModeManual, State: state,
 		Status: s.Nav.Status, StatusLabel: strings.ReplaceAll(s.Nav.Status, "_", " "), FlightMode: s.Nav.FlightMode, Location: s.Nav.Waypoint,
 		Origin: s.Nav.Origin, Destination: s.Nav.Destination,
 		Fuel: gauge(s.Fuel), Cargo: gauge(s.Cargo),
