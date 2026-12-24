@@ -325,6 +325,8 @@ body[data-nav="sanctum"] .pacts tr[data-state~="fulfilled"] { display: none; }
 .result__table.market__goods td { white-space: nowrap; }
 .market__goods td:nth-child(n+3), .market__goods th:nth-child(n+3) { text-align: right; }
 .market__goods td:nth-child(5), .market__goods th:nth-child(5) { text-align: left; }
+.result__table.bazaar__table td { white-space: nowrap; }
+.result__table.bazaar__table .num { text-align: right; }
 .fleet-mix input { width: 100%; }
 
 /* A Trader's job on its card, and the Routes table of The Bazaar. */

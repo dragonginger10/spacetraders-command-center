@@ -8,10 +8,53 @@
     <script type="application/json" id="price-series">{{.Points}}</script>
     {{else}}<p class="note">No prices recorded in the last 48 hours.</p>{{end}}
   </section>{{else}}<p class="note">Pick a good to see its price history.</p>{{end}}
-  {{if .Markets}}
-  {{range .Markets}}{{template "market-section" .}}
-  {{end}}
-  {{else}}<p class="note">No market is known yet.</p>{{end}}
+  <section class="sanctum__section" data-list="market">
+    <div class="tools">
+      <input type="search" data-list-search placeholder="Search good, market or ship…">
+      <select data-list-filter="kind" aria-label="Kind">
+        <option value="">All</option>
+        <option value="IMPORT">IMPORT</option>
+        <option value="EXPORT">EXPORT</option>
+        <option value="EXCHANGE">EXCHANGE</option>
+      </select>
+      <select data-list-filter="supply" aria-label="Supply">
+        <option value="">All</option>
+        <option value="SCARCE">SCARCE</option>
+        <option value="LIMITED">LIMITED</option>
+        <option value="MODERATE">MODERATE</option>
+        <option value="HIGH">HIGH</option>
+        <option value="ABUNDANT">ABUNDANT</option>
+      </select>
+      <select data-list-sort aria-label="Sort">
+        <option value="good">Good</option>
+        <option value="market">Market</option>
+        <option value="buy">Buy</option>
+        <option value="-sell">Sell, highest first</option>
+        <option value="seen">Last seen</option>
+      </select>
+      <button type="button" class="chip" data-list-chip="kind" value="" aria-pressed="true">All</button>
+      <button type="button" class="chip" data-list-chip="kind" value="IMPORT" aria-pressed="false">Imports</button>
+      <button type="button" class="chip" data-list-chip="kind" value="EXPORT" aria-pressed="false">Exports</button>
+      <select data-list-filter="watched" aria-label="Watched">
+        <option value="">All</option>
+        <option value="yes">Yes</option>
+      </select>
+      <select data-list-filter="here" aria-label="Ships there">
+        <option value="">All</option>
+        <option value="yes">Yes</option>
+      </select>
+    </div>
+    <div class="annals__scroll">
+      <table class="result__table bazaar__table">
+        <thead>{{template "market-head"}}</thead>
+        <tbody data-swap-list="market" data-list-items data-list-default="good">
+          {{range .Rows}}{{template "market-row" .}}
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{if not .Rows}}<p class="note">No market is known yet.</p>{{end}}
+  </section>
   {{template "routes-section" .Routes}}
 </section>
 {{end}}{{end}}

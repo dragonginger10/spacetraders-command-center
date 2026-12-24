@@ -28,9 +28,10 @@
 //   <ol id="chronicle-live">…</ol>       live log target; add data-filtered to pause it.
 //                                        A direct child with class "empty" is removed
 //                                        when the first live row arrives.
-//   <div data-swap-list="ship|contract">  list container for cards. A swap whose id is
-//                                        not in the page (a new ship or pact, ids "ship-…"
-//                                        or "contract-…") is appended here, and a direct
+//   <div data-swap-list="ship|contract|market">  list container for cards and
+//                                        rows. A swap whose id is not in the page (a new ship,
+//                                        pact or market row, ids "ship-…", "contract-…"
+//                                        or "mg-…") is appended here, and a direct
 //                                        child with class "empty" is removed.
 //
 // The range button with aria-pressed="true" is the initial range (else All).
@@ -260,7 +261,7 @@
   // matching data-swap-list container, replacing its empty state.
   function addToList(d) {
     const id = typeof d.id === "string" ? d.id : "";
-    const kind = id.startsWith("ship-") ? "ship" : id.startsWith("contract-") ? "contract" : "";
+    const kind = id.startsWith("ship-") ? "ship" : id.startsWith("contract-") ? "contract" : id.startsWith("mg-") ? "market" : "";
     const list = kind && document.querySelector(`[data-swap-list="${kind}"]`);
     if (!list || typeof d.html !== "string") return;
     list.querySelectorAll(":scope > .empty").forEach((e) => e.remove());

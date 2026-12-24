@@ -3,6 +3,8 @@ package web
 import (
 	"context"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/control"
@@ -13,22 +15,20 @@ import (
 
 const dash = "—"
 
-// marketView is one market's section on The Bazaar, and the
-// "market-section" fragment.
-type marketView struct {
-	ID, Waypoint, Probe, Age string
-	Stale, Priced            bool
-	Goods                    []marketRow
-}
-
-// marketRow is one good of a market.
+// marketRow is one good of a market on The Bazaar, and the "market-row"
+// fragment.
 type marketRow struct {
-	Good, Kind, Buy, Sell, Supply, Volume string
+	ID, Waypoint, Good, Kind  string
+	Buy, Sell, Supply, Volume string
+	BuyRaw, SellRaw, SeenRaw  string
+	Seen                      string
+	Stale                     bool
+	Probe, Ships, Search      string
 }
 
 type marketsData struct {
-	Markets []marketView
-	Routes  routesView
+	Rows   []marketRow
+	Routes routesView
 	// Prices is the chart the reader picked, nil when none.
 	Prices *pricesView
 }
@@ -56,8 +56,9 @@ func (s *server) markets(w http.ResponseWriter, r *http.Request) {
 	wps := s.homeMarkets(ctx)
 	if len(wps) > 0 {
 		probes, maxAge, now := s.probesByPost(ctx), s.priceMaxAge(ctx), time.Now()
+		ships := s.shipsByWaypoint()
 		for _, wp := range wps {
-			d.Markets = append(d.Markets, s.marketView(ctx, wp, probes[wp], maxAge, now))
+			d.Rows = append(d.Rows, s.marketRows(ctx, wp, probes[wp], maxAge, now, ships)...)
 		}
 	}
 	d.Routes = s.routesView(ctx)
@@ -115,48 +116,74 @@ func (s *server) priceMaxAge(ctx context.Context) time.Duration {
 	return tunables.Defaults().PriceMaxAge
 }
 
-// marketView builds one market's section from the cache.
-func (s *server) marketView(ctx context.Context, wp, probe string, maxAge time.Duration, now time.Time) marketView {
-	v := marketView{ID: "market-" + wp, Waypoint: wp, Probe: probe}
+// shipsByWaypoint maps each waypoint to the symbols of our ships there that
+// are not in transit, comma separated.
+func (s *server) shipsByWaypoint() map[string]string {
+	syms := map[string][]string{}
+	for _, sh := range s.State.Ships() {
+		if sh.Nav.Status == "IN_TRANSIT" || sh.Nav.Waypoint == "" {
+			continue
+		}
+		syms[sh.Nav.Waypoint] = append(syms[sh.Nav.Waypoint], sh.Symbol)
+	}
+	out := map[string]string{}
+	for wp, list := range syms {
+		out[wp] = strings.Join(list, ", ")
+	}
+	return out
+}
+
+// marketRows builds one row per good of a market from the cache.
+func (s *server) marketRows(ctx context.Context, wp, probe string, maxAge time.Duration, now time.Time, ships map[string]string) []marketRow {
 	m, ok, err := s.World.CachedMarket(ctx, wp)
 	if err != nil {
 		s.Logger.Warn("bazaar: read market", "waypoint", wp, "err", err)
 	}
 	if !ok {
-		return v
+		return nil
 	}
+	seen, seenRaw, stale := dash, "", false
 	if age, priced := m.Age(now); priced {
-		v.Priced, v.Age, v.Stale = true, ageLabel(max(age, 0)), age >= maxAge
+		stale = age >= maxAge
+		age = max(age, 0)
+		seen, seenRaw = ageLabel(age), strconv.FormatInt(int64(age/time.Second), 10)
 	}
+	at := ships[wp]
+	rows := make([]marketRow, 0, len(m.Goods))
 	for _, g := range m.Goods {
-		row := marketRow{Good: g.Symbol, Kind: g.Kind, Buy: dash, Sell: dash, Supply: dash, Volume: dash}
-		if g.Kind == "EXCHANGE" {
-			row.Kind = "EXCH"
+		row := marketRow{
+			ID: "mg-" + wp + "-" + g.Symbol, Waypoint: wp, Good: g.Symbol, Kind: g.Kind,
+			Buy: dash, Sell: dash, Supply: dash, Volume: dash,
+			Seen: seen, SeenRaw: seenRaw, Stale: stale, Probe: probe, Ships: at,
 		}
 		if g.Priced {
 			if g.Kind != "IMPORT" {
-				row.Buy = format.Commas(g.Purchase)
+				row.Buy, row.BuyRaw = format.Commas(g.Purchase), strconv.FormatInt(g.Purchase, 10)
 			}
 			if g.Kind != "EXPORT" {
-				row.Sell = format.Commas(g.Sell)
+				row.Sell, row.SellRaw = format.Commas(g.Sell), strconv.FormatInt(g.Sell, 10)
 			}
 			row.Supply, row.Volume = g.Supply, format.Commas(g.Volume)
 		}
-		v.Goods = append(v.Goods, row)
+		row.Search = strings.Join([]string{row.Good, row.Waypoint, row.Probe, row.Ships}, " ")
+		rows = append(rows, row)
 	}
-	return v
+	return rows
 }
 
-// marketSwap renders one market's section for SSE, with the same change for
+// marketSwap renders one market's rows for SSE, with the same change for
 // The Orrery.
 func (s *server) marketSwap(ctx context.Context, wp string) []sseMsg {
 	if wp == "" || s.World == nil {
 		return nil
 	}
 	probe := s.probesByPost(ctx)[wp]
-	v := s.marketView(ctx, wp, probe, s.priceMaxAge(ctx), time.Now())
-	return append(s.swap(v.ID, "market-section", v),
-		sseMsg{"waypoint-nav", orreryMarket{Symbol: wp, PricedAt: s.pricedAt(ctx, wp), Probe: probe}})
+	rows := s.marketRows(ctx, wp, probe, s.priceMaxAge(ctx), time.Now(), s.shipsByWaypoint())
+	out := make([]sseMsg, 0, len(rows)+1)
+	for _, row := range rows {
+		out = append(out, s.swap(row.ID, "market-row", row)...)
+	}
+	return append(out, sseMsg{"waypoint-nav", orreryMarket{Symbol: wp, PricedAt: s.pricedAt(ctx, wp), Probe: probe}})
 }
 
 // withAuto adds a Probe's post or a Trader's job to its card.

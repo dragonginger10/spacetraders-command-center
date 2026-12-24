@@ -17,7 +17,7 @@ Say this to Open Code, changing the file name each time:
 | [x] | 07-pacts-filters.md | Pacts search, chips and sort |
 | [x] | 08-sanctum-layout.md | New Sanctum order, 3 open pacts |
 | [x] | 09-sanctum-fleet-filters.md | Fleet search, filters and sort |
-| [ ] | 10-bazaar-market-table.md | One market table |
+| [x] | 10-bazaar-market-table.md | One market table |
 | [ ] | 11-bazaar-routes-table.md | Routes table with ships on each route |
 | [ ] | 12-history-chart.md | Reusable history chart |
 | [ ] | 13-good-detail.md | Click a good, see its history |
