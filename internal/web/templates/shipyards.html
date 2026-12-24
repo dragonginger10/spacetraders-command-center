@@ -1,28 +1,68 @@
 {{define "content"}}{{with .Data}}
-<section class="sanctum__section">
-  <h2 class="section-title">The Shipyards</h2>
-  {{template "action-result" .Result}}
-  <div class="cards">
-    {{range .Here}}{{$sym := .Ship}}{{$wp := .Waypoint}}
-    <article class="panel" id="yard-{{.Waypoint}}">
-      <h3>{{.Waypoint}}</h3>
-      <p class="muted"><a href="/ships/{{.Ship}}">{{.Ship}}</a> is here.</p>
-      {{if .Err}}<p class="error">{{.Err}}</p>{{end}}
-      {{range .Offers}}<form class="act" method="post" action="/ships/{{$sym}}/act/purchase-ship" hx-post="/ships/{{$sym}}/act/purchase-ship" hx-target="#action-result" hx-swap="outerHTML" hx-confirm="Buy {{.Type}} at {{$wp}}{{if .Priced}} for {{commas .Price}} credits{{end}}?">
-        <input type="hidden" name="type" value="{{.Type}}">
-        <input type="hidden" name="waypoint" value="{{$wp}}">
-        <button type="submit">Buy {{.Type}}{{if .Priced}} for {{commas .Price}}{{end}}</button>
-      </form>
-      {{else}}{{if not .Err}}<p class="empty">The shipyard has nothing to sell.</p>{{end}}{{end}}
-    </article>
-    {{else}}<p class="empty">No vessel of yours is at a shipyard. Send one to buy.</p>{{end}}
+<section class="sanctum__section" data-list="yards">
+  <div class="section-head">
+    <h1>The Shipyards</h1>
+    <span class="muted">Treasury {{if .CreditsKnown}}{{commas .Credits}}{{else}}—{{end}} credits</span>
   </div>
+  {{template "action-result" .Result}}
+  {{range .Errors}}<p class="error">{{.Waypoint}}: {{.Err}}</p>{{end}}
+  <div class="tools">
+    <input type="search" data-list-search placeholder="Search ship type, name, yard or part…">
+    <select data-list-filter="yard" aria-label="Yard">
+      <option value="">All</option>
+      {{range .Yards}}<option value="{{.}}">{{.}}</option>{{end}}
+    </select>
+    <select data-list-filter="supply" aria-label="Supply">
+      <option value="">All</option>
+      <option value="SCARCE">SCARCE</option>
+      <option value="LIMITED">LIMITED</option>
+      <option value="MODERATE">MODERATE</option>
+      <option value="HIGH">HIGH</option>
+      <option value="ABUNDANT">ABUNDANT</option>
+    </select>
+    <select data-list-sort aria-label="Sort">
+      <option value="price">Price</option>
+      <option value="name">Name</option>
+      <option value="-cargo">Cargo, most first</option>
+      <option value="-fuel">Fuel, most first</option>
+    </select>
+    <button type="button" class="chip" data-list-chip="tags" value="" aria-pressed="true">All</button>
+    <button type="button" class="chip" data-list-chip="tags" value="buy" aria-pressed="false">Can buy now</button>
+    <button type="button" class="chip" data-list-chip="tags" value="afford" aria-pressed="false">Can afford</button>
+    <button type="button" class="chip" data-list-chip="tags" value="hascargo" aria-pressed="false">Has cargo</button>
+    <button type="button" class="chip" data-list-chip="tags" value="mine" aria-pressed="false">Can mine</button>
+  </div>
+  {{if .Rows}}
+  <div class="annals__scroll">
+    <table class="result__table shipyards__table">
+      <thead><tr>
+        <th>Ship</th><th>Yard</th><th class="num">Price</th><th>Supply</th>
+        <th class="num">Cargo</th><th class="num">Fuel</th>
+        <th class="col--wide num">Speed</th><th class="col--wide">Mounts</th>
+        <th class="col--wide">Your ship there</th><th class="col--wide">Last seen</th><th>Buy</th>
+      </tr></thead>
+      <tbody data-list-items data-list-default="price">
+        {{range .Rows}}<tr id="{{.ID}}" data-item data-type="{{.Type}}" data-name="{{.Name}}" data-yard="{{.Yard}}" data-price="{{.PriceRaw}}" data-cargo="{{.CargoRaw}}" data-fuel="{{.FuelRaw}}" data-supply="{{.Supply}}" data-tags="{{.Tags}}" data-search="{{.Search}}">
+          <td><a href="/shipyards/{{.Type}}">{{.Name}}</a></td>
+          <td>{{.Yard}}</td>
+          <td class="num">{{.PriceText}}</td>
+          <td>{{.SupplyText}}</td>
+          <td class="num">{{.Cargo}}</td>
+          <td class="num">{{.Fuel}}</td>
+          <td class="col--wide num">{{.Speed}}</td>
+          <td class="col--wide">{{.Mounts}}</td>
+          <td class="col--wide">{{if .Ship}}<a href="/ships/{{.Ship}}">{{.Ship}}</a>{{else}}—{{end}}</td>
+          <td class="col--wide">{{.Seen}}</td>
+          <td>{{if .Ship}}<form class="act" method="post" action="/ships/{{.Ship}}/act/purchase-ship" hx-post="/ships/{{.Ship}}/act/purchase-ship" hx-target="#action-result" hx-swap="outerHTML" hx-confirm="Buy {{.Type}} at {{.Yard}}{{if .Priced}} for {{commas .Price}} credits{{end}}?">
+            <input type="hidden" name="type" value="{{.Type}}">
+            <input type="hidden" name="waypoint" value="{{.Yard}}">
+            <button type="submit">Buy {{.Type}}{{if .Priced}} for {{commas .Price}}{{end}}</button>
+          </form>{{else}}<span class="muted">send a ship</span>{{end}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{else}}<p class="note">No shipyard offers are known yet.</p>{{end}}
 </section>
-{{if .Away}}<section class="sanctum__section">
-  <h2 class="section-title">No Vessel There</h2>
-  <ul>
-    {{range .Away}}<li>{{.Waypoint}}{{range $i, $o := .Offers}}{{if $i}},{{else}}:{{end}} {{$o.Type}}{{end}}</li>
-    {{end}}
-  </ul>
-</section>{{end}}
 {{end}}{{end}}
