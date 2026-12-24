@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.6
+
+- **Siphon drones work.** A ship with a gas siphon and no mining laser gets the Miner role and siphons at the gas giant nearest your headquarters.
+
 ## v1.2.4
 
 - **See the XMPP URL as you type it.** The field under The Heralds now shows what you type. A saved URL is still never shown again.

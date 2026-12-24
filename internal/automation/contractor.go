@@ -249,6 +249,12 @@ func findSource(s Snapshot, good string, remaining int, reward int64) source {
 	return source{why: "No market in this system sells " + good + "."}
 }
 
+// siphons reports whether the ship gathers gas rather than ore: it has a
+// gas siphon and no mining laser.
+func siphons(sh fleet.Ship) bool {
+	return !hasMiningLaser(sh) && slices.ContainsFunc(sh.Mounts, func(m fleet.Mount) bool { return strings.HasPrefix(m.Symbol, "MOUNT_GAS_SIPHON") })
+}
+
 // minable reports whether extracting at an asteroid can yield good.
 func minable(good string) bool {
 	switch good {
