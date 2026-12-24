@@ -105,7 +105,7 @@ func snap(sh fleet.Ship, opts ...snapOpt) Snapshot {
 		Ship:      sh,
 		Fleet:     []fleet.Ship{sh},
 		Settings:  map[string]control.Setting{},
-		Agent:     fleet.Agent{Symbol: "AGENT", Headquarters: A1},
+		Agent:     fleet.Agent{Symbol: "AGENT", Headquarters: A1, Credits: 1_000_000},
 		Waypoints: fixtureWaypoints(),
 		Markets:   fixtureMarkets(),
 		Tune:      tunables.Defaults(),
@@ -187,25 +187,28 @@ func TestTravelRefuelsBeforeLeaving(t *testing.T) {
 		t.Fatalf("no fuel market: %+v", m)
 	}
 	// At the threshold is not below it.
-	m, _ = travel(snap(ship(docked(), fuel(50, 100))), B2)
+	m, _ = travel(snap(ship(docked(), fuel(60, 100))), B2)
 	if m.Op != OpOrbit {
 		t.Fatalf("at threshold: %+v", m)
 	}
+	// Above the threshold but short of the trip still tops up.
+	m, _ = travel(snap(ship(docked(), fuel(50, 100))), B2)
+	want(t, m, OpRefuel, B2)
 }
 
 func TestTravelDriftsWhenShortOfFuel(t *testing.T) {
-	m, _ := travel(snap(ship(fuel(20, 100))), B2) // B2 needs 50 fuel in CRUISE
+	m, _ := travel(snap(ship(fuel(20, 100)), markets()), B2) // B2 needs 50 fuel in CRUISE
 	if m.Op != OpFlightMode || m.Mode != "DRIFT" {
 		t.Fatalf("short of fuel: %+v", m)
 	}
 	// CRUISE never lands at 0 fuel: exactly the need drifts, one more cruises.
-	if m, _ = travel(snap(ship(fuel(50, 100))), B2); m.Op != OpFlightMode || m.Mode != "DRIFT" {
+	if m, _ = travel(snap(ship(fuel(50, 100)), markets()), B2); m.Op != OpFlightMode || m.Mode != "DRIFT" {
 		t.Fatalf("fuel equal to the need: %+v", m)
 	}
-	want(t, first(travel(snap(ship(fuel(51, 100))), B2)), OpNavigate, B2)
-	m, _ = travel(snap(ship(fuel(20, 100), flightMode("DRIFT"))), B2)
+	want(t, first(travel(snap(ship(fuel(51, 100)), markets()), B2)), OpNavigate, B2)
+	m, _ = travel(snap(ship(fuel(20, 100), flightMode("DRIFT")), markets()), B2)
 	want(t, m, OpNavigate, B2)
-	m, _ = travel(snap(ship(flightMode("DRIFT"))), B2)
+	m, _ = travel(snap(ship(flightMode("DRIFT")), markets()), B2)
 	if m.Op != OpFlightMode || m.Mode != "CRUISE" {
 		t.Fatalf("enough fuel in DRIFT: %+v", m)
 	}
@@ -213,7 +216,7 @@ func TestTravelDriftsWhenShortOfFuel(t *testing.T) {
 	if m.Op != OpFlightMode || m.Mode != "CRUISE" {
 		t.Fatalf("no tank must CRUISE: %+v", m)
 	}
-	m, _ = travel(snap(ship(fuel(0, 0))), B2)
+	m, _ = travel(snap(ship(fuel(0, 0)), markets()), B2)
 	want(t, m, OpNavigate, B2)
 }
 

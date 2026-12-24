@@ -62,12 +62,23 @@ func Plan(role string, s Snapshot) Move {
 // was bound for the same destination, so a goal survives the wait.
 func transitWait(s Snapshot) Move {
 	nav := s.Ship.Nav
-	step := "travel"
-	if s.Prev.Step != "" && s.Prev.Waypoint == nav.Destination {
+	step, dest, via := "travel", nav.Destination, ""
+	switch {
+	case s.Prev.Step != "" && s.Prev.Via == nav.Destination:
+		step, dest, via = s.Prev.Step, s.Prev.Waypoint, s.Prev.Via
+	case s.Prev.Step != "" && s.Prev.Waypoint == nav.Destination:
 		step = s.Prev.Step
 	}
-	return Move{Op: OpWait, Step: step, Waypoint: nav.Destination,
-		Detail: "Bound for " + nav.Destination + ".", Until: nav.Arrival.Add(arrivalSlack)}
+	return Move{Op: OpWait, Step: step, Waypoint: dest, Via: via,
+		Detail: bound(dest, via), Until: nav.Arrival.Add(arrivalSlack)}
+}
+
+// bound is the detail of a trip to dest, by way of via when it is set.
+func bound(dest, via string) string {
+	if via == "" {
+		return "Bound for " + dest + "."
+	}
+	return "Bound for " + dest + " by way of " + via + "."
 }
 
 func waypoint(s Snapshot, sym string) (world.Waypoint, bool) {
@@ -130,27 +141,24 @@ func holdFull(s Snapshot) bool {
 }
 
 // refuelHere returns a refuel move when the ship is docked at a market
-// that sells FUEL and its tank is below RefuelAt percent.
+// that sells FUEL, its tank is below RefuelAt percent and filling it keeps
+// the credit reserve.
 func refuelHere(s Snapshot) (Move, bool) {
 	here := s.Ship.Nav.Waypoint
 	if !isDocked(s) || !below(s.Ship.Fuel, s.Tune.RefuelAt) {
 		return Move{}, false
 	}
-	m, ok := market(s, here)
-	if !ok {
-		return Move{}, false
-	}
-	if _, ok := listing(m, fuelGood); !ok {
+	if !canBuyFuel(s, here, s.Ship.Fuel.Capacity-s.Ship.Fuel.Current) {
 		return Move{}, false
 	}
 	return Move{Op: OpRefuel, Step: "refuel", Waypoint: here, Detail: "Refueling at " + here + "."}, true
 }
 
 // travel returns the next move toward dest, or done when the ship is there.
-// It never leaves the ship's system.
+// It never leaves the ship's system. A trip longer than the tank stops to
+// refuel on the way.
 func travel(s Snapshot, dest string) (Move, bool) {
 	sh := s.Ship
-	bound := "Bound for " + dest + "."
 	if sh.Nav.Status == statusTransit {
 		return transitWait(s), false
 	}
@@ -162,25 +170,35 @@ func travel(s Snapshot, dest string) (Move, bool) {
 		return Move{Op: OpIdle, Step: "idle", Waypoint: dest, Detail: "No course to " + dest + " is known."}, false
 	}
 	if m, ok := refuelHere(s); ok {
+		// A stop on the way keeps the goal, so it survives the refuel.
+		if s.Prev.Waypoint == dest {
+			m.Step, m.Waypoint = "travel", dest
+		}
 		return m, false
 	}
-	move := Move{Step: "travel", Waypoint: dest, Detail: bound}
-	if isDocked(s) {
-		move.Op = OpOrbit
-		return move, false
-	}
-	mode := modeCruise
+	c := course{stop: dest, mode: modeCruise}
 	if sh.Fuel.Capacity > 0 {
 		from, _ := waypoint(s, sh.Nav.Waypoint)
-		if _, need := world.Travel(world.Distance(from, to), sh.Speed, modeCruise); need >= sh.Fuel.Current {
-			mode = modeDrift
-		}
+		from.Symbol = sh.Nav.Waypoint
+		c = plotCourse(s, from, to)
 	}
-	if sh.Nav.FlightMode != mode {
-		move.Op, move.Mode = OpFlightMode, mode
-		return move, false
+	via := c.stop
+	if via == dest {
+		via = ""
 	}
-	move.Op = OpNavigate
+	move := Move{Step: "travel", Waypoint: dest, Via: via, Detail: bound(dest, via)}
+	switch {
+	case c.topUp && isDocked(s):
+		move.Op, move.Detail = OpRefuel, "Refueling at "+sh.Nav.Waypoint+"."
+	case c.topUp:
+		move.Op = OpDock
+	case isDocked(s):
+		move.Op = OpOrbit
+	case sh.Nav.FlightMode != c.mode:
+		move.Op, move.Mode = OpFlightMode, c.mode
+	default:
+		move.Op = OpNavigate
+	}
 	return move, false
 }
 
