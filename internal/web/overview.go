@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +25,7 @@ type overviewData struct {
 	Series    template.JS
 	Ships     []shipCardView
 	Contracts []contractCardView
+	Roles     []roleOption
 	Strip     statusView
 }
 
@@ -48,6 +50,9 @@ func (s *server) overview(w http.ResponseWriter, r *http.Request) {
 	}
 	d.PerHour = s.perHourText(ctx)
 	d.Series = s.seriesJSON(ctx)
+	for _, r := range control.Roles {
+		d.Roles = append(d.Roles, roleOption{Value: r, Label: control.RoleLabel(r)})
+	}
 
 	now := time.Now()
 	settings, err := s.Control.All(ctx)
@@ -64,6 +69,7 @@ func (s *server) overview(w http.ResponseWriter, r *http.Request) {
 			d.Contracts = append(d.Contracts, contractCard(c, now))
 		}
 	}
+	slices.SortStableFunc(d.Contracts, func(a, b contractCardView) int { return a.Priority - b.Priority })
 	st, _ := s.State.Status()
 	d.Strip = s.stripView(ctx, st)
 	s.render(w, r, "overview", "The Sanctum", "sanctum", d)

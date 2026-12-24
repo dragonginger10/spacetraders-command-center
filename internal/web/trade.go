@@ -5,6 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/automation"
@@ -20,11 +23,15 @@ type routesView struct {
 	Rows []routeRow
 }
 
-// routeRow is one route's totals over every finished trade job on it.
+// routeRow is one route's totals over every finished trade job on it, plus
+// the traders on it now.
 type routeRow struct {
-	Good, From, To                     string
-	Jobs, Units, Spent, Earned, Profit string
-	Loss                               bool
+	Good, From, To                   string
+	URL, ShipsNow                    string
+	Jobs, Units, Spent, Fuel, Profit string
+	JobsRaw, UnitsRaw, ProfitRaw     string
+	Search                           string
+	Active, Loss                     bool
 }
 
 // routesView reads the route totals, newest first. Without automation, or
@@ -34,20 +41,72 @@ func (s *server) routesView(ctx context.Context) routesView {
 	if s.Automation == nil || s.Automation.Jobs() == nil {
 		return v
 	}
-	totals, err := s.Automation.Jobs().Totals(ctx)
+	jobs := s.Automation.Jobs()
+	totals, err := jobs.Totals(ctx)
 	if err != nil {
 		s.Logger.Warn("bazaar: read route totals", "err", err)
 		return v
 	}
+	active := map[automation.Route][]string{}
+	all, err := jobs.All(ctx)
+	if err != nil {
+		s.Logger.Warn("bazaar: read active route jobs", "err", err)
+	} else {
+		for ship, j := range all {
+			if j.Kind != automation.JobTrade {
+				continue
+			}
+			r := automation.Route{Good: j.Good, Buy: j.BuyMarket, Sell: j.SellMarket}
+			active[r] = append(active[r], ship)
+		}
+	}
+	for r := range active {
+		sort.Strings(active[r])
+	}
+	seen := map[automation.Route]bool{}
 	for _, t := range totals {
-		v.Rows = append(v.Rows, routeRow{
-			Good: t.Good, From: t.Buy, To: t.Sell,
-			Jobs: format.Commas(int64(t.Jobs)), Units: format.Commas(int64(t.Units)),
-			Spent: format.Commas(t.Spent), Earned: format.Commas(t.Earned), Profit: format.Commas(t.Profit),
-			Loss: t.Profit < 0,
-		})
+		r := automation.Route{Good: t.Good, Buy: t.Buy, Sell: t.Sell}
+		seen[r] = true
+		v.Rows = append(v.Rows, routeRowOf(t, active[r]))
+	}
+	var extra []automation.Route
+	for r := range active {
+		if !seen[r] {
+			extra = append(extra, r)
+		}
+	}
+	sort.Slice(extra, func(i, j int) bool {
+		a, b := extra[i], extra[j]
+		if a.Good != b.Good {
+			return a.Good < b.Good
+		}
+		if a.Buy != b.Buy {
+			return a.Buy < b.Buy
+		}
+		return a.Sell < b.Sell
+	})
+	for _, r := range extra {
+		v.Rows = append(v.Rows, routeRowOf(automation.RouteTotal{Route: r}, active[r]))
 	}
 	return v
+}
+
+func routeRowOf(t automation.RouteTotal, ships []string) routeRow {
+	shipsNow := strings.Join(ships, ", ")
+	shown := shipsNow
+	if shown == "" {
+		shown = dash
+	}
+	return routeRow{
+		Good: t.Good, From: t.Buy, To: t.Sell,
+		URL:      fmt.Sprintf("/routes/%s/%s/%s", t.Good, t.Buy, t.Sell),
+		ShipsNow: shown,
+		Jobs:     format.Commas(int64(t.Jobs)), Units: format.Commas(int64(t.Units)),
+		Spent: format.Commas(t.Spent), Fuel: format.Commas(t.Fuel), Profit: format.Commas(t.Profit),
+		JobsRaw: strconv.Itoa(t.Jobs), UnitsRaw: strconv.Itoa(t.Units), ProfitRaw: strconv.FormatInt(t.Profit, 10),
+		Search: strings.TrimSpace(strings.Join([]string{t.Good, t.Buy, t.Sell, shipsNow}, " ")),
+		Active: len(ships) > 0, Loss: t.Profit < 0,
+	}
 }
 
 func (s *server) routesSwap(ctx context.Context) []sseMsg {

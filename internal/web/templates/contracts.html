@@ -1,11 +1,35 @@
 {{define "content"}}{{with .Data}}
-<section class="sanctum__section">
+<section class="sanctum__section" data-list="pacts">
   <h2 class="section-title">Pacts</h2>
   <p class="pacts__summary" data-open-count="{{.OpenCount}}" data-to-earn="{{.ToEarn}}"><span class="num">{{.OpenCount}}</span> open · <span class="num">{{commas .ToEarn}}</span> credits still to earn</p>
   {{template "action-result" .Result}}
-  <div class="cards" data-swap-list="contract">
-    {{range .Cards}}{{template "contract-card" .}}
-    {{else}}<p class="empty">No pacts are sealed.</p>{{end}}
+  <div class="tools">
+    <input type="search" data-list-search placeholder="Search good, faction, destination…">
+    <select data-list-filter="faction" aria-label="Faction">
+      <option value="">All factions</option>
+      {{range .Factions}}<option value="{{.}}">{{.}}</option>{{end}}
+    </select>
+    <select data-list-sort aria-label="Sort">
+      <option value="priority">Priority</option>
+      <option value="left">Time left</option>
+      <option value="-payout">Payout</option>
+    </select>
+    <button type="button" class="chip" data-list-chip="state" value="open" aria-pressed="true">Open</button>
+    <button type="button" class="chip" data-list-chip="state" value="offered" aria-pressed="false">Offered</button>
+    <button type="button" class="chip" data-list-chip="state" value="ready" aria-pressed="false">Ready</button>
+    <button type="button" class="chip" data-list-chip="state" value="fulfilled" aria-pressed="false">Fulfilled</button>
+    <button type="button" class="chip" data-list-chip="state" value="expired" aria-pressed="false">Expired</button>
+    <button type="button" class="chip" data-list-chip="state" value="" aria-pressed="false">All</button>
   </div>
+  <div class="annals__scroll">
+    <table class="result__table pacts">
+      <thead>{{template "pacts-head"}}</thead>
+      <tbody data-swap-list="contract" data-list-items data-list-default="priority">
+        {{range .Cards}}{{template "contract-card" .}}
+        {{else}}<tr class="empty"><td colspan="9">No pacts are sealed.</td></tr>{{end}}
+      </tbody>
+    </table>
+  </div>
+  <p class="note" data-list-none hidden>No pacts match.</p>
 </section>
 {{end}}{{end}}

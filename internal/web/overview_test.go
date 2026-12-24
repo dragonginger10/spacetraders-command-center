@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/dragonginger10/spacetraders-command-center/internal/control"
 	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
 	"github.com/dragonginger10/spacetraders-command-center/internal/format"
 )
@@ -71,6 +72,65 @@ func TestOverviewShowsFleet(t *testing.T) {
 	assert.NotContains(t, body, "No vessels answer.")
 }
 
+func TestOverviewFleetFilters(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	arrival := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	e.state.SetShips([]fleet.Ship{
+		{Symbol: "BADGER-1", Name: "Hauler", Role: "COMMAND",
+			Nav:  fleet.Nav{Status: "IN_TRANSIT", Destination: "X1-T-B2", Departure: arrival.Add(-time.Hour), Arrival: arrival},
+			Fuel: fleet.Gauge{Current: 50, Capacity: 100}, Cargo: fleet.Gauge{Current: 30, Capacity: 100}},
+		{Symbol: "BADGER-2", Name: "Miner", Role: "EXCAVATOR",
+			Nav:  fleet.Nav{Status: "IN_ORBIT", Waypoint: "X1-T-A1"},
+			Fuel: fleet.Gauge{Current: 10, Capacity: 100}, Cargo: fleet.Gauge{Current: 0, Capacity: 40}},
+	}, time.Now())
+	ctx := context.Background()
+	require.NoError(t, e.ctl.SetRole(ctx, "BADGER-2", control.RoleMiner))
+	_, err := e.ctl.SetMode(ctx, "BADGER-2", control.ModeManual)
+	require.NoError(t, err)
+
+	body := e.overviewBody(t)
+	for _, s := range []string{
+		`<article class="panel ship" id="ship-BADGER-1" data-item data-search="Hauler BADGER-1  X1-T-B2" data-name="Hauler" data-role="NONE" data-mode="auto" data-status="IN_TRANSIT" data-fuel="50" data-cargo="30" data-arrival="2030-01-02T03:04:05Z" data-nav-status="IN_TRANSIT" data-waypoint="">`,
+		`<article class="panel ship" id="ship-BADGER-2" data-item data-search="Miner BADGER-2 X1-T-A1 " data-name="Miner" data-role="MINER" data-mode="manual" data-status="IN_ORBIT" data-fuel="10" data-cargo="0" data-arrival="" data-nav-status="IN_ORBIT" data-waypoint="X1-T-A1">`,
+	} {
+		assert.Contains(t, body, s)
+	}
+
+	assert.Contains(t, body, `<section class="sanctum__section" data-list="fleet">`)
+	assert.Contains(t, body, `data-list-search placeholder="Search name or location…"`)
+	assert.Contains(t, body, `<span data-list-shown></span> shown`)
+	assert.Contains(t, body, `<select data-list-filter="role" aria-label="Role">`)
+	assert.Contains(t, body, `<option value="">All roles</option>`)
+	for _, r := range control.Roles {
+		assert.Contains(t, body, `<option value="`+r+`">`+control.RoleLabel(r)+`</option>`)
+	}
+	assert.Contains(t, body, `<select data-list-filter="status" aria-label="Status">`)
+	for _, s := range []string{
+		`<option value="">All</option>`,
+		`<option value="DOCKED">Docked</option>`,
+		`<option value="IN_ORBIT">In orbit</option>`,
+		`<option value="IN_TRANSIT">In transit</option>`,
+	} {
+		assert.Contains(t, body, s)
+	}
+	assert.Contains(t, body, `<select data-list-filter="mode" aria-label="Mode">`)
+	assert.Contains(t, body, `<option value="auto">Auto</option>`)
+	assert.Contains(t, body, `<option value="manual">Manual</option>`)
+	assert.Contains(t, body, `<select data-list-sort aria-label="Sort">`)
+	for _, s := range []string{
+		`<option value="name">Name</option>`,
+		`<option value="role">Role</option>`,
+		`<option value="fuel">Fuel, lowest first</option>`,
+		`<option value="-cargo">Cargo, fullest first</option>`,
+		`<option value="arrival">Arrival</option>`,
+	} {
+		assert.Contains(t, body, s)
+	}
+	assert.Contains(t, body, `<div class="cards" data-swap-list="ship" data-list-items data-list-default="name">`)
+	assert.Contains(t, body, `<p class="note" data-list-none hidden>No vessels match.</p>`)
+}
+
 func TestShipCardZeroCapacity(t *testing.T) {
 	e := newEnv(t)
 	e.onboard(t)
@@ -85,6 +145,47 @@ func TestShipCardZeroCapacity(t *testing.T) {
 	assert.NotContains(t, card, "NaN")
 	assert.NotContains(t, card, "%")
 	assert.Contains(t, card, "DOCKED")
+	assert.Contains(t, card, `data-fuel="" data-cargo=""`)
+}
+
+func TestOverviewOrder(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	body := e.overviewBody(t)
+	treasury := strings.Index(body, "Treasury")
+	void := strings.Index(body, "The Void")
+	pacts := strings.Index(body, "Open Pacts")
+	fleet := strings.Index(body, "The Fleet Stirs")
+	require.GreaterOrEqual(t, treasury, 0)
+	require.GreaterOrEqual(t, void, 0)
+	require.GreaterOrEqual(t, pacts, 0)
+	require.GreaterOrEqual(t, fleet, 0)
+	assert.Less(t, treasury, void)
+	assert.Less(t, void, pacts)
+	assert.Less(t, pacts, fleet)
+	assert.Contains(t, body, `class="sanctum__top"`)
+}
+
+func TestOverviewPactsSortedByPriority(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	now := time.Now()
+	e.state.SetContracts([]fleet.Contract{
+		{ID: "active", Accepted: true, Deadline: now.Add(time.Hour),
+			Deliver: []fleet.Delivery{{Good: "IRON_ORE", Destination: "X1-T-A1", Required: 10, Fulfilled: 2}}},
+		{ID: "offered", AcceptBy: now.Add(time.Hour), Deadline: now.Add(time.Hour)},
+		{ID: "ready", Accepted: true, Deadline: now.Add(time.Hour),
+			Deliver: []fleet.Delivery{{Good: "IRON_ORE", Destination: "X1-T-A1", Required: 10, Fulfilled: 10}}},
+	}, now)
+	body := e.overviewBody(t)
+	ready := strings.Index(body, `id="contract-ready"`)
+	offered := strings.Index(body, `id="contract-offered"`)
+	active := strings.Index(body, `id="contract-active"`)
+	require.GreaterOrEqual(t, ready, 0)
+	require.GreaterOrEqual(t, offered, 0)
+	require.GreaterOrEqual(t, active, 0)
+	assert.Less(t, ready, offered)
+	assert.Less(t, offered, active)
 }
 
 func TestOverviewContracts(t *testing.T) {

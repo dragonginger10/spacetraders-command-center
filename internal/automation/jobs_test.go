@@ -221,6 +221,22 @@ func TestJobsTotals(t *testing.T) {
 	}, tot[0])
 }
 
+func TestJobsTotalsFuel(t *testing.T) {
+	j, ctx := newJobs(t)
+	require.NoError(t, j.Start(ctx, aluJob("T-1")))
+	require.NoError(t, j.Record(ctx, "T-1", OpBuy, tx(20, 100)))
+	require.NoError(t, j.Record(ctx, "T-1", OpRefuel, fleet.Transaction{Total: 140}))
+	require.NoError(t, j.Record(ctx, "T-1", OpSell, tx(20, 150)))
+	_, _, err := j.Finish(ctx, "T-1", OutcomeDone, t0)
+	require.NoError(t, err)
+	tot, err := j.Totals(ctx)
+	require.NoError(t, err)
+	require.Len(t, tot, 1)
+	assert.Equal(t, int64(140), tot[0].Fuel)
+	assert.Equal(t, int64(2140), tot[0].Spent)
+	assert.Equal(t, int64(860), tot[0].Profit)
+}
+
 func TestEngineServesJobs(t *testing.T) {
 	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "e.db"))
 	require.NoError(t, err)

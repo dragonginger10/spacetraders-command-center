@@ -112,27 +112,17 @@ func TestMarketFresh(t *testing.T) {
 	}
 }
 
-func TestPruneKeeps48Hours(t *testing.T) {
+func TestPricesKeptUntilReset(t *testing.T) {
 	e := newEnv(t)
-	put := func(at time.Time) {
-		require.NoError(t, e.st.Q.InsertMarketPrice(e.ctx, db.InsertMarketPriceParams{
-			Waypoint: "X1-TEST-B2", Good: "FUEL", At: at.UTC(), Purchase: 1, Sell: 1,
-			Supply: "MODERATE", Activity: "WEAK", Volume: 1,
-		}))
-	}
-	put(t0.Add(-49 * time.Hour))
-	put(t0.Add(-47 * time.Hour))
+	require.NoError(t, e.st.Q.InsertMarketPrice(e.ctx, db.InsertMarketPriceParams{
+		Waypoint: "X1-TEST-B2", Good: "FUEL", At: t0.Add(-30 * 24 * time.Hour).UTC(), Purchase: 1, Sell: 1,
+		Supply: "MODERATE", Activity: "WEAK", Volume: 1,
+	}))
 
 	e.shipAt("X1-TEST-A1", "DOCKED")
 	_, err := e.w.Market(e.ctx, "X1-TEST-A1")
 	require.NoError(t, err)
-	assert.Equal(t, 1+4, e.countPrices(t), "the -49h row is pruned")
-
-	put(t0.Add(-49 * time.Hour))
-	e.clk.Advance(10 * time.Minute)
-	_, err = e.w.Market(e.ctx, "X1-TEST-A1")
-	require.NoError(t, err)
-	assert.Equal(t, 2+4+4, e.countPrices(t), "no prune within the hour")
+	assert.Equal(t, 1+4, e.countPrices(t), "the 30-day-old row is still there")
 }
 
 func TestCachedShipyardsNeverFetches(t *testing.T) {
@@ -163,6 +153,69 @@ func TestShipyardPriced(t *testing.T) {
 	y, err = e.w.Shipyard(e.ctx, "X1-TEST-A1")
 	require.NoError(t, err)
 	assert.True(t, y.Priced)
+}
+
+func (e *env) countRows(t *testing.T, table string) int {
+	t.Helper()
+	var n int
+	require.NoError(t, e.st.DB.QueryRow(`SELECT COUNT(*) FROM `+table).Scan(&n))
+	return n
+}
+
+func TestShipyardRecordsPricesAndSpecs(t *testing.T) {
+	e := newEnv(t)
+
+	// No ship at the yard: the fetch is unpriced and records neither prices
+	// nor specs.
+	_, err := e.w.Shipyard(e.ctx, "X1-TEST-A1")
+	require.NoError(t, err)
+	assert.Zero(t, e.countRows(t, "shipyard_prices"))
+	assert.Zero(t, e.countRows(t, "ship_specs"))
+	specs, err := e.w.ShipSpecs(e.ctx)
+	require.NoError(t, err)
+	assert.Empty(t, specs)
+	prices, err := e.w.ShipPrices(e.ctx, "SHIP_PROBE")
+	require.NoError(t, err)
+	assert.Empty(t, prices)
+
+	// A ship arrives and the yard is fetched again priced: one price row per
+	// offer and one spec per type.
+	e.shipAt("X1-TEST-A1", "DOCKED")
+	e.clk.Advance(61 * time.Second)
+	y, err := e.w.Shipyard(e.ctx, "X1-TEST-A1")
+	require.NoError(t, err)
+	require.True(t, y.Priced)
+	assert.Equal(t, len(y.Offers), e.countRows(t, "shipyard_prices"))
+	assert.Equal(t, len(y.Offers), e.countRows(t, "ship_specs"))
+
+	specs, err = e.w.ShipSpecs(e.ctx)
+	require.NoError(t, err)
+	require.Len(t, specs, len(y.Offers))
+	for _, o := range y.Offers {
+		assert.Contains(t, specs, o.Type)
+	}
+	assert.Equal(t, 60, specs["SHIP_LIGHT_HAULER"].Cargo())
+	assert.Zero(t, specs["SHIP_PROBE"].Cargo())
+	assert.Equal(t, "FRAME_LIGHT_FREIGHTER", specs["SHIP_LIGHT_HAULER"].Frame.Symbol)
+	require.Len(t, specs["SHIP_MINING_DRONE"].Mounts, 1)
+	assert.Equal(t, "MOUNT_MINING_LASER_I", specs["SHIP_MINING_DRONE"].Mounts[0].Symbol)
+
+	prices, err = e.w.ShipPrices(e.ctx, "SHIP_PROBE")
+	require.NoError(t, err)
+	require.Len(t, prices, 1)
+	assert.Equal(t, world.ShipPrice{
+		Waypoint: "X1-TEST-A1", Type: "SHIP_PROBE", Price: 20000,
+		Supply: "MODERATE", Activity: "GROWING", At: t0.Add(61 * time.Second),
+	}, prices[0])
+
+	// An unpriced refresh later adds no rows.
+	e.srv.PutShip("EXISTING", fakeShipAt("X1-TEST-B2"))
+	e.clk.Advance(2 * time.Minute)
+	_, err = e.w.Shipyard(e.ctx, "X1-TEST-A1")
+	require.NoError(t, err)
+	assert.Equal(t, 3, e.count("/waypoints/X1-TEST-A1/shipyard"))
+	assert.Equal(t, len(y.Offers), e.countRows(t, "shipyard_prices"))
+	assert.Equal(t, len(y.Offers), e.countRows(t, "ship_specs"))
 }
 
 func TestSystemOf(t *testing.T) {

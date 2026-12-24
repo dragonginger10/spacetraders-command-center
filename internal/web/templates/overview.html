@@ -1,37 +1,75 @@
 {{define "content"}}{{with .Data}}
 <div class="sanctum">
-  <section class="panel treasury">
-    <h2>Treasury</h2>
-    <p class="treasury__id muted">{{.Callsign}} · {{.Faction}} · {{.Headquarters}}</p>
-    {{if .CreditsKnown}}<p class="stat" data-credits="{{.Credits}}">{{commas .Credits}}</p>{{else}}<p class="stat" data-credits="none">—</p>{{end}}
-    <p class="stat stat--rate" id="credits-per-hour">{{.PerHour}}</p>
-    <div class="chart">
-      <div class="chart__ranges" role="group" aria-label="Chart range">
-        <button type="button" data-range="3600">1h</button>
-        <button type="button" data-range="86400" aria-pressed="true">24h</button>
-        <button type="button" data-range="all">All</button>
+  <div class="sanctum__top">
+    <section class="panel treasury">
+      <h2>Treasury</h2>
+      <p class="treasury__id muted">{{.Callsign}} · {{.Faction}} · {{.Headquarters}}</p>
+      {{if .CreditsKnown}}<p class="stat" data-credits="{{.Credits}}">{{commas .Credits}}</p>{{else}}<p class="stat" data-credits="none">—</p>{{end}}
+      <p class="stat stat--rate" id="credits-per-hour">{{.PerHour}}</p>
+      <div class="chart">
+        <div class="chart__ranges" role="group" aria-label="Chart range">
+          <button type="button" data-range="3600">1h</button>
+          <button type="button" data-range="86400" aria-pressed="true">24h</button>
+          <button type="button" data-range="all">All</button>
+        </div>
+        <div class="chart__plot" id="credit-chart"></div>
       </div>
-      <div class="chart__plot" id="credit-chart"></div>
+      <script type="application/json" id="credit-series">{{.Series}}</script>
+    </section>
+    {{template "status-strip" .Strip}}
+  </div>
+
+  <section class="sanctum__section" data-list="sanctum-pacts">
+    <div class="section-head">
+      <h2 class="section-title">Open Pacts</h2>
+      <p class="muted">showing <span data-list-shown></span> of <span data-list-total></span> · <a href="/contracts">all pacts →</a></p>
     </div>
-    <script type="application/json" id="credit-series">{{.Series}}</script>
+    <div class="annals__scroll">
+      <table class="result__table pacts pacts--compact">
+        <thead>{{template "pacts-head"}}</thead>
+        <tbody data-swap-list="contract" data-list-items data-list-require="state:open" data-list-default="priority" data-list-limit="3">
+          {{range .Contracts}}{{template "contract-card" .}}
+          {{else}}<tr class="empty"><td colspan="9">No pacts are sealed.</td></tr>{{end}}
+        </tbody>
+      </table>
+    </div>
   </section>
 
-  <section class="sanctum__section">
-    <h2 class="section-title">The Fleet Stirs</h2>
-    <div class="cards" data-swap-list="ship">
+  <section class="sanctum__section" data-list="fleet">
+    <div class="section-head">
+      <h2 class="section-title">The Fleet Stirs</h2>
+      <p class="muted"><span data-list-shown></span> shown</p>
+    </div>
+    <div class="tools">
+      <input type="search" data-list-search placeholder="Search name or location…">
+      <select data-list-filter="role" aria-label="Role">
+        <option value="">All roles</option>
+        {{range .Roles}}<option value="{{.Value}}">{{.Label}}</option>{{end}}
+      </select>
+      <select data-list-filter="status" aria-label="Status">
+        <option value="">All</option>
+        <option value="DOCKED">Docked</option>
+        <option value="IN_ORBIT">In orbit</option>
+        <option value="IN_TRANSIT">In transit</option>
+      </select>
+      <select data-list-filter="mode" aria-label="Mode">
+        <option value="">All</option>
+        <option value="auto">Auto</option>
+        <option value="manual">Manual</option>
+      </select>
+      <select data-list-sort aria-label="Sort">
+        <option value="name">Name</option>
+        <option value="role">Role</option>
+        <option value="fuel">Fuel, lowest first</option>
+        <option value="-cargo">Cargo, fullest first</option>
+        <option value="arrival">Arrival</option>
+      </select>
+    </div>
+    <div class="cards" data-swap-list="ship" data-list-items data-list-default="name">
       {{range .Ships}}{{template "ship-card" .}}
       {{else}}<p class="empty">No vessels answer.</p>{{end}}
     </div>
+    <p class="note" data-list-none hidden>No vessels match.</p>
   </section>
-
-  <section class="sanctum__section">
-    <h2 class="section-title">Open Pacts</h2>
-    <div class="cards" data-swap-list="contract">
-      {{range .Contracts}}{{template "contract-card" .}}
-      {{else}}<p class="empty">No pacts are sealed.</p>{{end}}
-    </div>
-  </section>
-
-  {{template "status-strip" .Strip}}
 </div>
 {{end}}{{end}}

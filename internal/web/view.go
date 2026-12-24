@@ -2,6 +2,7 @@ package web
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -34,6 +35,7 @@ func gauge(g fleet.Gauge) gaugeView {
 type shipCardView struct {
 	ID, Symbol, Name, Role, Frame   string
 	RoleLabel                       string // the control role's label, e.g. "Unbound"
+	ControlRole                     string // the control role, e.g. "NONE"
 	Manual                          bool   // mode badge: MANUAL, else AUTO
 	State                           string // the runner's Detail, empty before its first step
 	Post                            string // a Probe's post, or empty
@@ -55,7 +57,7 @@ type shipCardView struct {
 func shipCard(s fleet.Ship, set control.Setting, state string, now time.Time) shipCardView {
 	v := shipCardView{
 		ID: "ship-" + s.Symbol, Symbol: s.Symbol, Name: s.Name, Role: s.Role, Frame: s.Frame,
-		RoleLabel: control.RoleLabel(set.Role), Manual: set.Mode == control.ModeManual, State: state,
+		RoleLabel: control.RoleLabel(set.Role), ControlRole: set.Role, Manual: set.Mode == control.ModeManual, State: state,
 		Status: s.Nav.Status, StatusLabel: strings.ReplaceAll(s.Nav.Status, "_", " "), FlightMode: s.Nav.FlightMode, Location: s.Nav.Waypoint,
 		Origin: s.Nav.Origin, Destination: s.Nav.Destination,
 		Fuel: gauge(s.Fuel), Cargo: gauge(s.Cargo),
@@ -133,6 +135,10 @@ type contractCardView struct {
 	// CanAccept: not accepted and not expired. CanFulfill: accepted, not
 	// fulfilled or expired, and every delivery made.
 	CanAccept, CanFulfill bool
+	State, StateTags      string
+	Priority              int
+	Payout                int64
+	Search, Left          string
 }
 
 func rfc(t time.Time) string {
@@ -163,7 +169,37 @@ func contractCard(c fleet.Contract, now time.Time) contractCardView {
 	}
 	v.CanAccept = !c.Accepted && !v.Expired
 	v.CanFulfill = c.Accepted && !c.Fulfilled && !v.Expired && allDone
+	v.Payout = c.OnAccepted + c.OnFulfilled
+	fields := []string{c.Type, c.Faction}
+	for _, d := range c.Deliver {
+		fields = append(fields, d.Good, d.Destination)
+	}
+	v.Search = strings.Join(fields, " ")
+	switch {
+	case c.Fulfilled:
+		v.State, v.StateTags, v.Priority = "Fulfilled", "fulfilled", 5
+	case v.Expired:
+		v.State, v.StateTags, v.Priority = "Expired", "expired", 4
+	case v.CanFulfill:
+		v.State, v.StateTags, v.Priority = "Ready", "ready open", 1
+	case !c.Accepted:
+		v.State, v.StateTags, v.Priority = "Offered", "offered open", 2
+	default:
+		v.State, v.StateTags, v.Priority = "Active", "active open", 3
+	}
+	left := c.Deadline
+	if v.State == "Offered" {
+		left = c.AcceptBy
+	}
+	v.Left = unix(left)
 	return v
+}
+
+func unix(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return strconv.FormatInt(t.Unix(), 10)
 }
 
 type leaderView struct {

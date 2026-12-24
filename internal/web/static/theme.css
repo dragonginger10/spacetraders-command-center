@@ -83,7 +83,7 @@ nav a[aria-current="page"]::after {
 .version { color: var(--muted); font-size: .7rem; white-space: nowrap; }
 
 /* Header and banners keep their height; main takes the rest of the page. */
-main { flex: 1 0 auto; width: 100%; max-width: 92rem; margin: 0 auto; padding: 2rem; }
+main { flex: 1 0 auto; width: 100%; padding: 2rem; }
 
 /* Type */
 h1, h2, h3 { font-family: var(--serif); font-weight: 600; letter-spacing: .05em; margin: 0 0 .9rem; line-height: 1.2; }
@@ -187,6 +187,14 @@ h3 { font-size: .95rem; color: var(--fg); }
 .chart__ranges button[aria-pressed="true"] { color: var(--green); border-color: var(--green); box-shadow: 0 0 6px rgb(55 244 153 / .35); }
 .chart__plot { min-height: 220px; }
 .uplot, .uplot * { font-family: var(--mono); }
+/* Several history charts side by side; narrow screens stack them. */
+.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(28rem, 100%), 1fr)); gap: 1.25rem; }
+.charts > * { min-width: 0; }
+.goodpage, .routepage { display: grid; gap: 1.25rem; }
+.good__facts, .route__facts { grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 1rem; }
+.good__facts .panel, .route__facts .panel { padding: 1rem 1.1rem; }
+.good__facts .panel p, .route__facts .panel p { margin: 0 0 .25rem; }
+.good__facts .panel h3, .route__facts .panel h3 { margin: 0; }
 
 /* Forms */
 form { display: grid; gap: .5rem; margin-top: 1.25rem; }
@@ -202,6 +210,7 @@ input, select {
 input:hover, select:hover { border-color: var(--muted); }
 input:focus, select:focus { outline: 1px solid var(--cyan); border-color: var(--cyan); box-shadow: 0 0 8px rgb(4 209 249 / .3); }
 input[type="checkbox"] { accent-color: var(--purple); margin-right: .4rem; }
+.grid input:not([type="checkbox"]), .grid select { max-width: 32rem; }
 button {
   justify-self: start; margin-top: 1rem; background: var(--purple); color: var(--bg-dark);
   border: 1px solid var(--purple); border-radius: 2px; padding: .6rem 1.2rem;
@@ -232,6 +241,10 @@ button.red:hover:not(:disabled) { background: var(--red); color: var(--bg-dark);
 .badge--control { color: var(--orange); border-color: var(--orange); }
 .badge--auto { color: var(--green); border-color: var(--green); }
 .badge--manual { color: var(--orange); border-color: var(--orange); }
+.badge--Ready { color: var(--green); border-color: var(--green); }
+.badge--Offered { color: var(--cyan); border-color: var(--cyan); }
+.badge--Active { color: var(--yellow); border-color: var(--yellow); }
+.badge--Expired { color: var(--red); border-color: var(--red); }
 .strip__pause { margin-top: .75rem; }
 .chron { padding: .25rem 0; list-style: none; }
 .chron__time { color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -241,14 +254,21 @@ button.red:hover:not(:disabled) { background: var(--red); color: var(--bg-dark);
 
 /* The Sanctum (overview) */
 .sanctum { display: grid; gap: 1.75rem; }
+.sanctum__top { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: 1.75rem; align-items: stretch; }
+@media (max-width: 56rem) { .sanctum__top { grid-template-columns: 1fr; } }
 .sanctum__section { display: grid; gap: 1rem; }
+.section-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: .25rem 1rem; }
+.section-head p { margin: 0; }
 .section-title { margin: 0; }
-.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1.25rem; align-items: start; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); gap: 1.25rem; align-items: start; }
 .cards > .empty { grid-column: 1 / -1; }
 .treasury__id { margin: 0 0 .75rem; }
 
 /* Pacts and Chronicle pages. */
 .pacts__summary { margin: 0 0 1rem; color: var(--muted); }
+.pacts td { white-space: nowrap; }
+.pacts--compact .col--wide { display: none; }
+@media (max-width: 70rem) { .col--wide { display: none; } }
 .chronicle { list-style: none; margin: 1rem 0 0; padding: 0; }
 .chronicle__filters { display: flex; flex-wrap: wrap; gap: .6rem; }
 .chronicle__filters input, .chronicle__filters select, .chronicle__filters button { background: var(--bg-dark); color: var(--fg); border: 1px solid var(--muted); border-radius: 2px; padding: .35rem .6rem; font: inherit; }
@@ -302,9 +322,8 @@ button.red:hover:not(:disabled) { background: var(--red); color: var(--bg-dark);
 
 /* Pacts: accept and fulfill live on the Pacts page; the Sanctum lists
    open pacts only, so a pact fulfilled while it is open there is hidden. */
-.contract__acts { display: flex; gap: .6rem; margin-top: .75rem; }
-body[data-nav="sanctum"] .contract__acts { display: none; }
-body[data-nav="sanctum"] .contract--done {display:none}
+body[data-nav="sanctum"] .pacts form { display: none; }
+body[data-nav="sanctum"] .pacts tr[data-state~="fulfilled"] { display: none; }
 
 /* The Bazaar: one section per market; numbers line up on the right. */
 .market { margin: 1.25rem 0; }
@@ -314,6 +333,21 @@ body[data-nav="sanctum"] .contract--done {display:none}
 .result__table.market__goods td { white-space: nowrap; }
 .market__goods td:nth-child(n+3), .market__goods th:nth-child(n+3) { text-align: right; }
 .market__goods td:nth-child(5), .market__goods th:nth-child(5) { text-align: left; }
+.result__table.bazaar__table td { white-space: nowrap; }
+.result__table.bazaar__table .num { text-align: right; }
+
+/* The Shipyards: one price comparison table. */
+.result__table.shipyards__table td { white-space: nowrap; }
+.result__table.shipyards__table .num { text-align: right; }
+.shipyards__table form.act { margin-top: 0; }
+.shipyards__table form.act button { margin-top: 0; }
+
+/* Ship type detail: spec lines, and buy forms sitting in headings or rows. */
+.shiptype { display: grid; gap: 1.25rem; }
+.shiptype .section-head h1 { margin: 0; }
+.shiptype .section-head form.act, .shiptype__yards form.act { margin-top: 0; }
+.shiptype .section-head form.act button, .shiptype__yards form.act button { margin-top: 0; }
+.spec-line { display: flex; justify-content: space-between; gap: 1rem; padding: .15rem 0; }
 .fleet-mix input { width: 100%; }
 
 /* A Trader's job on its card, and the Routes table of The Bazaar. */
@@ -403,3 +437,15 @@ button.orrery-panel__close:hover { background: transparent; color: var(--fg); bo
 .orrery-panel__ships { margin: .25rem 0 0; padding-left: 1.1rem; }
 #orrery-elsewhere { margin: 0; padding-left: 1.2rem; color: var(--muted); }
 #orrery-elsewhere[hidden] { display: none; }
+
+/* Lists: the toolbar above a searchable list. */
+[data-item][hidden] { display: none !important; }
+.tools { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+.tools input[type="search"] { flex: 1 1 14rem; }
+.chip { margin: 0; padding: .25rem .75rem; background: transparent; color: var(--muted); border: 1px solid var(--bg-hl); border-radius: 14px; font: inherit; }
+.chip[aria-pressed="true"] { color: var(--green); border-color: var(--green); }
+.sortkey { margin: 0; padding: 0; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; }
+/* The general button:hover glow would fill these quiet controls. */
+.chip:hover:not(:disabled) { background: transparent; border-color: var(--muted); box-shadow: none; }
+.chip[aria-pressed="true"]:hover:not(:disabled) { color: var(--green); border-color: var(--green); }
+.sortkey:hover:not(:disabled) { background: none; border-color: transparent; box-shadow: none; color: inherit; }

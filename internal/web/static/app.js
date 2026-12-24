@@ -28,9 +28,10 @@
 //   <ol id="chronicle-live">…</ol>       live log target; add data-filtered to pause it.
 //                                        A direct child with class "empty" is removed
 //                                        when the first live row arrives.
-//   <div data-swap-list="ship|contract">  list container for cards. A swap whose id is
-//                                        not in the page (a new ship or pact, ids "ship-…"
-//                                        or "contract-…") is appended here, and a direct
+//   <div data-swap-list="ship|contract|market">  list container for cards and
+//                                        rows. A swap whose id is not in the page (a new ship,
+//                                        pact or market row, ids "ship-…", "contract-…"
+//                                        or "mg-…") is appended here, and a direct
 //                                        child with class "empty" is removed.
 //
 // The range button with aria-pressed="true" is the initial range (else All).
@@ -210,17 +211,27 @@
     };
   }
 
-  // prices draws one good's buy and sell history: [[unix, buy, sell], …].
-  function prices(el, points) {
+  // history draws a history panel's chart: {labels, colors, points} where each
+  // point is [unix, v1, v2, …] and a value may be null.
+  function history(el, data) {
+    const points = Array.isArray(data && data.points) ? data.points : [];
+    if (!points.length) { el.textContent = "No history yet."; return; }
     const css = getComputedStyle(document.documentElement);
     const color = (v) => css.getPropertyValue(v).trim();
     const font = `12px ${color("--mono")}`;
     const axis = { stroke: color("--muted"), font, grid: { stroke: "rgba(164,140,242,0.14)", width: 1 },
       ticks: { stroke: "rgba(164,140,242,0.25)", width: 1 } };
     const num = (_, v) => (v == null ? "—" : commas(v));
-    const line = (label, c) => ({ label, stroke: color(c), width: 2, value: num, points: { show: points.length < 40 } });
-    // A line the market does not have is left out, legend and all.
-    const lines = [["Buy", 1, "--yellow"], ["Sell", 2, "--green"]].filter(([, i]) => points.some((p) => p[i] != null));
+    const labels = Array.isArray(data.labels) ? data.labels : [];
+    const colors = Array.isArray(data.colors) ? data.colors : [];
+    const series = points.reduce((n, p) => Math.max(n, p.length - 1), Math.max(labels.length, colors.length));
+    const lines = [];
+    for (let j = 0; j < series; j++) {
+      const i = j + 1;
+      // A line with no readings is left out, legend and all.
+      if (!points.some((p) => p[i] != null)) continue;
+      lines.push({ index: i, spanGaps: true, style: { label: labels[j] || "", stroke: color(colors[j] || ""), width: 2, value: num, points: { show: points.length < 40 } } });
+    }
     // The x range comes from the data: uPlot stretches a lone reading over years.
     const first = points[0][0], last = points[points.length - 1][0];
     const span = first === last ? [first - 3600, last + 3600] : [first, last];
@@ -229,8 +240,8 @@
       cursor: { drag: { x: false, y: false }, points: { size: 7 } },
       scales: { x: { time: true, range: () => span } },
       axes: [axis, { ...axis, size: 70, values: (_, vals) => vals.map((v) => num(null, v)) }],
-      series: [{}, ...lines.map(([label, , c]) => line(label, c))],
-    }, [0, ...lines.map(([, i]) => i)].map((i) => points.map((p) => p[i])), el);
+      series: [{}, ...lines.map((l) => l.style)],
+    }, [points.map((p) => p[0]), ...lines.map((l) => points.map((p) => (p[l.index] == null ? null : p[l.index])))], el);
     if (window.ResizeObserver) new ResizeObserver(() => u.setSize({ width: el.clientWidth, height: 220 })).observe(el);
   }
 
@@ -254,11 +265,13 @@
     if (mainChart && typeof d.t === "number" && typeof d.credits === "number") mainChart.append(d.t, d.credits);
   }
 
+  function changed() { document.dispatchEvent(new CustomEvent("stcc:changed")); }
+
   // A swap for an id not in the DOM (a new ship or contract) is appended to the
   // matching data-swap-list container, replacing its empty state.
   function addToList(d) {
     const id = typeof d.id === "string" ? d.id : "";
-    const kind = id.startsWith("ship-") ? "ship" : id.startsWith("contract-") ? "contract" : "";
+    const kind = id.startsWith("ship-") ? "ship" : id.startsWith("contract-") ? "contract" : id.startsWith("mg-") ? "market" : "";
     const list = kind && document.querySelector(`[data-swap-list="${kind}"]`);
     if (!list || typeof d.html !== "string") return;
     list.querySelectorAll(":scope > .empty").forEach((e) => e.remove());
@@ -266,6 +279,7 @@
     const fresh = document.getElementById(id);
     if (fresh && window.htmx) window.htmx.process(fresh);
     tick();
+    changed();
   }
 
   // On a ship's own page (it has the Helm "helm-SYMBOL"), a card swap whose
@@ -291,6 +305,7 @@
     if (fresh && window.htmx) window.htmx.process(fresh);
     if (fresh) refreshPanels(old, fresh);
     tick();
+    changed();
   }
 
   // Empty states for a list emptied by a removal, by data-swap-list kind.
@@ -308,11 +323,23 @@
     const list = el.parentElement && el.parentElement.closest("[data-swap-list]");
     el.remove();
     if (list && !list.querySelector(":scope > [id]")) {
-      const p = document.createElement("p");
-      p.className = "empty";
-      p.textContent = EMPTY[list.dataset.swapList] || "";
-      list.append(p);
+      const text = EMPTY[list.dataset.swapList] || "";
+      if (list.tagName === "TBODY") {
+        const tr = document.createElement("tr");
+        tr.className = "empty";
+        const td = document.createElement("td");
+        td.colSpan = 9;
+        td.textContent = text;
+        tr.append(td);
+        list.append(tr);
+      } else {
+        const p = document.createElement("p");
+        p.className = "empty";
+        p.textContent = text;
+        list.append(p);
+      }
     }
+    changed();
   }
 
   function onLog(d) {
@@ -375,9 +402,13 @@
       try { points = series ? JSON.parse(series.textContent) : []; } catch { points = []; }
       mainChart = chart(plot, Array.isArray(points) ? points : []);
     }
-    const priceEl = document.getElementById("price-chart");
-    const priceData = document.getElementById("price-series");
-    if (priceEl && priceData && window.uPlot) prices(priceEl, JSON.parse(priceData.textContent));
+    document.querySelectorAll("[data-history]").forEach((el) => {
+      if (!window.uPlot) return;
+      const src = document.getElementById(el.dataset.history);
+      let data = {};
+      try { data = JSON.parse(src ? src.textContent : "{}"); } catch { data = {}; }
+      history(el, data);
+    });
     localTimes(document);
     document.body.addEventListener("htmx:afterSwap", (ev) => {
       localTimes(ev.detail && ev.detail.target instanceof Element ? ev.detail.target : document);

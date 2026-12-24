@@ -1,0 +1,34 @@
+{{define "content"}}{{with .Data}}
+<section class="goodpage">
+  <p><a href="/markets">← Back to the Bazaar</a></p>
+  <h1>{{.Good}} at {{.Waypoint}}</h1>
+  <div class="grid good__facts">
+    {{range .Facts}}<div class="panel"><p class="muted">{{.Label}}</p><h3>{{.Value}}</h3></div>
+    {{end}}
+  </div>
+  <div class="charts">
+    {{range .Charts}}{{template "history-chart" .}}
+    {{end}}
+  </div>
+  <div class="grid">
+    <section class="panel">
+      <h2>Same good elsewhere</h2>
+      {{if .Elsewhere}}<table class="result__table">
+        <thead><tr><th>Market</th><th class="num">Buy</th><th class="num">Sell</th><th>Supply</th><th>Last seen</th></tr></thead>
+        <tbody>{{range .Elsewhere}}
+          <tr><td><a href="{{.URL}}">{{.Waypoint}}</a></td><td class="num">{{.Buy}}</td><td class="num">{{.Sell}}</td><td>{{.Supply}}</td><td>{{.Seen}}</td></tr>
+        {{end}}</tbody>
+      </table>{{else}}<p class="note">No other market has this good.</p>{{end}}
+    </section>
+    <section class="panel">
+      <h2>Your trades here</h2>
+      {{if .Trades}}<table class="result__table">
+        <thead><tr><th>When</th><th>Ship</th><th>Did</th><th class="num">Units</th><th class="num">Each</th><th class="num">Total</th></tr></thead>
+        <tbody>{{range .Trades}}
+          <tr><td>{{.When}}</td><td>{{.Ship}}</td><td>{{.Did}}</td><td class="num">{{.Units}}</td><td class="num">{{.Each}}</td><td class="num">{{.Total}}</td></tr>
+        {{end}}</tbody>
+      </table>{{else}}<p class="note">No trades here yet.</p>{{end}}
+    </section>
+  </div>
+</section>
+{{end}}{{end}}

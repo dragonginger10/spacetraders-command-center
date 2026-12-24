@@ -110,9 +110,24 @@ type ShipRunner struct {
 	UpdatedAt time.Time
 }
 
+type ShipSpec struct {
+	Type      string
+	Spec      string
+	UpdatedAt time.Time
+}
+
 type Shipyard struct {
 	Waypoint  string
 	FetchedAt time.Time
+}
+
+type ShipyardPrice struct {
+	Waypoint string
+	Type     string
+	At       time.Time
+	Price    int64
+	Supply   string
+	Activity string
 }
 
 type ShipyardShip struct {

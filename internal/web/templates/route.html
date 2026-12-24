@@ -1,0 +1,24 @@
+{{define "content"}}{{with .Data}}
+<section class="routepage">
+  <p><a href="/markets">← Back to the Bazaar</a></p>
+  <h1>{{.Good}}: {{.From}} → {{.To}}</h1>
+  <p class="muted">On it now: {{.ShipsNow}}</p>
+  <div class="grid route__facts">
+    {{range .Facts}}<div class="panel"><p class="muted">{{.Label}}</p><h3>{{.Value}}</h3></div>
+    {{end}}
+  </div>
+  <div class="charts">
+    {{range .Charts}}{{template "history-chart" .}}
+    {{end}}
+  </div>
+  <section class="panel">
+    <h2>Job history</h2>
+    {{if .History}}<table class="result__table">
+      <thead><tr><th>Ended</th><th>Ship</th><th class="num">Units</th><th class="num">Goods</th><th class="num">Fuel</th><th class="num">Earned</th><th class="num">Profit</th><th>Result</th></tr></thead>
+      <tbody>{{range .History}}
+        <tr><td>{{.When}}</td><td>{{.Ship}}</td><td class="num">{{.Units}}</td><td class="num">{{.Goods}}</td><td class="num">{{.Fuel}}</td><td class="num">{{.Earned}}</td><td class="num">{{.Profit}}</td><td>{{.Result}}</td></tr>
+      {{end}}</tbody>
+    </table>{{else}}<p class="note">No job has finished on this route yet.</p>{{end}}
+  </section>
+</section>
+{{end}}{{end}}

@@ -1,0 +1,71 @@
+{{define "content"}}{{with .Data}}
+<section class="shiptype">
+  <p><a href="/shipyards">← Back to the Shipyards</a></p>
+  <div class="section-head">
+    <h1>{{.Name}}</h1>
+    {{if .Buy}}{{template "shiptype-buy" .Buy}}{{end}}
+  </div>
+  <p class="muted">{{.Description}}</p>
+  {{if .Owned}}<p class="muted">{{.Owned}}</p>{{end}}
+  {{if .CheaperNote}}<p class="muted">{{.CheaperNote}}</p>{{end}}
+  {{template "action-result" .Result}}
+  {{if .HasSpec}}
+  <div class="grid">
+    {{range .Specs}}<section class="panel">
+      <h2>{{.Title}}</h2>
+      {{range .Lines}}<div class="spec-line"><span class="muted">{{.Label}}</span><span>{{.Value}}</span></div>{{end}}
+    </section>{{end}}
+  </div>
+  <section class="panel">
+    <h2>Parts fitted</h2>
+    <div class="annals__scroll">
+      <table class="result__table">
+        <thead><tr><th>Part</th><th>Kind</th><th>Does</th><th class="num">Needs power</th><th class="num">Needs slots</th></tr></thead>
+        <tbody>{{range .Parts}}<tr><td>{{.Name}}</td><td>{{.Kind}}</td><td>{{.Does}}</td><td class="num">{{.Power}}</td><td class="num">{{.Slots}}</td></tr>{{end}}</tbody>
+      </table>
+    </div>
+  </section>
+  {{else}}
+  <p class="note">Send a ship to this yard to read the specs.</p>
+  {{end}}
+  <div class="grid">
+    <section class="panel">
+      <h2>Same ship, every yard</h2>
+      {{if .Yards}}<div class="annals__scroll">
+        <table class="result__table shiptype__yards">
+          <thead><tr><th>Yard</th><th class="num">Price</th><th class="num">vs cheapest</th><th>Supply</th><th>Last seen</th><th>Buy</th></tr></thead>
+          <tbody>{{range .Yards}}<tr id="yard-{{.Yard}}">
+            <td>{{.Yard}}</td>
+            <td class="num">{{.Price}}</td>
+            <td class="num">{{if .Cheapest}}<span class="green">{{.Diff}}</span>{{else}}{{.Diff}}{{end}}</td>
+            <td>{{.Supply}}</td>
+            <td>{{.Seen}}</td>
+            <td>{{if .Buy}}{{template "shiptype-buy" .Buy}}{{else}}<span class="muted">send a ship</span>{{end}}</td>
+          </tr>{{end}}</tbody>
+        </table>
+      </div>{{else}}<p class="note">No cached yard sells it.</p>{{end}}
+    </section>
+    {{if and .HasSpec .CompareNames}}
+    <section class="panel">
+      <h2>Against other ships</h2>
+      <div class="annals__scroll">
+        <table class="result__table">
+          <thead><tr><th></th>{{range .CompareNames}}<th class="num">{{.}}</th>{{end}}</tr></thead>
+          <tbody>{{range .CompareRows}}<tr><td>{{.Label}}</td>{{range .Values}}<td class="num">{{.}}</td>{{end}}</tr>{{end}}</tbody>
+        </table>
+      </div>
+    </section>
+    {{end}}
+  </div>
+  <div class="charts">
+    {{range .Charts}}{{template "history-chart" .}}
+    {{end}}
+  </div>
+</section>
+{{end}}{{end}}
+
+{{define "shiptype-buy"}}<form class="act" method="post" action="/ships/{{.Ship}}/act/purchase-ship" hx-post="/ships/{{.Ship}}/act/purchase-ship" hx-target="#action-result" hx-swap="outerHTML" hx-confirm="Buy {{.Type}} at {{.Yard}}{{if .Priced}} for {{commas .Price}} credits{{end}}?">
+  <input type="hidden" name="type" value="{{.Type}}">
+  <input type="hidden" name="waypoint" value="{{.Yard}}">
+  <button type="submit">Buy {{.Type}}{{if .Priced}} for {{commas .Price}}{{end}}</button>
+</form>{{end}}

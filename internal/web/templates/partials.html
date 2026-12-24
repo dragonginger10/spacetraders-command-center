@@ -1,6 +1,6 @@
 {{define "bar-gauge"}}<div class="bar {{.Class}}{{if .G.Low}} bar--low{{end}}{{if .G.Empty}} bar--empty{{end}}" style="--pct:{{.G.Pct}}"><span class="bar__label">{{.G.Label}}</span></div>{{end}}
 
-{{define "ship-card"}}<article class="panel ship" id="{{.ID}}" data-nav-status="{{.Status}}" data-waypoint="{{.Location}}">
+{{define "ship-card"}}<article class="panel ship" id="{{.ID}}" data-item data-search="{{.Name}} {{.Symbol}} {{.Location}} {{.Destination}}" data-name="{{.Name}}" data-role="{{.ControlRole}}" data-mode="{{if .Manual}}manual{{else}}auto{{end}}" data-status="{{.Status}}" data-fuel="{{if not .Fuel.Empty}}{{.Fuel.Pct}}{{end}}" data-cargo="{{if not .Cargo.Empty}}{{.Cargo.Pct}}{{end}}" data-arrival="{{.Arrival}}" data-nav-status="{{.Status}}" data-waypoint="{{.Location}}">
   <h3 class="ship__name"><a href="/ships/{{.Symbol}}">{{.Name}}</a>{{if ne .Name .Symbol}} <span class="ship__sym">{{.Symbol}}</span>{{end}}</h3>
   <p class="ship__control">{{if .Manual}}<span class="badge badge--mode badge--manual">MANUAL</span>{{else}}<span class="badge badge--mode badge--auto">AUTO</span>{{end}} <span class="ship__role">{{.RoleLabel}}</span></p>
   <p class="ship__state">{{.State}}</p>
@@ -18,26 +18,26 @@
   <div class="bar bar--cooldown" style="--pct:{{.CooldownPct}}" data-cooldown-end="{{.CooldownEnd}}" data-cooldown-total="{{.CooldownTotal}}"><span class="bar__label"></span></div>{{end}}
 </article>{{end}}
 
-{{define "contract-card"}}<article class="panel contract{{if .Fulfilled}} contract--done{{end}}" id="{{.ID}}">
-  <h3 class="contract__title">{{.Type}} <span class="contract__faction">{{.Faction}}</span></h3>
-  <p class="contract__state">{{if .Fulfilled}}Fulfilled{{else if .Accepted}}Accepted{{else}}Awaiting acceptance{{end}}{{if .Expired}} <span class="badge badge--error">Expired</span>{{end}}</p>
-  {{if and .Deadline (not .Fulfilled)}}<p>Deadline <span class="countdown" data-countdown="{{.Deadline}}"></span></p>{{end}}
-  {{if and .AcceptBy (not .Accepted)}}<p>Accept within <span class="countdown" data-countdown="{{.AcceptBy}}"></span></p>{{end}}
-  <p>Payment {{commas .OnAccepted}} on acceptance, {{commas .OnFulfilled}} on completion</p>
-  {{range .Deliver}}<p class="contract__good">{{.Done}} / {{.Required}} {{.Good}} → {{.Destination}}</p>
-  <div class="bar bar--pact{{if .Complete}} bar--done{{end}}{{if .Empty}} bar--empty{{end}}" style="--pct:{{.Pct}}"><span class="bar__label">{{.Label}}</span></div>
-  {{end}}
-  {{- if or .CanAccept .CanFulfill}}
-  <div class="contract__acts">
+{{define "pacts-head"}}<tr><th><button type="button" class="sortkey" data-list-sortkey="priority">State</button></th><th class="col--wide"><button type="button" class="sortkey" data-list-sortkey="search">Type</button></th><th class="col--wide"><button type="button" class="sortkey" data-list-sortkey="faction">Faction</button></th><th>Good</th><th>To</th><th>Progress</th><th><button type="button" class="sortkey" data-list-sortkey="left">Time left</button></th><th><button type="button" class="sortkey" data-list-sortkey="payout">Payout</button></th><th></th></tr>{{end}}
+
+{{define "contract-card"}}<tr id="{{.ID}}" data-item data-state="{{.StateTags}}" data-priority="{{.Priority}}" data-search="{{.Search}}" data-faction="{{.Faction}}" data-left="{{.Left}}" data-payout="{{.Payout}}">
+  <td><span class="badge badge--{{.State}}">{{.State}}</span></td>
+  <td class="col--wide">{{.Type}}</td>
+  <td class="col--wide">{{.Faction}}</td>
+  <td>{{range .Deliver}}<div>{{.Good}}</div>{{end}}</td>
+  <td>{{range .Deliver}}<div>{{.Destination}}</div>{{end}}</td>
+  <td>{{range .Deliver}}<div class="pacts__progress">{{.Done}} / {{.Required}} <div class="bar bar--pact{{if .Complete}} bar--done{{end}}{{if .Empty}} bar--empty{{end}}" style="--pct:{{.Pct}}"><span class="bar__label">{{.Label}}</span></div></div>{{end}}</td>
+  <td>{{if eq .State "Offered"}}accept in <span class="countdown" data-countdown="{{.AcceptBy}}"></span>{{else if or (eq .State "Ready") (eq .State "Active")}}<span class="countdown" data-countdown="{{.Deadline}}"></span>{{else}}—{{end}}</td>
+  <td>{{commas .Payout}}</td>
+  <td>
     {{- if .CanAccept}}
     <form method="post" action="/contracts/{{.CID}}/accept" hx-post="/contracts/{{.CID}}/accept" hx-target="#action-result" hx-swap="outerHTML"><button type="submit">Accept</button></form>
     {{- end}}
     {{- if .CanFulfill}}
     <form method="post" action="/contracts/{{.CID}}/fulfill" hx-post="/contracts/{{.CID}}/fulfill" hx-target="#action-result" hx-swap="outerHTML"><button type="submit">Fulfill</button></form>
     {{- end}}
-  </div>
-  {{- end}}
-</article>{{end}}
+  </td>
+</tr>{{end}}
 
 {{define "status-strip"}}<section class="panel strip" id="status-strip">
   <h2>The Void</h2>
@@ -165,23 +165,28 @@
 </div>{{end}}
 
 {{define "pause-banner"}}{{if .}}<p class="banner" id="pause-banner" role="status">The fleet is stilled. Automation waits.</p>{{else}}<div id="pause-banner"></div>{{end}}{{end}}
-{{define "market-section"}}<section class="market" id="{{.ID}}" aria-labelledby="{{.ID}}-title">
-  <h2 id="{{.ID}}-title" class="market__head">{{.Waypoint}}{{if .Probe}} <span class="market__probe">· watched by {{.Probe}}</span>{{end}}
-    <span class="market__age">· {{if .Priced}}{{.Age}} ago{{else}}no prices yet{{end}}</span>{{if .Stale}} <span class="badge market__stale">stale</span>{{end}}</h2>
-  {{if .Goods}}<div class="annals__scroll"><table class="result__table market__goods">
-    <thead><tr><th scope="col">Good</th><th scope="col">Kind</th><th scope="col">Buy</th><th scope="col">Sell</th><th scope="col">Supply</th><th scope="col">Volume</th></tr></thead>
-    <tbody>
-    {{range .Goods}}<tr><td><a href="/markets?market={{$.Waypoint}}&amp;good={{.Good}}#prices" title="Price history">{{.Good}}</a></td><td>{{.Kind}}</td><td>{{.Buy}}</td><td>{{.Sell}}</td><td>{{.Supply}}</td><td>{{.Volume}}</td></tr>
-    {{end}}</tbody>
-  </table></div>{{end}}
-</section>{{end}}
+{{define "market-head"}}<tr><th><button type="button" class="sortkey" data-list-sortkey="good">Good</button></th><th><button type="button" class="sortkey" data-list-sortkey="market">Market</button></th><th>Kind</th><th class="num"><button type="button" class="sortkey" data-list-sortkey="buy">Buy</button></th><th class="num"><button type="button" class="sortkey" data-list-sortkey="sell">Sell</button></th><th>Supply</th><th class="col--wide num">Volume</th><th><button type="button" class="sortkey" data-list-sortkey="seen">Last seen</button></th><th class="col--wide">Watched by</th><th>Ships there</th></tr>{{end}}
 
-{{define "routes-section"}}<section class="routes" id="routes" aria-labelledby="routes-title">
-  <h2 id="routes-title">Routes</h2>
+{{define "market-row"}}<tr id="{{.ID}}" data-item data-search="{{.Search}}" data-good="{{.Good}}" data-market="{{.Waypoint}}" data-kind="{{.Kind}}" data-supply="{{.Supply}}" data-buy="{{.BuyRaw}}" data-sell="{{.SellRaw}}" data-seen="{{.SeenRaw}}" data-watched="{{if .Probe}}yes{{end}}" data-here="{{if .Ships}}yes{{end}}">
+  <td><a href="/markets/{{.Waypoint}}/{{.Good}}" title="Price history">{{.Good}}</a></td>
+  <td>{{.Waypoint}}</td>
+  <td>{{if eq .Kind "EXCHANGE"}}EXCH{{else}}{{.Kind}}{{end}}</td>
+  <td class="num">{{.Buy}}</td>
+  <td class="num">{{.Sell}}</td>
+  <td>{{.Supply}}</td>
+  <td class="col--wide num">{{.Volume}}</td>
+  <td>{{.Seen}}{{if .Stale}} <span class="badge market__stale">stale</span>{{end}}</td>
+  <td class="col--wide">{{if .Probe}}{{.Probe}}{{else}}—{{end}}</td>
+  <td>{{if .Ships}}{{.Ships}}{{else}}—{{end}}</td>
+</tr>{{end}}
+
+{{define "routes-section"}}<div id="routes">
   {{if .Rows}}<table class="result__table routes__table">
-    <thead><tr><th scope="col">Good</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Jobs</th><th scope="col">Units</th><th scope="col">Spent</th><th scope="col">Earned</th><th scope="col">Profit</th></tr></thead>
-    <tbody>
-    {{range .Rows}}<tr class="route{{if .Loss}} route--loss{{end}}"><td>{{.Good}}</td><td>{{.From}}</td><td>{{.To}}</td><td>{{.Jobs}}</td><td>{{.Units}}</td><td>{{.Spent}}</td><td>{{.Earned}}</td><td>{{.Profit}}</td></tr>
+    <thead><tr><th scope="col">Route</th><th scope="col">Ships on it now</th><th scope="col">Jobs</th><th scope="col">Units</th><th scope="col" class="col--wide">Spent</th><th scope="col" class="col--wide">Fuel</th><th scope="col">Profit</th></tr></thead>
+    <tbody data-list-items data-list-default="-profit">
+    {{range .Rows}}<tr class="route{{if .Loss}} route--loss{{end}}" data-item data-search="{{.Search}}" data-profit="{{.ProfitRaw}}" data-jobs="{{.JobsRaw}}" data-units="{{.UnitsRaw}}" data-active="{{if .Active}}yes{{end}}" data-loss="{{if .Loss}}yes{{end}}"><td><a href="{{.URL}}">{{.Good}}: {{.From}} → {{.To}}</a></td><td>{{.ShipsNow}}</td><td>{{.Jobs}}</td><td>{{.Units}}</td><td class="col--wide">{{.Spent}}</td><td class="col--wide">{{.Fuel}}</td><td>{{.Profit}}</td></tr>
     {{end}}</tbody>
   </table>{{else}}<p class="note">No trade has finished yet.</p>{{end}}
-</section>{{end}}
+</div>{{end}}
+
+{{define "history-chart"}}<section class="panel"><h2>{{.Title}}</h2><div class="chart"><div class="chart__plot" data-history="{{.ID}}"></div></div><script type="application/json" id="{{.ID}}">{{.Data}}</script></section>{{end}}

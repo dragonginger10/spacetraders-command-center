@@ -8,24 +8,24 @@ Say this to Open Code, changing the file name each time:
 
 | Done | File | What you get |
 | --- | --- | --- |
-| [ ] | 01-full-width.md | Pages fill the widescreen |
-| [ ] | 02-list-script.md | One shared search, filter and sort script |
-| [ ] | 03-keep-price-history.md | Prices kept until the server resets |
-| [ ] | 04-shipyard-tables.md | Database tables for ship prices and specs |
-| [ ] | 05-record-shipyards.md | Ship prices and specs get saved |
-| [ ] | 06-pacts-table.md | Pacts is a table |
-| [ ] | 07-pacts-filters.md | Pacts search, chips and sort |
-| [ ] | 08-sanctum-layout.md | New Sanctum order, 3 open pacts |
-| [ ] | 09-sanctum-fleet-filters.md | Fleet search, filters and sort |
-| [ ] | 10-bazaar-market-table.md | One market table |
-| [ ] | 11-bazaar-routes-table.md | Routes table with ships on each route |
-| [ ] | 12-history-chart.md | Reusable history chart |
-| [ ] | 13-good-detail.md | Click a good, see its history |
-| [ ] | 14-route-detail.md | Click a route, see its history |
-| [ ] | 15-shipyards-table.md | Shipyard price comparison |
-| [ ] | 16-ship-detail.md | Click a ship, see its specs |
-| [ ] | 17-ship-history.md | Ship price and supply charts |
-| [ ] | 18-release.md | Version 1.3.0, changelog, readme |
+| [x] | 01-full-width.md | Pages fill the widescreen |
+| [x] | 02-list-script.md | One shared search, filter and sort script |
+| [x] | 03-keep-price-history.md | Prices kept until the server resets |
+| [x] | 04-shipyard-tables.md | Database tables for ship prices and specs |
+| [x] | 05-record-shipyards.md | Ship prices and specs get saved |
+| [x] | 06-pacts-table.md | Pacts is a table |
+| [x] | 07-pacts-filters.md | Pacts search, chips and sort |
+| [x] | 08-sanctum-layout.md | New Sanctum order, 3 open pacts |
+| [x] | 09-sanctum-fleet-filters.md | Fleet search, filters and sort |
+| [x] | 10-bazaar-market-table.md | One market table |
+| [x] | 11-bazaar-routes-table.md | Routes table with ships on each route |
+| [x] | 12-history-chart.md | Reusable history chart |
+| [x] | 13-good-detail.md | Click a good, see its history |
+| [x] | 14-route-detail.md | Click a route, see its history |
+| [x] | 15-shipyards-table.md | Shipyard price comparison |
+| [x] | 16-ship-detail.md | Click a ship, see its specs |
+| [x] | 17-ship-history.md | Ship price and supply charts |
+| [x] | 18-release.md | Version 1.3.0, changelog, readme |
 
 Looks: `docs/superpowers/mockups/v1.3/*.html` (open in a browser).
 

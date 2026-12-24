@@ -246,6 +246,7 @@ func TestStaticServed(t *testing.T) {
 	e := newEnv(t)
 	assert.Equal(t, http.StatusOK, e.do("GET", "/static/theme.css", nil, nil).Code)
 	assert.Equal(t, http.StatusOK, e.do("GET", "/static/htmx.min.js", nil, nil).Code)
+	assert.Equal(t, http.StatusOK, e.do("GET", "/static/lists.js", nil, nil).Code)
 }
 
 func TestRedirectsToSetupWhenNoTokens(t *testing.T) {
@@ -681,7 +682,7 @@ func TestLayoutNav(t *testing.T) {
 		require.Equal(t, http.StatusOK, w.Code, page)
 		body := w.Body.String()
 		assert.Contains(t, body, "Command Center", page)
-		for _, src := range []string{"/static/htmx.min.js", "/static/uplot.iife.min.js", "/static/app.js"} {
+		for _, src := range []string{"/static/htmx.min.js", "/static/uplot.iife.min.js", "/static/app.js", "/static/lists.js"} {
 			assert.Contains(t, body, `<script src="`+src+`" defer></script>`, page)
 		}
 		assert.Contains(t, body, `<link rel="stylesheet" href="/static/uplot.min.css">`, page)

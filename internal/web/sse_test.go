@@ -157,6 +157,8 @@ func TestSSEContractSwap(t *testing.T) {
 	var p map[string]string
 	require.NoError(t, json.Unmarshal([]byte(ev.data), &p))
 	assert.Equal(t, "contract-c1", p["id"])
+	assert.True(t, strings.HasPrefix(p["html"], "<tr "), p["html"])
+	assert.Contains(t, p["html"], `data-state="ready open"`)
 	assert.Contains(t, p["html"], "bar--done")
 }
 

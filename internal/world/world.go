@@ -15,7 +15,6 @@ import (
 	"net/http"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/bus"
@@ -92,9 +91,10 @@ func (m Market) Fresh(now time.Time, maxAge time.Duration) bool {
 
 // Offer is one ship type a shipyard sells.
 type Offer struct {
-	Type, Name, Supply string
-	Price              int64
-	Priced             bool
+	Type, Name, Supply, Activity string
+	Price                        int64
+	Priced                       bool
+	Spec                         *ShipSpec
 }
 
 // Shipyard is a waypoint's shipyard. Priced is true when any offer has a price.
@@ -103,6 +103,13 @@ type Shipyard struct {
 	Offers    []Offer
 	FetchedAt time.Time
 	Priced    bool
+}
+
+// ShipPrice is one recorded price of a ship type at a shipyard.
+type ShipPrice struct {
+	Waypoint, Type, Supply, Activity string
+	At                               time.Time
+	Price                            int64
 }
 
 // Survey is a mining survey.
@@ -130,13 +137,6 @@ func (e *APIError) Error() string {
 // a priced market fetch is stored.
 const EventMarket = "market"
 
-// priceKeep is how long market_prices rows are kept; pruneEvery is how often
-// at most they are pruned.
-const (
-	priceKeep  = 48 * time.Hour
-	pruneEvery = time.Hour
-)
-
 // Options configures New.
 type Options struct {
 	Client *stapi.ClientWithResponses
@@ -153,10 +153,6 @@ type World struct {
 	// locks serialises check-then-fetch per key so concurrent callers of one
 	// key share one fetch while different keys fetch side by side.
 	locks keyLocks
-
-	pruneMu   sync.Mutex
-	lastPrune time.Time
-	prevPrune time.Time
 }
 
 // New returns a World.
@@ -404,7 +400,6 @@ func (w *World) fetchMarket(ctx context.Context, waypoint string) error {
 		return err
 	}
 	now := w.now()
-	prune := m.Priced && w.pruneDue(now)
 	err = w.tx(ctx, func(q *db.Queries) error {
 		if m.Priced {
 			if err := q.DeleteMarketGoods(ctx, waypoint); err != nil {
@@ -444,42 +439,15 @@ func (w *World) fetchMarket(ctx context.Context, waypoint string) error {
 		if err := q.PutMarketPricedAt(ctx, db.PutMarketPricedAtParams{PricedAt: sql.NullTime{Time: now, Valid: true}, Waypoint: waypoint}); err != nil {
 			return fmt.Errorf("store market priced at: %w", err)
 		}
-		if prune {
-			if err := q.PruneMarketPrices(ctx, now.Add(-priceKeep)); err != nil {
-				return fmt.Errorf("prune market prices: %w", err)
-			}
-		}
 		return nil
 	})
 	if err != nil {
-		if prune {
-			w.pruneUndo()
-		}
 		return err
 	}
 	if m.Priced && w.o.Bus != nil {
 		w.o.Bus.Publish(bus.Event{Type: EventMarket, Payload: waypoint})
 	}
 	return nil
-}
-
-// pruneDue reports whether the last prune is over pruneEvery old, and if so
-// marks now as the last prune so concurrent fetches do not prune twice.
-func (w *World) pruneDue(now time.Time) bool {
-	w.pruneMu.Lock()
-	defer w.pruneMu.Unlock()
-	if !w.lastPrune.IsZero() && now.Sub(w.lastPrune) <= pruneEvery {
-		return false
-	}
-	w.prevPrune, w.lastPrune = w.lastPrune, now
-	return true
-}
-
-// pruneUndo restores the last prune time after a prune that rolled back.
-func (w *World) pruneUndo() {
-	w.pruneMu.Lock()
-	defer w.pruneMu.Unlock()
-	w.lastPrune = w.prevPrune
 }
 
 // CachedMarket returns the stored copy of a waypoint's market and never
@@ -620,6 +588,7 @@ func (w *World) fetchShipyard(ctx context.Context, waypoint string) error {
 		return err
 	}
 	return w.tx(ctx, func(q *db.Queries) error {
+		now := w.now()
 		if y.Priced {
 			if err := q.DeleteShipyardShips(ctx, waypoint); err != nil {
 				return fmt.Errorf("clear shipyard ships: %w", err)
@@ -633,6 +602,22 @@ func (w *World) fetchShipyard(ctx context.Context, waypoint string) error {
 					Price:  sql.NullInt64{Int64: o.Price, Valid: true},
 					Supply: sql.NullString{String: o.Supply, Valid: true},
 				})
+				if err == nil {
+					err = q.InsertShipyardPrice(ctx, db.InsertShipyardPriceParams{
+						Waypoint: waypoint, Type: o.Type, At: now, Price: o.Price,
+						Supply: o.Supply, Activity: o.Activity,
+					})
+				}
+				if err == nil {
+					var raw []byte
+					if raw, err = json.Marshal(o.Spec); err == nil {
+						err = q.UpsertShipSpec(ctx, db.UpsertShipSpecParams{
+							Type: o.Type, Spec: string(raw), UpdatedAt: now,
+						})
+					} else {
+						err = fmt.Errorf("marshal ship spec: %w", err)
+					}
+				}
 			} else {
 				err = q.UpsertShipyardShipName(ctx, db.UpsertShipyardShipNameParams{Waypoint: waypoint, Type: o.Type, Name: o.Name})
 			}
@@ -640,11 +625,45 @@ func (w *World) fetchShipyard(ctx context.Context, waypoint string) error {
 				return fmt.Errorf("store shipyard ship: %w", err)
 			}
 		}
-		if err := q.PutShipyardFetch(ctx, db.PutShipyardFetchParams{Waypoint: waypoint, FetchedAt: w.now()}); err != nil {
+		if err := q.PutShipyardFetch(ctx, db.PutShipyardFetchParams{Waypoint: waypoint, FetchedAt: now}); err != nil {
 			return fmt.Errorf("store shipyard fetch: %w", err)
 		}
 		return nil
 	})
+}
+
+// ShipSpecs returns every recorded ship specification keyed by ship type.
+func (w *World) ShipSpecs(ctx context.Context) (map[string]ShipSpec, error) {
+	rows, err := w.q().ListShipSpecs(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("ship specs: %w", err)
+	}
+	out := make(map[string]ShipSpec, len(rows))
+	for _, r := range rows {
+		var spec ShipSpec
+		if err := json.Unmarshal([]byte(r.Spec), &spec); err != nil {
+			return nil, fmt.Errorf("decode ship spec %s: %w", r.Type, err)
+		}
+		out[r.Type] = spec
+	}
+	return out, nil
+}
+
+// ShipPrices returns the recorded price history of one ship type, ordered by
+// shipyard and time.
+func (w *World) ShipPrices(ctx context.Context, shipType string) ([]ShipPrice, error) {
+	rows, err := w.q().ShipyardPriceHistory(ctx, shipType)
+	if err != nil {
+		return nil, fmt.Errorf("ship prices: %w", err)
+	}
+	out := make([]ShipPrice, len(rows))
+	for i, r := range rows {
+		out[i] = ShipPrice{
+			Waypoint: r.Waypoint, Type: r.Type, At: r.At.UTC(), Price: r.Price,
+			Supply: r.Supply, Activity: r.Activity,
+		}
+	}
+	return out, nil
 }
 
 // JumpGate returns the waypoints a gate connects to, fetched once.

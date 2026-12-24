@@ -128,15 +128,48 @@ func TestLatestRouteResults(t *testing.T) {
 	assert.Equal(t, "failed", got["IRON X1-F6 X1-G7"].Outcome)
 }
 
+func TestRouteResults(t *testing.T) {
+	ctx := context.Background()
+	s := openTemp(t)
+	q := s.Q
+	off := tradeResult("ALUMINUM", "X1-F6", "X1-G7", "sell-off", tradeAt.Add(-4*time.Minute), 500)
+	off.Kind = "sell-off"
+	for _, r := range []db.InsertTradeResultParams{
+		tradeResult("ALUMINUM", "X1-F6", "X1-G7", "done", tradeAt.Add(-20*time.Minute), 1000),
+		tradeResult("ALUMINUM", "X1-F6", "X1-G7", "failed", tradeAt.Add(-5*time.Minute), 0),
+		tradeResult("ALUMINUM", "X1-F6", "X1-G7", "interrupted", tradeAt.Add(-10*time.Minute), 0),
+		tradeResult("IRON", "X1-F6", "X1-G7", "done", tradeAt.Add(-15*time.Minute), 0),
+		tradeResult("ALUMINUM", "X1-B2", "X1-G7", "done", tradeAt.Add(-12*time.Minute), 0),
+		tradeResult("ALUMINUM", "X1-F6", "X1-B2", "done", tradeAt.Add(-8*time.Minute), 0),
+		off,
+	} {
+		_, err := q.InsertTradeResult(ctx, r)
+		require.NoError(t, err)
+	}
+	rows, err := q.RouteResults(ctx, db.RouteResultsParams{
+		Good: "ALUMINUM", BuyMarket: "X1-F6", SellMarket: "X1-G7",
+	})
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	assert.Equal(t, "done", rows[0].Outcome)
+	assert.Equal(t, int64(1000), rows[0].Earned)
+	assert.Equal(t, "failed", rows[1].Outcome)
+	assert.True(t, rows[0].EndedAt.Before(rows[1].EndedAt), "oldest first")
+}
+
 func TestRouteTotals(t *testing.T) {
 	ctx := context.Background()
 	s := openTemp(t)
 	q := s.Q
 	off := tradeResult("IRON_ORE", "", "X1-A1", "sell-off", tradeAt, 500)
 	off.Kind = "sell-off"
+	first := tradeResult("ALUMINUM", "X1-F6", "X1-G7", "done", tradeAt.Add(-20*time.Minute), 3000)
+	first.SpentFuel = 25
+	second := tradeResult("ALUMINUM", "X1-F6", "X1-G7", "done", tradeAt.Add(-15*time.Minute), 2500)
+	second.SpentFuel = 50
 	for _, r := range []db.InsertTradeResultParams{
-		tradeResult("ALUMINUM", "X1-F6", "X1-G7", "done", tradeAt.Add(-20*time.Minute), 3000),
-		tradeResult("ALUMINUM", "X1-F6", "X1-G7", "done", tradeAt.Add(-15*time.Minute), 2500),
+		first,
+		second,
 		// Taken in hand mid-route: its goods are sold under a sell-off row, so
 		// counting it would show the route at a loss.
 		tradeResult("ALUMINUM", "X1-F6", "X1-G7", "interrupted", tradeAt.Add(-10*time.Minute), 0),
@@ -153,6 +186,7 @@ func TestRouteTotals(t *testing.T) {
 	assert.Equal(t, "X1-G7", rows[1].SellMarket)
 	assert.Equal(t, int64(2), rows[1].Jobs)
 	assert.Equal(t, int64(40), rows[1].Units)
-	assert.Equal(t, int64(4000), rows[1].Spent)
+	assert.Equal(t, int64(4075), rows[1].Spent)
+	assert.Equal(t, int64(75), rows[1].Fuel)
 	assert.Equal(t, int64(5500), rows[1].Earned)
 }

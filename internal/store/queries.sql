@@ -263,9 +263,6 @@ ON CONFLICT (waypoint, good, at) DO UPDATE SET
     purchase = excluded.purchase, sell = excluded.sell, supply = excluded.supply,
     activity = excluded.activity, volume = excluded.volume;
 
--- name: PruneMarketPrices :exec
-DELETE FROM market_prices WHERE at < sqlc.arg(before);
-
 -- name: MarketPriceHistory :many
 SELECT waypoint, good, at, purchase, sell, supply, activity, volume
 FROM market_prices
@@ -274,6 +271,32 @@ ORDER BY at;
 
 -- name: ClearMarketPrices :exec
 DELETE FROM market_prices;
+
+-- name: InsertShipyardPrice :exec
+INSERT INTO shipyard_prices (waypoint, type, at, price, supply, activity)
+VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT (waypoint, type, at) DO UPDATE SET
+    price = excluded.price, supply = excluded.supply, activity = excluded.activity;
+
+-- name: ShipyardPriceHistory :many
+SELECT waypoint, type, at, price, supply, activity
+FROM shipyard_prices
+WHERE type = ?
+ORDER BY waypoint, at;
+
+-- name: ClearShipyardPrices :exec
+DELETE FROM shipyard_prices;
+
+-- name: UpsertShipSpec :exec
+INSERT INTO ship_specs (type, spec, updated_at) VALUES (?, ?, ?)
+ON CONFLICT (type) DO UPDATE SET
+    spec = excluded.spec, updated_at = excluded.updated_at;
+
+-- name: ListShipSpecs :many
+SELECT type, spec, updated_at FROM ship_specs ORDER BY type;
+
+-- name: ClearShipSpecs :exec
+DELETE FROM ship_specs;
 
 -- name: ListProbePosts :many
 SELECT ship, waypoint, assigned_at FROM probe_posts ORDER BY ship;
@@ -340,11 +363,18 @@ SELECT good, buy_market, sell_market,
     CAST(COUNT(*) AS INTEGER) AS jobs,
     CAST(SUM(units_sold) AS INTEGER) AS units,
     CAST(SUM(spent_goods + spent_fuel) AS INTEGER) AS spent,
+    CAST(SUM(spent_fuel) AS INTEGER) AS fuel,
     CAST(SUM(earned) AS INTEGER) AS earned,
     CAST(MAX(id) AS INTEGER) AS last_id
 FROM trade_results WHERE kind = 'trade' AND outcome IN ('done', 'failed')
 GROUP BY good, buy_market, sell_market
 ORDER BY last_id DESC;
+
+-- name: RouteResults :many
+SELECT * FROM trade_results
+WHERE kind = 'trade' AND outcome IN ('done', 'failed')
+  AND good = sqlc.arg(good) AND buy_market = sqlc.arg(buy_market) AND sell_market = sqlc.arg(sell_market)
+ORDER BY ended_at;
 
 -- name: ClearTradeResults :exec
 DELETE FROM trade_results;
