@@ -1,0 +1,689 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The Sanctum D, half screen</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600&family=JetBrains+Mono:wght@400;700&display=swap">
+<style>
+body{margin:0;background:#212337}
+.app{background:#212337;color:#ebfafa;font:400 14px/1.5 'JetBrains Mono',monospace;min-height:100vh}
+.app *{box-sizing:border-box}
+a{color:#04d1f9;text-decoration:none}a:hover{color:#f265b5}
+h1,h2,h3{font-family:'Cinzel',serif;font-weight:600;letter-spacing:.05em;margin:0;line-height:1.2}
+h1{font-size:26px}h2{font-size:16px;color:#a48cf2}h3{font-size:15px}
+.top{display:flex;flex-wrap:wrap;gap:8px 28px;align-items:center;padding:12px 28px;background:#171928;border-bottom:1px solid #292e42;font-family:'Cinzel',serif}
+.top b{letter-spacing:.12em}.top span{color:#8b9ae0}.top .on{color:#ebfafa;border-bottom:1px solid #37f499}
+.top .who{margin-left:auto;font:12px 'JetBrains Mono',monospace}
+.main{padding:24px 28px;display:flex;flex-direction:column;gap:18px}
+.row{display:flex;gap:18px;align-items:flex-start}
+.col{display:flex;flex-direction:column;gap:16px;min-width:0}
+.grow{flex:1;min-width:0}
+.panel{background:#171928;border:1px solid #292e42;border-top-color:#5b5090;border-radius:3px;padding:16px 18px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.grid{display:grid;gap:14px;align-items:start}
+.muted{color:#8b9ae0}.green{color:#37f499}.cyan{color:#04d1f9}.yellow{color:#f1fc79}.orange{color:#f7c67f}.red{color:#f16c75}.pink{color:#f265b5}.purple{color:#a48cf2}
+.stat{font-size:40px;font-weight:700;color:#37f499;line-height:1.05}
+.badge{display:inline-block;padding:0 6px;border:1px solid currentColor;border-radius:2px;font-size:11px;text-transform:uppercase;white-space:nowrap}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.in{background:#171928;border:1px solid #7081d0;border-radius:2px;padding:6px 10px;color:#8b9ae0;white-space:nowrap}
+.search{flex:1;min-width:180px}
+.chip{border:1px solid #292e42;border-radius:14px;padding:4px 12px;color:#8b9ae0;white-space:nowrap}
+.chip.on{color:#37f499;border-color:#37f499}
+.btn{border:1px solid #37f499;color:#37f499;border-radius:2px;padding:4px 12px;white-space:nowrap;display:inline-block;background:transparent;font:inherit}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{color:#8b9ae0;font-weight:400;text-align:left;border-bottom:1px solid #5b5090;padding:6px 8px;white-space:nowrap}
+td{border-bottom:1px solid #292e42;padding:7px 8px;white-space:nowrap}
+.r{text-align:right}
+.bar{height:6px;background:#292e42;border-radius:1px}.bar i{display:block;height:6px}
+.line{display:flex;justify-content:space-between;gap:10px}
+.sel{background:#292e42}
+.made{color:#8b9ae0;font-size:12px}
+</style>
+</helmet>
+<div class="app">
+<div class="top">
+<b>Command Center</b>
+<span class="on">The Sanctum</span>
+<span>Pacts</span>
+<span>The Bazaar</span>
+<span>The Shipyards</span>
+<span>The Orrery</span>
+<span>The Chronicle</span>
+<span>The Annals</span>
+<span>Settings</span>
+<span class="who muted">DRAGON · made-up data</span>
+</div>
+<div class="main">
+<div class="row" style="align-items:stretch">
+<div class="col grow">
+<div class="panel">
+<div class="line">
+<h2>Treasury</h2>
+<div class="tools">
+<span class="chip">1h</span>
+<span class="chip on">24h</span>
+<span class="chip">All</span>
+</div>
+</div>
+<div class="tools" style="gap:18px;align-items:baseline">
+<div class="stat">1,482,930</div>
+<div class="muted">+38,400 per hour</div>
+</div>
+<svg viewBox="0 0 600 160" preserveAspectRatio="none" role="img" aria-label="Credits over 24 hours" style="width:100%;height:110px">
+<path d="M0 40H600M0 90H600M0 140H600" stroke="#292e42" fill="none"/>
+<path d="M0 138L60 128L130 130L200 104L280 98L350 76L430 70L510 40L600 24" stroke="#37f499" stroke-width="2" fill="none"/>
+</svg>
+</div>
+</div>
+<div class="col" style="width:290px;flex:none">
+<div class="panel">
+<h2>The Void</h2>
+<div class="muted">next reset in 6d 3h</div>
+<div class="line">
+<span>1. NEBULA</span>
+<span>9,210,000</span>
+</div>
+<div class="line">
+<span>2. ORION</span>
+<span>4,002,100</span>
+</div>
+<div class="line">
+<span class="green">3. DRAGON</span>
+<span>1,482,930</span>
+</div>
+<div class="line">
+<span>4. KESTREL</span>
+<span>990,400</span>
+</div>
+<span class="btn red">Still the Fleet</span>
+</div>
+</div>
+</div>
+<div class="line">
+<h2>Open Pacts</h2>
+<span class="muted">showing 3 of 4 · all pacts →</span>
+</div>
+<div class="panel">
+<table>
+<thead>
+<tr>
+<th>State</th>
+<th>Good</th>
+<th>To</th>
+<th>Progress</th>
+<th>Time left</th>
+<th class="r">Payout</th>
+<th>
+</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>
+<span class="badge green">Ready</span>
+</td>
+<td>FUEL</td>
+<td>B7</td>
+<td>
+<div style="min-width:80px">
+<div class="bar">
+<i style="width:100%;background:#f1fc79">
+</i>
+</div>40/40</div>
+</td>
+<td>1d 2h</td>
+<td class="r">22,900</td>
+<td>
+<span class="btn">Fulfill</span>
+</td>
+</tr>
+<tr>
+<td>
+<span class="badge cyan">Offered</span>
+</td>
+<td>IRON</td>
+<td>A1</td>
+<td>
+<div style="min-width:80px">
+<div class="bar">
+<i style="width:0%;background:#f1fc79">
+</i>
+</div>0/60</div>
+</td>
+<td>accept in 9h</td>
+<td class="r">40,200</td>
+<td>
+<span class="btn">Accept</span>
+</td>
+</tr>
+<tr>
+<td>
+<span class="badge yellow">Active</span>
+</td>
+<td>COPPER_ORE</td>
+<td>H55</td>
+<td>
+<div style="min-width:80px">
+<div class="bar">
+<i style="width:45%;background:#f1fc79">
+</i>
+</div>41/90</div>
+</td>
+<td>3d 4h</td>
+<td class="r">61,800</td>
+<td>
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="line">
+<h2>The Fleet Stirs · 18</h2>
+<span class="muted">18 shown</span>
+</div>
+<div class="tools">
+<div class="in search">Search name or location…</div>
+<div class="in">Role: all ▾</div>
+<div class="in">Status: all ▾</div>
+<div class="in">Mode: all ▾</div>
+<div class="in">Sort: name ▾</div>
+</div>
+<div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+<div class="panel">
+<div class="line">
+<h3>DRAGON-1</h3>
+<span class="badge green">auto</span>
+</div>
+<div>
+<span style="color:#f1fc79">Miner</span>
+</div>
+<div class="cyan">Extracting at the asteroid</div>
+<div class="muted">DOCKED · X1-DF44-B2</div>
+<div class="line muted">
+<span>Fuel</span>
+<span>73%</span>
+</div>
+<div class="bar">
+<i style="width:73%;background:#04d1f9">
+</i>
+</div>
+<div class="line muted">
+<span>Cargo</span>
+<span>23%</span>
+</div>
+<div class="bar">
+<i style="width:23%;background:#a48cf2">
+</i>
+</div>
+</div>
+<div class="panel">
+<div class="line">
+<h3>DRAGON-2</h3>
+<span class="badge green">auto</span>
+</div>
+<div>
+<span style="color:#f1fc79">Miner</span>
+</div>
+<div class="cyan">Extracting at the asteroid</div>
+<div class="muted">IN TRANSIT · X1-DF44-C3 · 2m 14s</div>
+<div class="line muted">
+<span>Fuel</span>
+<span>45%</span>
+</div>
+<div class="bar">
+<i style="width:45%;background:#04d1f9">
+</i>
+</div>
+<div class="line muted">
+<span>Cargo</span>
+<span>46%</span>
+</div>
+<div class="bar">
+<i style="width:46%;background:#a48cf2">
+</i>
+</div>
+</div>
+<div class="panel">
+<div class="line">
+<h3>DRAGON-3</h3>
+<span class="badge green">auto</span>
+</div>
+<div>
+<span style="color:#f7c67f">Hauler</span>
+</div>
+<div class="cyan">Carrying ore to market</div>
+<div class="muted">IN ORBIT · X1-DF44-D4</div>
+<div class="line muted">
+<span>Fuel</span>
+<span>100%</span>
+</div>
+<div class="bar">
+<i style="width:100%;background:#04d1f9">
+</i>
+</div>
+<div class="line muted">
+<span>Cargo</span>
+<span>69%</span>
+</div>
+<div class="bar">
+<i style="width:69%;background:#a48cf2">
+</i>
+</div>
+</div>
+<div class="panel">
+<div class="line">
+<h3>DRAGON-4</h3>
+<span class="badge green">auto</span>
+</div>
+<div>
+<span style="color:#04d1f9">Probe</span>
+</div>
+<div class="cyan">Watching prices</div>
+<div class="muted">DOCKED · X1-DF44-E5</div>
+<div class="line muted">
+<span>Fuel</span>
+<span class="red">17%</span>
+</div>
+<div class="bar">
+<i style="width:17%;background:#f16c75">
+</i>
+</div>
+<div class="line muted">
+<span>Cargo</span>
+<span>92%</span>
+</div>
+<div class="bar">
+<i style="width:92%;background:#a48cf2">
+</i>
+</div>
+</div>
+<div class="panel">
+<div class="line">
+<h3>DRAGON-5</h3>
+<span class="badge green">auto</span>
+</div>
+<div>
+<span style="color:#f1fc79">Miner</span>
+</div>
+<div class="cyan">Extracting at the asteroid</div>
+<div class="muted">IN TRANSIT · X1-DF44-H6 · 2m 14s</div>
+<div class="line muted">
+<span>Fuel</span>
+<span>62%</span>
+</div>
+<div class="bar">
+<i style="width:62%;background:#04d1f9">
+</i>
+</div>
+<div class="line muted">
+<span>Cargo</span>
+<span>14%</span>
+</div>
+<div class="bar">
+<i style="width:14%;background:#a48cf2">
+</i>
+</div>
+</div>
+<div class="panel">
+<div class="line">
+<h3>DRAGON-6</h3>
+<span class="badge green">auto</span>
+</div>
+<div>
+<span style="color:#a48cf2">Contractor</span>
+</div>
+<div class="cyan">Buying COPPER for the pact</div>
+<div class="muted">IN ORBIT · X1-DF44-J7</div>
+<div class="line muted">
+<span>Fuel</span>
+<span>88%</span>
+</div>
+<div class="bar">
+<i style="width:88%;background:#04d1f9">
+</i>
+</div>
+<div class="line muted">
+<span>Cargo</span>
+<span>37%</span>
+</div>
+<div class="bar">
+<i style="width:37%;background:#a48cf2">
+</i>
+</div>
+</div>
+<div class="panel">
+<div class="line">
+<h3>DRAGON-7</h3>
+<span class="badge orange">manual</span>
+</div>
+<div>
+<span style="color:#f1fc79">Miner</span>
+</div>
+<div class="cyan">Extracting at the asteroid</div>
+<div class="muted">DOCKED · X1-DF44-A8</div>
+<div class="line muted">
+<span>Fuel</span>
+<span>73%</span>
+</div>
+<div class="bar">
+<i style="width:73%;background:#04d1f9">
+</i>
+</div>
+<div class="line muted">
+<span>Cargo</span>
+<span>60%</span>
+</div>
+<div class="bar">
+<i style="width:60%;background:#a48cf2">
+</i>
+</div>
+</div>
+<div class="panel">
+<div class="line">
+<h3>DRAGON-8</h3>
+<span class="badge green">auto</span>
+</div>
+<div>
+<span style="color:#f1fc79">Miner</span>
+</div>
+<div class="cyan">Extracting at the asteroid</div>
+<div class="muted">IN TRANSIT · X1-DF44-B9 · 2m 14s</div>
+<div class="line muted">
+<span>Fuel</span>
+<span>45%</span>
+</div>
+<div class="bar">
+<i style="width:45%;background:#04d1f9">
+</i>
+</div>
+<div class="line muted">
+<span>Cargo</span>
+<span>83%</span>
+</div>
+<div class="bar">
+<i style="width:83%;background:#a48cf2">
+</i>
+</div>
+</div>
+<div class="panel">
+<div class="line">
+<h3>DRAGON-9</h3>
+<span class="badge green">auto</span>
+</div>
+<div>
+<span style="color:#f7c67f">Hauler</span>
+</div>
+<div class="cyan">Carrying ore to market</div>
+<div class="muted">IN ORBIT · X1-DF44-C1</div>
+<div class="line muted">
+<span>Fuel</span>
+<span>100%</span>
+</div>
+<div class="bar">
+<i style="width:100%;background:#04d1f9">
+</i>
+</div>
+<div class="line muted">
+<span>Cargo</span>
+<span>5%</span>
+</div>
+<div class="bar">
+<i style="width:5%;background:#a48cf2">
+</i>
+</div>
+</div>
+<div class="panel">
+<div class="line">
+<h3>DRAGON-A</h3>
+<span class="badge green">auto</span>
+</div>
+<div>
+<span style="color:#04d1f9">Probe</span>
+</div>
+<div class="cyan">Watching prices</div>
+<div class="muted">DOCKED · X1-DF44-D2</div>
+<div class="line muted">
+<span>Fuel</span>
+<span class="red">17%</span>
+</div>
+<div class="bar">
+<i style="width:17%;background:#f16c75">
+</i>
+</div>
+<div class="line muted">
+<span>Cargo</span>
+<span>28%</span>
+</div>
+<div class="bar">
+<i style="width:28%;background:#a48cf2">
+</i>
+</div>
+</div>
+<div class="panel">
+<div class="line">
+<h3>DRAGON-B</h3>
+<span class="badge green">auto</span>
+</div>
+<div>
+<span style="color:#f1fc79">Miner</span>
+</div>
+<div class="cyan">Extracting at the asteroid</div>
+<div class="muted">IN TRANSIT · X1-DF44-E3 · 2m 14s</div>
+<div class="line muted">
+<span>Fuel</span>
+<span>62%</span>
+</div>
+<div class="bar">
+<i style="width:62%;background:#04d1f9">
+</i>
+</div>
+<div class="line muted">
+<span>Cargo</span>
+<span>51%</span>
+</div>
+<div class="bar">
+<i style="width:51%;background:#a48cf2">
+</i>
+</div>
+</div>
+<div class="panel">
+<div class="line">
+<h3>DRAGON-C</h3>
+<span class="badge orange">manual</span>
+</div>
+<div>
+<span style="color:#a48cf2">Contractor</span>
+</div>
+<div class="cyan">Buying COPPER for the pact</div>
+<div class="muted">IN ORBIT · X1-DF44-H4</div>
+<div class="line muted">
+<span>Fuel</span>
+<span>88%</span>
+</div>
+<div class="bar">
+<i style="width:88%;background:#04d1f9">
+</i>
+</div>
+<div class="line muted">
+<span>Cargo</span>
+<span>74%</span>
+</div>
+<div class="bar">
+<i style="width:74%;background:#a48cf2">
+</i>
+</div>
+</div>
+<div class="panel">
+<div class="line">
+<h3>DRAGON-D</h3>
+<span class="badge green">auto</span>
+</div>
+<div>
+<span style="color:#f1fc79">Miner</span>
+</div>
+<div class="cyan">Extracting at the asteroid</div>
+<div class="muted">DOCKED · X1-DF44-J5</div>
+<div class="line muted">
+<span>Fuel</span>
+<span>73%</span>
+</div>
+<div class="bar">
+<i style="width:73%;background:#04d1f9">
+</i>
+</div>
+<div class="line muted">
+<span>Cargo</span>
+<span>97%</span>
+</div>
+<div class="bar">
+<i style="width:97%;background:#a48cf2">
+</i>
+</div>
+</div>
+<div class="panel">
+<div class="line">
+<h3>DRAGON-E</h3>
+<span class="badge green">auto</span>
+</div>
+<div>
+<span style="color:#f1fc79">Miner</span>
+</div>
+<div class="cyan">Extracting at the asteroid</div>
+<div class="muted">IN TRANSIT · X1-DF44-A6 · 2m 14s</div>
+<div class="line muted">
+<span>Fuel</span>
+<span>45%</span>
+</div>
+<div class="bar">
+<i style="width:45%;background:#04d1f9">
+</i>
+</div>
+<div class="line muted">
+<span>Cargo</span>
+<span>19%</span>
+</div>
+<div class="bar">
+<i style="width:19%;background:#a48cf2">
+</i>
+</div>
+</div>
+<div class="panel">
+<div class="line">
+<h3>DRAGON-F</h3>
+<span class="badge green">auto</span>
+</div>
+<div>
+<span style="color:#f7c67f">Hauler</span>
+</div>
+<div class="cyan">Carrying ore to market</div>
+<div class="muted">IN ORBIT · X1-DF44-B7</div>
+<div class="line muted">
+<span>Fuel</span>
+<span>100%</span>
+</div>
+<div class="bar">
+<i style="width:100%;background:#04d1f9">
+</i>
+</div>
+<div class="line muted">
+<span>Cargo</span>
+<span>42%</span>
+</div>
+<div class="bar">
+<i style="width:42%;background:#a48cf2">
+</i>
+</div>
+</div>
+<div class="panel">
+<div class="line">
+<h3>DRAGON-10</h3>
+<span class="badge green">auto</span>
+</div>
+<div>
+<span style="color:#04d1f9">Probe</span>
+</div>
+<div class="cyan">Watching prices</div>
+<div class="muted">DOCKED · X1-DF44-C8</div>
+<div class="line muted">
+<span>Fuel</span>
+<span class="red">17%</span>
+</div>
+<div class="bar">
+<i style="width:17%;background:#f16c75">
+</i>
+</div>
+<div class="line muted">
+<span>Cargo</span>
+<span>65%</span>
+</div>
+<div class="bar">
+<i style="width:65%;background:#a48cf2">
+</i>
+</div>
+</div>
+<div class="panel">
+<div class="line">
+<h3>DRAGON-11</h3>
+<span class="badge green">auto</span>
+</div>
+<div>
+<span style="color:#f1fc79">Miner</span>
+</div>
+<div class="cyan">Extracting at the asteroid</div>
+<div class="muted">IN TRANSIT · X1-DF44-D9 · 2m 14s</div>
+<div class="line muted">
+<span>Fuel</span>
+<span>62%</span>
+</div>
+<div class="bar">
+<i style="width:62%;background:#04d1f9">
+</i>
+</div>
+<div class="line muted">
+<span>Cargo</span>
+<span>88%</span>
+</div>
+<div class="bar">
+<i style="width:88%;background:#a48cf2">
+</i>
+</div>
+</div>
+<div class="panel">
+<div class="line">
+<h3>DRAGON-12</h3>
+<span class="badge green">auto</span>
+</div>
+<div>
+<span style="color:#a48cf2">Contractor</span>
+</div>
+<div class="cyan">Buying COPPER for the pact</div>
+<div class="muted">IN ORBIT · X1-DF44-E1</div>
+<div class="line muted">
+<span>Fuel</span>
+<span>88%</span>
+</div>
+<div class="bar">
+<i style="width:88%;background:#04d1f9">
+</i>
+</div>
+<div class="line muted">
+<span>Cargo</span>
+<span>10%</span>
+</div>
+<div class="bar">
+<i style="width:10%;background:#a48cf2">
+</i>
+</div>
+</div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+class Component extends DCLogic { renderVals() { return {}; } }
+</script>
+</body>
+</html>

@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ship detail, full screen</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600&family=JetBrains+Mono:wght@400;700&display=swap">
+<style>
+body{margin:0;background:#212337}
+.app{background:#212337;color:#ebfafa;font:400 14px/1.5 'JetBrains Mono',monospace;min-height:100vh}
+.app *{box-sizing:border-box}
+a{color:#04d1f9;text-decoration:none}a:hover{color:#f265b5}
+h1,h2,h3{font-family:'Cinzel',serif;font-weight:600;letter-spacing:.05em;margin:0;line-height:1.2}
+h1{font-size:26px}h2{font-size:16px;color:#a48cf2}h3{font-size:15px}
+.top{display:flex;flex-wrap:wrap;gap:8px 28px;align-items:center;padding:12px 28px;background:#171928;border-bottom:1px solid #292e42;font-family:'Cinzel',serif}
+.top b{letter-spacing:.12em}.top span{color:#8b9ae0}.top .on{color:#ebfafa;border-bottom:1px solid #37f499}
+.top .who{margin-left:auto;font:12px 'JetBrains Mono',monospace}
+.main{padding:24px 28px;display:flex;flex-direction:column;gap:18px}
+.row{display:flex;gap:18px;align-items:flex-start}
+.col{display:flex;flex-direction:column;gap:16px;min-width:0}
+.grow{flex:1;min-width:0}
+.panel{background:#171928;border:1px solid #292e42;border-top-color:#5b5090;border-radius:3px;padding:16px 18px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.grid{display:grid;gap:14px;align-items:start}
+.muted{color:#8b9ae0}.green{color:#37f499}.cyan{color:#04d1f9}.yellow{color:#f1fc79}.orange{color:#f7c67f}.red{color:#f16c75}.pink{color:#f265b5}.purple{color:#a48cf2}
+.stat{font-size:40px;font-weight:700;color:#37f499;line-height:1.05}
+.badge{display:inline-block;padding:0 6px;border:1px solid currentColor;border-radius:2px;font-size:11px;text-transform:uppercase;white-space:nowrap}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.in{background:#171928;border:1px solid #7081d0;border-radius:2px;padding:6px 10px;color:#8b9ae0;white-space:nowrap}
+.search{flex:1;min-width:180px}
+.chip{border:1px solid #292e42;border-radius:14px;padding:4px 12px;color:#8b9ae0;white-space:nowrap}
+.chip.on{color:#37f499;border-color:#37f499}
+.btn{border:1px solid #37f499;color:#37f499;border-radius:2px;padding:4px 12px;white-space:nowrap;display:inline-block;background:transparent;font:inherit}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{color:#8b9ae0;font-weight:400;text-align:left;border-bottom:1px solid #5b5090;padding:6px 8px;white-space:nowrap}
+td{border-bottom:1px solid #292e42;padding:7px 8px;white-space:nowrap}
+.r{text-align:right}
+.bar{height:6px;background:#292e42;border-radius:1px}.bar i{display:block;height:6px}
+.line{display:flex;justify-content:space-between;gap:10px}
+.sel{background:#292e42}
+.made{color:#8b9ae0;font-size:12px}
+</style>
+</helmet>
+<div class="app">
+<div class="top">
+<b>Command Center</b>
+<span>The Sanctum</span>
+<span>Pacts</span>
+<span>The Bazaar</span>
+<span class="on">The Shipyards</span>
+<span>The Orrery</span>
+<span>The Chronicle</span>
+<span>The Annals</span>
+<span>Settings</span>
+<span class="who muted">DRAGON · made-up data</span>
+</div>
+<div class="main">
+<div>
+<a href="shipyards-D-full.dc.html">← Back to the Shipyards</a>
+</div>
+<div class="line">
+<h1>Mining Drone</h1>
+<span class="btn">Buy at A2 · 48,900</span>
+</div>
+<div class="muted">A small unmanned ship fitted to extract ore. Cheapest right now: 45,200 at H55, but no ship of yours is there.</div>
+<div class="muted">You own 9.</div>
+<div class="grid" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+<div class="panel">
+<h2>Flight</h2>
+<div class="line">
+<span class="muted">Speed</span>
+<span>9</span>
+</div>
+<div class="line">
+<span class="muted">Fuel</span>
+<span>80</span>
+</div>
+<div class="line">
+<span class="muted">Engine</span>
+<span>Impulse Drive I</span>
+</div>
+</div>
+<div class="panel">
+<h2>Hold</h2>
+<div class="line">
+<span class="muted">Cargo</span>
+<span>15</span>
+</div>
+<div class="line">
+<span class="muted">Module slots</span>
+<span>2 of 3 used</span>
+</div>
+<div class="line">
+<span class="muted">Crew</span>
+<span>0</span>
+</div>
+</div>
+<div class="panel">
+<h2>Frame</h2>
+<div class="line">
+<span class="muted">Frame</span>
+<span>Drone</span>
+</div>
+<div class="line">
+<span class="muted">Mount points</span>
+<span>1 of 2 used</span>
+</div>
+<div class="line">
+<span class="muted">Condition</span>
+<span>100%</span>
+</div>
+</div>
+<div class="panel">
+<h2>Power</h2>
+<div class="line">
+<span class="muted">Reactor</span>
+<span>Chemical I</span>
+</div>
+<div class="line">
+<span class="muted">Output</span>
+<span>15</span>
+</div>
+<div class="line">
+<span class="muted">Parts draw</span>
+<span>3</span>
+</div>
+</div>
+</div>
+<div class="panel">
+<h2>Parts fitted</h2>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Kind</th>
+<th>Does</th>
+<th class="r">Needs power</th>
+<th class="r">Needs slots</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Mining Laser I</td>
+<td>mount</td>
+<td>strength 3</td>
+<td class="r">1</td>
+<td class="r">1</td>
+</tr>
+<tr>
+<td>Cargo Hold I</td>
+<td>module</td>
+<td>holds 15</td>
+<td class="r">1</td>
+<td class="r">1</td>
+</tr>
+<tr>
+<td>Mineral Processor I</td>
+<td>module</td>
+<td>refines ore</td>
+<td class="r">1</td>
+<td class="r">2</td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+<div class="panel">
+<h2>Same ship, every yard</h2>
+<table>
+<thead>
+<tr>
+<th>Yard</th>
+<th class="r">Price</th>
+<th class="r">vs cheapest</th>
+<th>Supply</th>
+<th>Seen</th>
+<th>
+</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>H55</td>
+<td class="r">45,200</td>
+<td class="r">
+<span class="green">cheapest</span>
+</td>
+<td>MODERATE</td>
+<td>3h</td>
+<td>
+<span class="muted">send a ship</span>
+</td>
+</tr>
+<tr>
+<td>A2</td>
+<td class="r">48,900</td>
+<td class="r">+3,700</td>
+<td>LIMITED</td>
+<td>now</td>
+<td>
+<span class="btn">Buy</span>
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="panel">
+<h2>Against other ships</h2>
+<table>
+<thead>
+<tr>
+<th>
+</th>
+<th class="r">Mining Drone</th>
+<th class="r">Siphon Drone</th>
+<th class="r">Surveyor</th>
+<th class="r">Light Hauler</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Best price</td>
+<td class="r">45,200</td>
+<td class="r">41,300</td>
+<td class="r">36,700</td>
+<td class="r">298,500</td>
+</tr>
+<tr>
+<td>Cargo</td>
+<td class="r">15</td>
+<td class="r">15</td>
+<td class="r">0</td>
+<td class="r">80</td>
+</tr>
+<tr>
+<td>Fuel</td>
+<td class="r">80</td>
+<td class="r">80</td>
+<td class="r">80</td>
+<td class="r">600</td>
+</tr>
+<tr>
+<td>Speed</td>
+<td class="r">9</td>
+<td class="r">9</td>
+<td class="r">9</td>
+<td class="r">15</td>
+</tr>
+<tr>
+<td>Mount points</td>
+<td class="r">2</td>
+<td class="r">2</td>
+<td class="r">2</td>
+<td class="r">1</td>
+</tr>
+<tr>
+<td>Can mine</td>
+<td class="r">ore</td>
+<td class="r">gas</td>
+<td class="r">surveys only</td>
+<td class="r">no</td>
+</tr>
+<tr>
+<td>Credits per cargo</td>
+<td class="r">3,013</td>
+<td class="r">2,753</td>
+<td class="r">—</td>
+<td class="r">3,731</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+<div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+<div class="panel">
+<div class="line">
+<h2>Price over time</h2>
+<span class="muted">since the reset</span>
+</div>
+<svg viewBox="0 0 600 160" preserveAspectRatio="none" role="img" aria-label="Price over time" style="width:100%;height:170px">
+<path d="M0 40H600M0 90H600M0 140H600" stroke="#292e42" fill="none"/>
+<path d="M0 100L75 100L150 82L225 82L300 66L375 74L450 56L525 56L600 48" stroke="#37f499" stroke-width="2" fill="none"/>
+<path d="M0 128L75 120L150 120L225 104L300 108L375 90L450 90L525 76L600 72" stroke="#04d1f9" stroke-width="2" fill="none"/>
+</svg>
+<div class="tools">
+<span style="color:#37f499">— A2</span>
+<span style="color:#04d1f9">— H55</span>
+</div>
+</div>
+<div class="panel">
+<div class="line">
+<h2>Supply over time</h2>
+<span class="muted">abundant at the top</span>
+</div>
+<svg viewBox="0 0 600 160" preserveAspectRatio="none" role="img" aria-label="Supply over time" style="width:100%;height:170px">
+<path d="M0 40H600M0 90H600M0 140H600" stroke="#292e42" fill="none"/>
+<path d="M0 60H220V90H430V120H600" stroke="#f1fc79" stroke-width="2" fill="none"/>
+<path d="M0 90H600" stroke="#f265b5" stroke-width="2" fill="none"/>
+</svg>
+<div class="tools">
+<span style="color:#f1fc79">— A2</span>
+<span style="color:#f265b5">— H55</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+class Component extends DCLogic { renderVals() { return {}; } }
+</script>
+</body>
+</html>
