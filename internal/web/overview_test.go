@@ -107,7 +107,8 @@ func TestOverviewFleetFilters(t *testing.T) {
 	}
 	assert.Contains(t, body, `<select data-list-filter="status" aria-label="Status">`)
 	for _, s := range []string{
-		`<option value="">All</option>`,
+		`<option value="">All statuses</option>`,
+		`<option value="">All modes</option>`,
 		`<option value="DOCKED">Docked</option>`,
 		`<option value="IN_ORBIT">In orbit</option>`,
 		`<option value="IN_TRANSIT">In transit</option>`,

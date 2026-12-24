@@ -139,7 +139,8 @@ func TestBazaarFilters(t *testing.T) {
 	assert.Contains(t, body, `data-list-search placeholder="Search good, market or ship…"`)
 	assert.Contains(t, body, `<select data-list-filter="kind" aria-label="Kind">`)
 	for _, s := range []string{
-		`<option value="">All</option>`,
+		`<option value="">All kinds</option>`,
+		`<option value="">All supply levels</option>`,
 		`<option value="IMPORT">IMPORT</option>`,
 		`<option value="EXPORT">EXPORT</option>`,
 		`<option value="EXCHANGE">EXCHANGE</option>`,
@@ -159,7 +160,10 @@ func TestBazaarFilters(t *testing.T) {
 	assert.Contains(t, body, `<button type="button" class="chip" data-list-chip="kind" value="EXPORT" aria-pressed="false">Exports</button>`)
 	assert.Contains(t, body, `<select data-list-filter="watched" aria-label="Watched">`)
 	assert.Contains(t, body, `<select data-list-filter="here" aria-label="Ships there">`)
-	assert.Equal(t, 2, strings.Count(body, `<option value="yes">Yes</option>`))
+	assert.Contains(t, body, `<option value="">Watched: any</option>`)
+	assert.Contains(t, body, `<option value="yes">Watched: yes</option>`)
+	assert.Contains(t, body, `<option value="">Ships there: any</option>`)
+	assert.Contains(t, body, `<option value="yes">Ships there: yes</option>`)
 	assert.Contains(t, body, `<tbody data-swap-list="market" data-list-items data-list-default="good">`)
 	for _, k := range []string{"good", "market", "buy", "sell", "seen"} {
 		assert.Contains(t, body, `<button type="button" class="sortkey" data-list-sortkey="`+k+`">`)

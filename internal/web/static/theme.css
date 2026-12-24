@@ -267,6 +267,13 @@ button.red:hover:not(:disabled) { background: var(--red); color: var(--bg-dark);
 /* Pacts and Chronicle pages. */
 .pacts__summary { margin: 0 0 1rem; color: var(--muted); }
 .pacts td { white-space: nowrap; }
+/* A pact's percentage sits on its bar. The fill is faint so the text stays readable. */
+.pacts__progress { min-width: 9rem; }
+.pacts__progress .bar::before, .pacts__progress .bar::after { top: 0; height: 100%; margin: 0; }
+.pacts__progress .bar::before { right: 0; }
+.pacts__progress .bar::after { width: calc(100% * clamp(0, var(--pct, 0), 100) / 100); background: color-mix(in srgb, var(--bar-c) 35%, transparent); }
+.pacts__progress .bar__label { left: 0; width: 100%; text-align: center; }
+.pacts__progress .bar--empty::after { width: 100%; background: none; box-shadow: none; text-align: center; }
 .pacts--compact .col--wide { display: none; }
 @media (max-width: 70rem) { .col--wide { display: none; } }
 .chronicle { list-style: none; margin: 1rem 0 0; padding: 0; }
@@ -337,7 +344,7 @@ body[data-nav="sanctum"] .pacts tr[data-state~="fulfilled"] { display: none; }
 .result__table.bazaar__table .num { text-align: right; }
 
 /* The Shipyards: one price comparison table. */
-.result__table.shipyards__table td { white-space: nowrap; }
+.result__table.shipyards__table td, .result__table.shipyards__table th { white-space: nowrap; overflow-wrap: normal; }
 .result__table.shipyards__table .num { text-align: right; }
 .shipyards__table form.act { margin-top: 0; }
 .shipyards__table form.act button { margin-top: 0; }
