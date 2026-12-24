@@ -18,6 +18,10 @@ Widescreen tables.
 
 Travel between systems and the galaxy map.
 
+## v1.2.7
+
+- **Surveyor role.** A ship with a surveyor mount and no mining laser surveys the mining site after every cooldown, and your Miners use the surveys. You buy the ship. If you saved Settings before, tick Surveyor under auto-assign.
+
 ## v1.2.6
 
 - **Siphon drones work.** A ship with a gas siphon and no mining laser gets the Miner role and siphons at the gas giant nearest your headquarters.

@@ -32,7 +32,7 @@ const arrivalSlack = time.Second
 // Plan returns the next move for a ship with the given role.
 func Plan(role string, s Snapshot) Move {
 	switch role {
-	case control.RoleMiner, control.RoleHauler, control.RoleContractor, control.RoleProbe, control.RoleTrader:
+	case control.RoleMiner, control.RoleHauler, control.RoleContractor, control.RoleProbe, control.RoleTrader, control.RoleSurveyor:
 	default:
 		return Move{Op: OpIdle, Step: "idle", Detail: "Unbound."}
 	}
@@ -51,6 +51,8 @@ func Plan(role string, s Snapshot) Move {
 		return planTrader(s)
 	case control.RoleHauler:
 		return planHauler(s)
+	case control.RoleSurveyor:
+		return planSurveyor(s)
 	default:
 		return planContractor(s)
 	}
@@ -340,7 +342,7 @@ func mine(s Snapshot, prefer string) Move {
 		return move
 	}
 	live := liveSurveys(s, site.Symbol)
-	if len(live) == 0 && slices.ContainsFunc(s.Ship.Mounts, func(m fleet.Mount) bool { return strings.HasPrefix(m.Symbol, "MOUNT_SURVEYOR") }) {
+	if len(live) == 0 && hasSurveyor(s.Ship) {
 		move.Op, move.Step, move.Detail = OpSurvey, "survey", "Surveying "+site.Symbol+"."
 	} else {
 		move.Op, move.Survey = OpExtract, bestSurvey(s, live, prefer)
