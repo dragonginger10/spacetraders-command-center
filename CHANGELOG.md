@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.3.1
+
+- **Shipyards at half screen.** Column headers no longer wrap letter by letter. The table's buy button now just says Buy.
+- **Filter names.** Each filter says what it filters, not just "All".
+- **Pacts progress.** The percentage sits on its bar.
+
 ## v1.3.0
 
 Widescreen tables.

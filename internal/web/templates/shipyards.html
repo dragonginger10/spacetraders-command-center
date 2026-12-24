@@ -9,11 +9,11 @@
   <div class="tools">
     <input type="search" data-list-search placeholder="Search ship type, name, yard or part…">
     <select data-list-filter="yard" aria-label="Yard">
-      <option value="">All</option>
+      <option value="">All yards</option>
       {{range .Yards}}<option value="{{.}}">{{.}}</option>{{end}}
     </select>
     <select data-list-filter="supply" aria-label="Supply">
-      <option value="">All</option>
+      <option value="">All supply levels</option>
       <option value="SCARCE">SCARCE</option>
       <option value="LIMITED">LIMITED</option>
       <option value="MODERATE">MODERATE</option>
@@ -56,7 +56,7 @@
           <td>{{if .Ship}}<form class="act" method="post" action="/ships/{{.Ship}}/act/purchase-ship" hx-post="/ships/{{.Ship}}/act/purchase-ship" hx-target="#action-result" hx-swap="outerHTML" hx-confirm="Buy {{.Type}} at {{.Yard}}{{if .Priced}} for {{commas .Price}} credits{{end}}?">
             <input type="hidden" name="type" value="{{.Type}}">
             <input type="hidden" name="waypoint" value="{{.Yard}}">
-            <button type="submit">Buy {{.Type}}{{if .Priced}} for {{commas .Price}}{{end}}</button>
+            <button type="submit">Buy</button>
           </form>{{else}}<span class="muted">send a ship</span>{{end}}</td>
         </tr>
         {{end}}
