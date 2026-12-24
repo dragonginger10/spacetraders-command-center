@@ -2,6 +2,7 @@ package web
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -133,6 +134,10 @@ type contractCardView struct {
 	// CanAccept: not accepted and not expired. CanFulfill: accepted, not
 	// fulfilled or expired, and every delivery made.
 	CanAccept, CanFulfill bool
+	State, StateTags      string
+	Priority              int
+	Payout                int64
+	Search, Left          string
 }
 
 func rfc(t time.Time) string {
@@ -163,7 +168,37 @@ func contractCard(c fleet.Contract, now time.Time) contractCardView {
 	}
 	v.CanAccept = !c.Accepted && !v.Expired
 	v.CanFulfill = c.Accepted && !c.Fulfilled && !v.Expired && allDone
+	v.Payout = c.OnAccepted + c.OnFulfilled
+	fields := []string{c.Type, c.Faction}
+	for _, d := range c.Deliver {
+		fields = append(fields, d.Good, d.Destination)
+	}
+	v.Search = strings.Join(fields, " ")
+	switch {
+	case c.Fulfilled:
+		v.State, v.StateTags, v.Priority = "Fulfilled", "fulfilled", 5
+	case v.Expired:
+		v.State, v.StateTags, v.Priority = "Expired", "expired", 4
+	case v.CanFulfill:
+		v.State, v.StateTags, v.Priority = "Ready", "ready open", 1
+	case !c.Accepted:
+		v.State, v.StateTags, v.Priority = "Offered", "offered open", 2
+	default:
+		v.State, v.StateTags, v.Priority = "Active", "active open", 3
+	}
+	left := c.Deadline
+	if v.State == "Offered" {
+		left = c.AcceptBy
+	}
+	v.Left = unix(left)
 	return v
+}
+
+func unix(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return strconv.FormatInt(t.Unix(), 10)
 }
 
 type leaderView struct {

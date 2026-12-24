@@ -60,6 +60,88 @@ func TestContractsEmpty(t *testing.T) {
 	require.Equal(t, 200, w.Code)
 	assert.Contains(t, w.Body.String(), "No pacts are sealed.")
 	assert.Contains(t, w.Body.String(), `data-open-count="0"`)
+	assert.Contains(t, w.Body.String(), `<tr class="empty"><td colspan="9">No pacts are sealed.</td></tr>`)
+}
+
+func TestContractCardStates(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	now := time.Now()
+	acceptBy := now.Add(time.Hour)
+	deadline := now.Add(48 * time.Hour)
+	expiredDeadline := now.Add(-time.Hour)
+	deliver := func(done int) []fleet.Delivery {
+		return []fleet.Delivery{{Good: "IRON_ORE", Destination: "X1-TEST-A1", Required: 10, Fulfilled: done}}
+	}
+	contracts := []fleet.Contract{
+		{ID: "FULFILLED", Faction: "COSMIC", Type: "PROCUREMENT", Accepted: true, Fulfilled: true,
+			Deadline: deadline, AcceptBy: acceptBy, OnAccepted: 1500, OnFulfilled: 9000, Deliver: deliver(10)},
+		{ID: "EXPIRED", Faction: "COSMIC", Type: "PROCUREMENT", Accepted: true,
+			Deadline: expiredDeadline, AcceptBy: acceptBy, OnAccepted: 1500, OnFulfilled: 9000, Deliver: deliver(10)},
+		{ID: "READY", Faction: "COSMIC", Type: "PROCUREMENT", Accepted: true,
+			Deadline: deadline, AcceptBy: acceptBy, OnAccepted: 1500, OnFulfilled: 9000, Deliver: deliver(10)},
+		{ID: "OFFERED", Faction: "COSMIC", Type: "PROCUREMENT",
+			Deadline: deadline, AcceptBy: acceptBy, OnAccepted: 1500, OnFulfilled: 9000, Deliver: deliver(4)},
+		{ID: "ACTIVE", Faction: "COSMIC", Type: "PROCUREMENT", Accepted: true,
+			Deadline: deadline, AcceptBy: acceptBy, OnAccepted: 1500, OnFulfilled: 9000, Deliver: deliver(4)},
+	}
+	e.state.SetContracts(contracts, now)
+	body := e.do("GET", "/contracts", nil, nil).Body.String()
+	cases := []struct {
+		id, state, tags, left string
+		priority              int
+	}{
+		{"FULFILLED", "Fulfilled", "fulfilled", fmt.Sprintf("%d", deadline.Unix()), 5},
+		{"EXPIRED", "Expired", "expired", fmt.Sprintf("%d", expiredDeadline.Unix()), 4},
+		{"READY", "Ready", "ready open", fmt.Sprintf("%d", deadline.Unix()), 1},
+		{"OFFERED", "Offered", "offered open", fmt.Sprintf("%d", acceptBy.Unix()), 2},
+		{"ACTIVE", "Active", "active open", fmt.Sprintf("%d", deadline.Unix()), 3},
+	}
+	for _, tc := range cases {
+		t.Run(tc.state, func(t *testing.T) {
+			var c fleet.Contract
+			for _, x := range contracts {
+				if x.ID == tc.id {
+					c = x
+				}
+			}
+			v := contractCard(c, now)
+			assert.Equal(t, tc.state, v.State)
+			assert.Equal(t, tc.tags, v.StateTags)
+			assert.Equal(t, tc.priority, v.Priority)
+			assert.EqualValues(t, 10500, v.Payout)
+			assert.Equal(t, "PROCUREMENT COSMIC IRON_ORE X1-TEST-A1", v.Search)
+			assert.Equal(t, tc.left, v.Left)
+
+			start := strings.Index(body, `<tr id="contract-`+tc.id+`"`)
+			require.GreaterOrEqual(t, start, 0, tc.id)
+			row := body[start:]
+			row = row[:strings.Index(row, "</tr>")]
+			assert.Contains(t, row, `data-item`)
+			assert.Contains(t, row, fmt.Sprintf(`data-state="%s"`, tc.tags))
+			assert.Contains(t, row, fmt.Sprintf(`data-priority="%d"`, tc.priority))
+			assert.Contains(t, row, fmt.Sprintf(`data-left="%s"`, tc.left))
+			assert.Contains(t, row, `data-payout="10500"`)
+			assert.Contains(t, row, `data-faction="COSMIC"`)
+			assert.Contains(t, row, `data-search="PROCUREMENT COSMIC IRON_ORE X1-TEST-A1"`)
+			assert.Contains(t, row, fmt.Sprintf(`<span class="badge badge--%s">%s</span>`, tc.state, tc.state))
+			assert.Contains(t, row, `>10,500</td>`)
+			assert.Contains(t, row, `bar bar--pact`)
+			progress := "4 / 10"
+			if tc.state == "Fulfilled" || tc.state == "Expired" || tc.state == "Ready" {
+				progress = "10 / 10"
+			}
+			assert.Contains(t, row, progress)
+			switch tc.state {
+			case "Offered":
+				assert.Contains(t, row, fmt.Sprintf(`accept in <span class="countdown" data-countdown="%s">`, rfc(acceptBy)))
+			case "Ready", "Active":
+				assert.Contains(t, row, fmt.Sprintf(`<span class="countdown" data-countdown="%s">`, rfc(deadline)))
+			default:
+				assert.Contains(t, row, `>—</td>`)
+			}
+		})
+	}
 }
 
 func TestContractsRedirectsBeforeSetup(t *testing.T) {
@@ -340,6 +422,8 @@ func TestExpiredInSwap(t *testing.T) {
 	var p map[string]string
 	require.NoError(t, json.Unmarshal([]byte(ev.data), &p))
 	assert.Equal(t, "contract-late", p["id"])
+	assert.True(t, strings.HasPrefix(p["html"], "<tr "), p["html"])
+	assert.Contains(t, p["html"], `data-state="expired"`)
 	assert.Contains(t, p["html"], ">Expired</span>")
 }
 
@@ -353,20 +437,22 @@ func TestFulfilledHiddenOnSanctum(t *testing.T) {
 	ev := c.next(t)
 	var p map[string]string
 	require.NoError(t, json.Unmarshal([]byte(ev.data), &p))
-	assert.Regexp(t, `class="[^"]*\bcontract--done\b`, p["html"])
+	assert.Regexp(t, `^<tr id="contract-won"[^>]*\bdata-state="fulfilled"`, p["html"])
 
 	css, err := fs.ReadFile(staticFS, "static/theme.css")
 	require.NoError(t, err)
-	assert.Regexp(t, `body\[data-nav="sanctum"\] \.contract--done\s*\{\s*display:\s*none;?\s*\}`, string(css))
+	assert.Regexp(t, `body\[data-nav="sanctum"\] \.pacts tr\[data-state~="fulfilled"\]\s*\{\s*display:\s*none;?\s*\}`, string(css))
+	assert.Regexp(t, `body\[data-nav="sanctum"\] \.pacts form\s*\{\s*display:\s*none;?\s*\}`, string(css))
 
-	// The Pacts page still shows it; an open pact has no done class.
+	// The Pacts page still shows it; an open pact is active, not fulfilled.
 	e.state.SetContracts([]fleet.Contract{
 		{ID: "won", Accepted: true, Fulfilled: true, Deadline: time.Now().Add(time.Hour)},
-		{ID: "open", Accepted: true, Deadline: time.Now().Add(time.Hour)},
+		{ID: "open", Accepted: true, Deadline: time.Now().Add(time.Hour),
+			Deliver: []fleet.Delivery{{Good: "IRON_ORE", Required: 10, Fulfilled: 1}}},
 	}, time.Now())
 	page := e.do("GET", "/contracts", nil, nil).Body.String()
 	assert.Contains(t, page, `id="contract-won"`)
-	assert.NotRegexp(t, `class="[^"]*contract--done[^"]*" id="contract-open"`, page)
+	assert.Contains(t, page, `<tr id="contract-open" data-item data-state="active open"`)
 }
 
 // loadContracts fills State's pacts from the fake, as the refresher would.

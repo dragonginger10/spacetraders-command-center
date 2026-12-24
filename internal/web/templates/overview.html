@@ -26,9 +26,14 @@
 
   <section class="sanctum__section">
     <h2 class="section-title">Open Pacts</h2>
-    <div class="cards" data-swap-list="contract">
-      {{range .Contracts}}{{template "contract-card" .}}
-      {{else}}<p class="empty">No pacts are sealed.</p>{{end}}
+    <div class="annals__scroll">
+      <table class="result__table pacts">
+        <thead>{{template "pacts-head"}}</thead>
+        <tbody data-swap-list="contract">
+          {{range .Contracts}}{{template "contract-card" .}}
+          {{else}}<tr class="empty"><td colspan="9">No pacts are sealed.</td></tr>{{end}}
+        </tbody>
+      </table>
     </div>
   </section>
 

@@ -312,10 +312,21 @@
     const list = el.parentElement && el.parentElement.closest("[data-swap-list]");
     el.remove();
     if (list && !list.querySelector(":scope > [id]")) {
-      const p = document.createElement("p");
-      p.className = "empty";
-      p.textContent = EMPTY[list.dataset.swapList] || "";
-      list.append(p);
+      const text = EMPTY[list.dataset.swapList] || "";
+      if (list.tagName === "TBODY") {
+        const tr = document.createElement("tr");
+        tr.className = "empty";
+        const td = document.createElement("td");
+        td.colSpan = 9;
+        td.textContent = text;
+        tr.append(td);
+        list.append(tr);
+      } else {
+        const p = document.createElement("p");
+        p.className = "empty";
+        p.textContent = text;
+        list.append(p);
+      }
     }
     changed();
   }

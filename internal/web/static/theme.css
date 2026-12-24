@@ -233,6 +233,10 @@ button.red:hover:not(:disabled) { background: var(--red); color: var(--bg-dark);
 .badge--control { color: var(--orange); border-color: var(--orange); }
 .badge--auto { color: var(--green); border-color: var(--green); }
 .badge--manual { color: var(--orange); border-color: var(--orange); }
+.badge--Ready { color: var(--green); border-color: var(--green); }
+.badge--Offered { color: var(--cyan); border-color: var(--cyan); }
+.badge--Active { color: var(--yellow); border-color: var(--yellow); }
+.badge--Expired { color: var(--red); border-color: var(--red); }
 .strip__pause { margin-top: .75rem; }
 .chron { padding: .25rem 0; list-style: none; }
 .chron__time { color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -250,6 +254,8 @@ button.red:hover:not(:disabled) { background: var(--red); color: var(--bg-dark);
 
 /* Pacts and Chronicle pages. */
 .pacts__summary { margin: 0 0 1rem; color: var(--muted); }
+.pacts td { white-space: nowrap; }
+@media (max-width: 70rem) { .col--wide { display: none; } }
 .chronicle { list-style: none; margin: 1rem 0 0; padding: 0; }
 .chronicle__filters { display: flex; flex-wrap: wrap; gap: .6rem; }
 .chronicle__filters input, .chronicle__filters select, .chronicle__filters button { background: var(--bg-dark); color: var(--fg); border: 1px solid var(--muted); border-radius: 2px; padding: .35rem .6rem; font: inherit; }
@@ -303,9 +309,8 @@ button.red:hover:not(:disabled) { background: var(--red); color: var(--bg-dark);
 
 /* Pacts: accept and fulfill live on the Pacts page; the Sanctum lists
    open pacts only, so a pact fulfilled while it is open there is hidden. */
-.contract__acts { display: flex; gap: .6rem; margin-top: .75rem; }
-body[data-nav="sanctum"] .contract__acts { display: none; }
-body[data-nav="sanctum"] .contract--done {display:none}
+body[data-nav="sanctum"] .pacts form { display: none; }
+body[data-nav="sanctum"] .pacts tr[data-state~="fulfilled"] { display: none; }
 
 /* The Bazaar: one section per market; numbers line up on the right. */
 .market { margin: 1.25rem 0; }

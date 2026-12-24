@@ -18,26 +18,26 @@
   <div class="bar bar--cooldown" style="--pct:{{.CooldownPct}}" data-cooldown-end="{{.CooldownEnd}}" data-cooldown-total="{{.CooldownTotal}}"><span class="bar__label"></span></div>{{end}}
 </article>{{end}}
 
-{{define "contract-card"}}<article class="panel contract{{if .Fulfilled}} contract--done{{end}}" id="{{.ID}}">
-  <h3 class="contract__title">{{.Type}} <span class="contract__faction">{{.Faction}}</span></h3>
-  <p class="contract__state">{{if .Fulfilled}}Fulfilled{{else if .Accepted}}Accepted{{else}}Awaiting acceptance{{end}}{{if .Expired}} <span class="badge badge--error">Expired</span>{{end}}</p>
-  {{if and .Deadline (not .Fulfilled)}}<p>Deadline <span class="countdown" data-countdown="{{.Deadline}}"></span></p>{{end}}
-  {{if and .AcceptBy (not .Accepted)}}<p>Accept within <span class="countdown" data-countdown="{{.AcceptBy}}"></span></p>{{end}}
-  <p>Payment {{commas .OnAccepted}} on acceptance, {{commas .OnFulfilled}} on completion</p>
-  {{range .Deliver}}<p class="contract__good">{{.Done}} / {{.Required}} {{.Good}} → {{.Destination}}</p>
-  <div class="bar bar--pact{{if .Complete}} bar--done{{end}}{{if .Empty}} bar--empty{{end}}" style="--pct:{{.Pct}}"><span class="bar__label">{{.Label}}</span></div>
-  {{end}}
-  {{- if or .CanAccept .CanFulfill}}
-  <div class="contract__acts">
+{{define "pacts-head"}}<tr><th>State</th><th class="col--wide">Type</th><th class="col--wide">Faction</th><th>Good</th><th>To</th><th>Progress</th><th>Time left</th><th>Payout</th><th></th></tr>{{end}}
+
+{{define "contract-card"}}<tr id="{{.ID}}" data-item data-state="{{.StateTags}}" data-priority="{{.Priority}}" data-search="{{.Search}}" data-faction="{{.Faction}}" data-left="{{.Left}}" data-payout="{{.Payout}}">
+  <td><span class="badge badge--{{.State}}">{{.State}}</span></td>
+  <td class="col--wide">{{.Type}}</td>
+  <td class="col--wide">{{.Faction}}</td>
+  <td>{{range .Deliver}}<div>{{.Good}}</div>{{end}}</td>
+  <td>{{range .Deliver}}<div>{{.Destination}}</div>{{end}}</td>
+  <td>{{range .Deliver}}<div class="pacts__progress">{{.Done}} / {{.Required}} <div class="bar bar--pact{{if .Complete}} bar--done{{end}}{{if .Empty}} bar--empty{{end}}" style="--pct:{{.Pct}}"><span class="bar__label">{{.Label}}</span></div></div>{{end}}</td>
+  <td>{{if eq .State "Offered"}}accept in <span class="countdown" data-countdown="{{.AcceptBy}}"></span>{{else if or (eq .State "Ready") (eq .State "Active")}}<span class="countdown" data-countdown="{{.Deadline}}"></span>{{else}}—{{end}}</td>
+  <td>{{commas .Payout}}</td>
+  <td>
     {{- if .CanAccept}}
     <form method="post" action="/contracts/{{.CID}}/accept" hx-post="/contracts/{{.CID}}/accept" hx-target="#action-result" hx-swap="outerHTML"><button type="submit">Accept</button></form>
     {{- end}}
     {{- if .CanFulfill}}
     <form method="post" action="/contracts/{{.CID}}/fulfill" hx-post="/contracts/{{.CID}}/fulfill" hx-target="#action-result" hx-swap="outerHTML"><button type="submit">Fulfill</button></form>
     {{- end}}
-  </div>
-  {{- end}}
-</article>{{end}}
+  </td>
+</tr>{{end}}
 
 {{define "status-strip"}}<section class="panel strip" id="status-strip">
   <h2>The Void</h2>
