@@ -1,5 +1,23 @@
 # Changelog
 
+## v1.3.0
+
+Widescreen tables.
+
+- **Full width pages.** Pages fill the widescreen, and a few cards no longer stretch across it. Forms stay readable.
+- **Sanctum.** The treasury sits beside The Void, open pacts come next (up to three, ready first, with a link to all pacts), then the fleet. The fleet has search, role, status and mode filters, and sort.
+- **Pacts as a table.** Each pact is one row with its state, goods, destinations, progress, time left and payout. Search, filter by faction and state, and sort; your choices are kept.
+- **The Bazaar as one table.** Every market's goods are rows with kind, buy and sell price, supply, volume, last seen, the probe watching it and ships there. Search, filter and sort.
+- **Routes table.** Routes show the ships on each one now, plus jobs, units, spent, fuel and profit, with search, sort and chips for active and losing routes.
+- **Good and route pages.** Click a good for its facts, price, supply, activity and volume charts, the same good at other markets and your trades there. Click a route for its profit, per-job charts and job history.
+- **Shipyards table.** One table compares every ship type at every yard: price, supply, cargo, fuel, speed, mounts, your ship there and last seen, with a buy button. Search, filter by yard, supply and tags, and sort.
+- **Ship pages.** Click a ship type for its specs and parts, how it compares with other ships, every yard's price and its price and supply history charts.
+- **Price history kept until reset.** Market and shipyard prices are no longer deleted after 48 hours. They stay until the next server reset.
+
+### After v1.3
+
+Travel between systems and the galaxy map.
+
 ## v1.2.6
 
 - **Siphon drones work.** A ship with a gas siphon and no mining laser gets the Miner role and siphons at the gas giant nearest your headquarters.
