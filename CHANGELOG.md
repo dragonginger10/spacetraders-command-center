@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.5
+
+- **XMPP sign-in.** The herald now logs in with SCRAM as well as PLAIN, accepts a `name@domain` username, and a failed test says why.
+
 ## v1.2.4
 
 - **See the XMPP URL as you type it.** The field under The Heralds now shows what you type. A saved URL is still never shown again.

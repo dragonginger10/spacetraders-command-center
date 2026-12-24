@@ -215,8 +215,8 @@ func TestSettingsXMPPTest(t *testing.T) {
 		want string
 	}{
 		{nil, "A test was sent."},
-		{&notify.XMPPError{Stage: notify.StageConnect, Err: errors.New("dial tcp 10.0.0.1:5223: refused")}, "The test could not be sent: connect."},
-		{&notify.XMPPError{Stage: notify.StageLogIn, Err: errors.New("x")}, "The test could not be sent: log in."},
+		{&notify.XMPPError{Stage: notify.StageConnect, Err: errors.New("dial tcp 10.0.0.1:5223: refused")}, "The test could not be sent: connect: dial tcp 10.0.0.1:5223: refused."},
+		{&notify.XMPPError{Stage: notify.StageLogIn, Err: errors.New("x")}, "The test could not be sent: log in: x."},
 		{notify.ErrNoHerald, "No herald is set; events are only logged."},
 	} {
 		e := newEnv(t)
@@ -225,7 +225,6 @@ func TestSettingsXMPPTest(t *testing.T) {
 		e.h = New(e.deps)
 		body := e.do("POST", "/settings/xmpp/test", url.Values{}, nil).Body.String()
 		assert.Contains(t, body, c.want)
-		assert.NotContains(t, body, "10.0.0.1", "only the stage is shown")
 	}
 }
 

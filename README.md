@@ -142,6 +142,8 @@ Notable events (a reset, a pact sealed, a ship bought, a ship stuck, a credit mi
 xmpps://user:password@host[:port]/recipient@host
 ```
 
+The app logs in with SCRAM (SHA-512, SHA-256 or SHA-1), or PLAIN when the server offers no SCRAM. The user is the part before the `@`; `name%40domain` also works, for when the XMPP domain is not the host you connect to. A failed **Send a test** says why.
+
 `xmpps://` uses TLS from the start (port 5223 by default); `xmpp://` uses STARTTLS (port 5222) and refuses a server that does not offer it. Each event opens one connection, logs in, sends one message and closes, within 20 seconds. A failed push is logged with the step that failed and dropped; it never slows automation. **Send a test** sends `Test from the command center.` and shows the result. **Dismiss** forgets the URL.
 
 The URL is encrypted with the token key, never sent to the browser and never logged. Messages are protected by TLS only: there is no end-to-end encryption (OMEMO).
