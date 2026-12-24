@@ -83,7 +83,7 @@ nav a[aria-current="page"]::after {
 .version { color: var(--muted); font-size: .7rem; white-space: nowrap; }
 
 /* Header and banners keep their height; main takes the rest of the page. */
-main { flex: 1 0 auto; width: 100%; max-width: 92rem; margin: 0 auto; padding: 2rem; }
+main { flex: 1 0 auto; width: 100%; padding: 2rem; }
 
 /* Type */
 h1, h2, h3 { font-family: var(--serif); font-weight: 600; letter-spacing: .05em; margin: 0 0 .9rem; line-height: 1.2; }
@@ -202,6 +202,7 @@ input, select {
 input:hover, select:hover { border-color: var(--muted); }
 input:focus, select:focus { outline: 1px solid var(--cyan); border-color: var(--cyan); box-shadow: 0 0 8px rgb(4 209 249 / .3); }
 input[type="checkbox"] { accent-color: var(--purple); margin-right: .4rem; }
+.grid input:not([type="checkbox"]), .grid select { max-width: 32rem; }
 button {
   justify-self: start; margin-top: 1rem; background: var(--purple); color: var(--bg-dark);
   border: 1px solid var(--purple); border-radius: 2px; padding: .6rem 1.2rem;
@@ -243,7 +244,7 @@ button.red:hover:not(:disabled) { background: var(--red); color: var(--bg-dark);
 .sanctum { display: grid; gap: 1.75rem; }
 .sanctum__section { display: grid; gap: 1rem; }
 .section-title { margin: 0; }
-.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1.25rem; align-items: start; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); gap: 1.25rem; align-items: start; }
 .cards > .empty { grid-column: 1 / -1; }
 .treasury__id { margin: 0 0 .75rem; }
 

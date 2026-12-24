@@ -8,7 +8,7 @@ Say this to Open Code, changing the file name each time:
 
 | Done | File | What you get |
 | --- | --- | --- |
-| [ ] | 01-full-width.md | Pages fill the widescreen |
+| [x] | 01-full-width.md | Pages fill the widescreen |
 | [ ] | 02-list-script.md | One shared search, filter and sort script |
 | [ ] | 03-keep-price-history.md | Prices kept until the server resets |
 | [ ] | 04-shipyard-tables.md | Database tables for ship prices and specs |
