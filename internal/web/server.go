@@ -113,7 +113,7 @@ func New(d Deps) http.Handler {
 	}
 	s := &server{Deps: d, pages: map[string]*template.Template{}}
 	funcs := templateFuncs()
-	for _, p := range []string{"setup", "overview", "settings", "contracts", "log", "ship", "history", "markets", "good", "route", "map", "shipyards", "shiptype"} {
+	for _, p := range []string{"setup", "overview", "settings", "contracts", "log", "ship", "history", "markets", "good", "route", "map", "shipyards", "shiptype", "changelog"} {
 		t, err := template.New(p).Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/partials.html", "templates/"+p+".html")
 		if err != nil {
 			panic(fmt.Sprintf("web: parse template %s: %v", p, err))
@@ -162,6 +162,7 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("GET /setup", s.setupGet)
 	mux.HandleFunc("POST /setup", s.setupPost)
 	mux.HandleFunc("GET /settings", s.settingsGet)
+	mux.HandleFunc("GET /changelog", s.changelogPage)
 	mux.HandleFunc("POST /settings/tokens", s.settingsTokens)
 	mux.HandleFunc("POST /settings/xmpp", s.settingsXMPP)
 	mux.HandleFunc("POST /settings/xmpp/test", s.settingsXMPPTest)

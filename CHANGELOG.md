@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.3.3
+
+- **Changelog page.** A link at the bottom of Settings, above Wipe, lists what changed in each release and links to the SpaceTraders API changelog.
+
 ## v1.3.2
 
 - **Refuel stops.** A ship on auto that cannot reach its destination on one tank now hops between waypoints that sell fuel, so it stays on CRUISE. It drifts only the legs with no seller in reach.
