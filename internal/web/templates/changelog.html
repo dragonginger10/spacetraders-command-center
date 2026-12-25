@@ -1,0 +1,9 @@
+{{define "content"}}{{with .Data}}
+<section class="panel narrow changelog">
+  <h1>Changelog</h1>
+  <p><a href="/settings">Back to Settings</a> · <a href="{{.APIURL}}" target="_blank" rel="noopener noreferrer">SpaceTraders API changelog</a></p>
+  {{range .Releases}}<h2>{{.Name}}</h2>
+  {{.HTML}}
+  {{end}}
+</section>
+{{end}}{{end}}

@@ -126,6 +126,10 @@
     {{with index .Errors "xmpp_test"}}<p class="error">{{.}}</p>{{end}}
     {{with index .Done "xmpp_test"}}<p class="ok">{{.}}</p>{{end}}
   </section>
+  <section>
+    <h2>Changelog</h2>
+    <p><a href="/changelog">What changed in each release</a></p>
+  </section>
   <form method="post" action="/settings/wipe" class="danger">
     <h2>Wipe</h2>
     <p>This forgets both tokens. If this app registered your agent, you never saw its agent token, so you won't be able to control that agent again until the next server reset.</p>
