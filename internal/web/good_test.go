@@ -97,7 +97,9 @@ func TestGoodFacts(t *testing.T) {
 	assert.Contains(t, body, `<a href="/markets/X1-TEST-A1/IRON">X1-TEST-A1</a>`)
 	assert.Contains(t, body, `<a href="/markets/X1-TEST-C3/IRON">X1-TEST-C3</a>`)
 	assert.NotContains(t, body, `<a href="/markets/X1-TEST-B2/IRON">`)
-	assert.Len(t, e.fake.Calls(), before, "no API call")
+	calls := e.fake.Calls()[before:]
+	require.Len(t, calls, 1, "everything but the supply chain is cached")
+	assert.Equal(t, "/market/supply-chain", calls[0].Path)
 }
 
 func TestGoodChartsSinceReset(t *testing.T) {
@@ -236,4 +238,48 @@ func TestThin(t *testing.T) {
 	thinned := thin(justOver)
 	require.LessOrEqual(t, len(thinned), chartMaxPoints)
 	assert.Equal(t, chartMaxPoints, thinned[len(thinned)-1])
+}
+
+func TestGoodSupplyChain(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	e.homeAt(t, "X1-TEST-A1", "X1-TEST-B2")
+	e.putMarket(t, "X1-TEST-A1", time.Minute,
+		testGood{"IRON_ORE", "IMPORT", 80, 40, true}, testGood{"FUEL", "EXCHANGE", 70, 68, true})
+	e.putMarket(t, "X1-TEST-B2", time.Minute,
+		testGood{"IRON", "EXPORT", 240, 120, true}, testGood{"FAB_MATS", "EXPORT", 500, 250, true})
+	page := func(path string) string {
+		w := e.do("GET", path, nil, nil)
+		require.Equal(t, http.StatusOK, w.Code, path)
+		return w.Body.String()
+	}
+
+	// A failed read leaves both lists off the page, and is tried again.
+	e.failed.Store("/market/supply-chain", http.StatusInternalServerError)
+	body := page("/markets/X1-TEST-B2/IRON")
+	assert.NotContains(t, body, "Made from")
+	assert.NotContains(t, body, "Used to make")
+	e.failed.Delete("/market/supply-chain")
+
+	// Both lists: a known good links, an unknown one is plain text.
+	body = page("/markets/X1-TEST-B2/IRON")
+	assert.Contains(t, body, "<h2>Made from</h2>")
+	assert.Contains(t, body, `<li><a href="/markets/X1-TEST-A1/IRON_ORE">IRON_ORE</a></li>`)
+	assert.Contains(t, body, "<h2>Used to make</h2>")
+	assert.Contains(t, body, `<li><a href="/markets/X1-TEST-B2/FAB_MATS">FAB_MATS</a></li>`)
+	assert.Contains(t, body, "<li>MOUNT_MINING_LASER_I</li>")
+
+	before := len(e.fake.Calls())
+
+	// One list.
+	body = page("/markets/X1-TEST-A1/IRON_ORE")
+	assert.NotContains(t, body, "Made from")
+	assert.Contains(t, body, `<li><a href="/markets/X1-TEST-B2/IRON">IRON</a></li>`)
+
+	// None.
+	body = page("/markets/X1-TEST-A1/FUEL")
+	assert.NotContains(t, body, "Made from")
+	assert.NotContains(t, body, "Used to make")
+
+	assert.Len(t, e.fake.Calls(), before, "the supply chain is read once")
 }

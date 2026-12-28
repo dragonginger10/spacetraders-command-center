@@ -497,3 +497,15 @@ func factions() []any {
 		faction("VOID", "Voidfarers", "X1-TEST-C3", true, "ENTREPRENEURIAL"),
 	}
 }
+
+// supplyChain maps each export to its imports, over the goods of the fake's
+// markets. No market trades ALUMINUM_ORE or SILICON_CRYSTALS.
+func supplyChain() map[string]any {
+	return map[string]any{
+		"IRON":                 []string{"IRON_ORE"},
+		"FAB_MATS":             []string{"IRON"},
+		"MOUNT_MINING_LASER_I": []string{"IRON", "ADVANCED_CIRCUITRY"},
+		"ADVANCED_CIRCUITRY":   []string{"ALUMINUM", "SILICON_CRYSTALS"},
+		"ALUMINUM":             []string{"ALUMINUM_ORE"},
+	}
+}
