@@ -229,3 +229,25 @@ func (s *Service) RemoveMount(ctx context.Context, ship, mount string) (Result, 
 	}
 	return s.done(ctx, "action", ship, fmt.Sprintf("%s removed %s.", ship, mount), nil), nil
 }
+
+// InstallModule fits a module from the ship's hold at the shipyard.
+func (s *Service) InstallModule(ctx context.Context, ship, module string) (Result, error) {
+	_, err := s.shipAction(ctx, ship, func(ctx context.Context) (*http.Response, error) {
+		return s.o.Client.InstallShipModule(ctx, ship, stapi.InstallShipModuleJSONRequestBody{Symbol: module})
+	})
+	if err != nil {
+		return Result{}, err
+	}
+	return s.done(ctx, "action", ship, fmt.Sprintf("%s installed %s.", ship, module), nil), nil
+}
+
+// RemoveModule takes a module off the ship into its hold.
+func (s *Service) RemoveModule(ctx context.Context, ship, module string) (Result, error) {
+	_, err := s.shipAction(ctx, ship, func(ctx context.Context) (*http.Response, error) {
+		return s.o.Client.RemoveShipModule(ctx, ship, stapi.RemoveShipModuleJSONRequestBody{Symbol: module})
+	})
+	if err != nil {
+		return Result{}, err
+	}
+	return s.done(ctx, "action", ship, fmt.Sprintf("%s removed %s.", ship, module), nil), nil
+}

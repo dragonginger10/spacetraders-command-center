@@ -611,6 +611,22 @@ func TestApplyMounts(t *testing.T) {
 	require.Equal(t, []Mount{{Symbol: "Y"}}, s.Mounts)
 }
 
+func TestDecodeAndApplyModules(t *testing.T) {
+	a, err := DecodeAction([]byte(`{"data":{"modules":[{"symbol":"MODULE_ORE_REFINERY_I","name":"Ore Refinery I"}]}}`))
+	require.NoError(t, err)
+	require.True(t, a.HasModules)
+	require.Equal(t, []Module{{Symbol: "MODULE_ORE_REFINERY_I", Name: "Ore Refinery I"}}, a.Modules)
+	s := Ship{Modules: []Module{{Symbol: "OLD"}}}
+	s.Apply(a)
+	require.Equal(t, a.Modules, s.Modules)
+
+	a, err = DecodeAction([]byte(`{"data":{"modules":[]}}`))
+	require.NoError(t, err)
+	require.True(t, a.HasModules)
+	s.Apply(a)
+	require.Empty(t, s.Modules)
+}
+
 func TestCloneDeepCopiesSlices(t *testing.T) {
 	s := Ship{
 		Items:   []CargoItem{{Symbol: "A", Units: 1}},

@@ -39,6 +39,9 @@ type Action struct {
 	Mounts    []Mount
 	HasMounts bool
 
+	Modules    []Module
+	HasModules bool
+
 	Yield    *Yield
 	Produced []Yield
 	Consumed []Yield
@@ -121,6 +124,7 @@ func DecodeAction(body []byte) (Action, error) {
 
 			Transaction *wireTransaction `json:"transaction"`
 			Mounts      *[]wireMount     `json:"mounts"`
+			Modules     *[]wireModule    `json:"modules"`
 
 			Extraction *struct {
 				Yield wireYield `json:"yield"`
@@ -178,6 +182,10 @@ func DecodeAction(body []byte) (Action, error) {
 		a.HasMounts = true
 		a.Mounts = mounts(*d.Mounts)
 	}
+	if d.Modules != nil {
+		a.HasModules = true
+		a.Modules = modules(*d.Modules)
+	}
 	switch {
 	case d.Extraction != nil:
 		y := d.Extraction.Yield.yield()
@@ -215,5 +223,8 @@ func (s *Ship) Apply(a Action) {
 	}
 	if a.HasMounts {
 		s.Mounts = append([]Mount(nil), a.Mounts...)
+	}
+	if a.HasModules {
+		s.Modules = append([]Module(nil), a.Modules...)
 	}
 }

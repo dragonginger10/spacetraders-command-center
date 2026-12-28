@@ -94,6 +94,14 @@ func mounts(in []wireMount) []Mount {
 	return out
 }
 
+func modules(in []wireModule) []Module {
+	var out []Module
+	for _, m := range in {
+		out = append(out, Module(m))
+	}
+	return out
+}
+
 type wireShip struct {
 	Symbol       string `json:"symbol"`
 	Registration struct {
@@ -135,10 +143,8 @@ func (w wireShip) ship() Ship {
 		Items:    c.Items,
 		Speed:    w.Engine.Speed,
 		Mounts:   mounts(w.Mounts),
+		Modules:  modules(w.Modules),
 		Cooldown: w.Cooldown.cooldown(),
-	}
-	for _, m := range w.Modules {
-		s.Modules = append(s.Modules, Module(m))
 	}
 	return s
 }

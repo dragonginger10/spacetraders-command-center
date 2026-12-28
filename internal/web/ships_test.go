@@ -261,7 +261,7 @@ func TestUnknownAction404(t *testing.T) {
 }
 
 func TestActionTableCoversEveryAction(t *testing.T) {
-	names := strings.Fields("navigate dock orbit refuel flight-mode jump warp buy sell jettison transfer refine extract survey siphon chart scan deliver supply negotiate purchase-ship repair-quote repair scrap-quote scrap install-mount remove-mount")
+	names := strings.Fields("navigate dock orbit refuel flight-mode jump warp buy sell jettison transfer refine extract survey siphon chart scan deliver supply negotiate purchase-ship repair-quote repair scrap-quote scrap install-mount remove-mount install-module remove-module")
 	assert.Len(t, shipActions, len(names))
 	for _, n := range names {
 		assert.Contains(t, shipActions, n)
