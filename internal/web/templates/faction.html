@@ -1,0 +1,15 @@
+{{define "content"}}{{with .Data}}
+<section class="goodpage">
+  <p><a href="/factions">← Back to Factions</a></p>
+  {{if .Error}}<p class="banner" role="alert">{{.Error}}</p>{{else}}{{with .Faction}}
+  <h1>{{.Name}}</h1>
+  <p>{{.Description}}</p>
+  <section class="panel">
+    <h2>Traits</h2>
+    {{if .Traits}}<dl>{{range .Traits}}
+      <dt>{{.Name}}</dt><dd>{{.Description}}</dd>{{end}}
+    </dl>{{else}}<p class="note">No traits.</p>{{end}}
+  </section>
+  {{end}}{{end}}
+</section>
+{{end}}{{end}}

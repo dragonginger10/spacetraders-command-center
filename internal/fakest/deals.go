@@ -13,6 +13,7 @@ const (
 	repairPrice = 500
 	scrapPrice  = 10_000
 	mountFee    = 1_000
+	moduleFee   = 1_000
 )
 
 // agentReq is a request tied to the agent, not to one ship. Handlers run
@@ -344,4 +345,70 @@ func (s *Server) installMount(q *shipReq) (int, map[string]any, *apiErr) {
 }
 func (s *Server) removeMount(q *shipReq) (int, map[string]any, *apiErr) {
 	return s.mountChange(q, false)
+}
+
+func modulesJSON(modules []string) []any {
+	out := []any{}
+	for _, m := range modules {
+		out = append(out, map[string]any{
+			"symbol": m, "name": niceName(m), "description": "",
+			"requirements": map[string]any{},
+		})
+	}
+	return out
+}
+
+// moduleChange is the shared flow of installing and removing a module.
+func (s *Server) moduleChange(q *shipReq, install bool) (int, map[string]any, *apiErr) {
+	var b struct {
+		Symbol string `json:"symbol"`
+	}
+	if e := q.decode(&b); e != nil {
+		return 0, nil, e
+	}
+	sh := q.ship
+	if e := s.atShipyard(sh); e != nil {
+		return 0, nil, e
+	}
+	at := -1
+	for i, m := range sh.Modules {
+		if m == b.Symbol {
+			at = i
+		}
+	}
+	kind := "REMOVE_MODULE"
+	switch {
+	case install && at >= 0:
+		return 0, nil, fail(http.StatusBadRequest, 4519, "Ship already has %s installed.", b.Symbol)
+	case install && held(sh, b.Symbol) < 1:
+		return 0, nil, fail(http.StatusBadRequest, 4520, "Ship has no %s in its cargo.", b.Symbol)
+	case !install && at < 0:
+		return 0, nil, fail(http.StatusBadRequest, 4521, "Ship has no %s installed.", b.Symbol)
+	case !install && cargoUnits(sh) >= sh.CargoMax:
+		return 0, nil, fail(http.StatusBadRequest, 4217, "Ship cargo is full.")
+	}
+	if credits := s.creditsLocked(q.agent); credits < moduleFee {
+		return 0, nil, fail(http.StatusBadRequest, 4600, "The fee is %d credits; the agent has %d.", moduleFee, credits)
+	}
+	s.credits[q.agent] = s.creditsLocked(q.agent) - moduleFee
+	if install {
+		kind = "INSTALL_MODULE"
+		addItem(sh, b.Symbol, -1)
+		sh.Modules = append(sh.Modules, b.Symbol)
+	} else {
+		sh.Modules = append(sh.Modules[:at:at], sh.Modules[at+1:]...)
+		addItem(sh, b.Symbol, 1)
+	}
+	tx := serviceTx(q, kind, moduleFee)
+	tx["tradeSymbol"] = b.Symbol
+	return http.StatusCreated, map[string]any{
+		"agent": s.agentJSON(q.agent), "modules": modulesJSON(sh.Modules), "cargo": sh.cargoJSON(), "transaction": tx,
+	}, nil
+}
+
+func (s *Server) installModule(q *shipReq) (int, map[string]any, *apiErr) {
+	return s.moduleChange(q, true)
+}
+func (s *Server) removeModule(q *shipReq) (int, map[string]any, *apiErr) {
+	return s.moduleChange(q, false)
 }

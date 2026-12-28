@@ -6,6 +6,16 @@
     {{range .Facts}}<div class="panel"><p class="muted">{{.Label}}</p><h3>{{.Value}}</h3></div>
     {{end}}
   </div>
+  {{if or .MadeFrom .UsedIn}}<div class="grid">
+    {{with .MadeFrom}}<section class="panel">
+      <h2>Made from</h2>
+      {{template "good-links" .}}
+    </section>{{end}}
+    {{with .UsedIn}}<section class="panel">
+      <h2>Used to make</h2>
+      {{template "good-links" .}}
+    </section>{{end}}
+  </div>{{end}}
   <div class="charts">
     {{range .Charts}}{{template "history-chart" .}}
     {{end}}
@@ -32,3 +42,7 @@
   </div>
 </section>
 {{end}}{{end}}
+
+{{define "good-links"}}<ul>{{range .}}
+  <li>{{if .URL}}<a href="{{.URL}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</li>{{end}}
+</ul>{{end}}

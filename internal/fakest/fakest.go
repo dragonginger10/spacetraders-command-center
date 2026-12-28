@@ -344,6 +344,8 @@ var shipRoutes = map[string]shipHandler{
 	"POST scrap":              (*Server).scrap,
 	"POST mounts/install":     (*Server).installMount,
 	"POST mounts/remove":      (*Server).removeMount,
+	"POST modules/install":    (*Server).installModule,
+	"POST modules/remove":     (*Server).removeModule,
 }
 
 // shipAction serves POST and PATCH /my/ships/{s}/{action}.
@@ -439,6 +441,10 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 				map[string]any{"symbol": "UNITED", "reputation": -5},
 			}, true
 		})
+	case r.Method == http.MethodGet && r.URL.Path == "/market/supply-chain":
+		writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"exportToImportMap": supplyChain()}})
+	case r.Method == http.MethodGet && r.URL.Path == "/factions":
+		s.myList(w, r, auth, func(string) ([]any, bool) { return factions(), true })
 	case r.Method == http.MethodGet && r.URL.Path == "/my/ships":
 		s.myList(w, r, auth, func(a string) ([]any, bool) { return toAny(s.ships[a]), true })
 	case r.Method == http.MethodGet && r.URL.Path == "/my/contracts":
@@ -629,6 +635,7 @@ func (s *Server) myShip(w http.ResponseWriter, auth, symbol string) {
 		return
 	}
 	symbol, cargoOnly := strings.CutSuffix(symbol, "/cargo")
+	symbol, modulesOnly := strings.CutSuffix(symbol, "/modules")
 	s.mu.Lock()
 	s.seedLocked(sym)
 	var found *Ship
@@ -645,6 +652,10 @@ func (s *Server) myShip(w http.ResponseWriter, auth, symbol string) {
 	}
 	if cargoOnly {
 		writeJSON(w, http.StatusOK, map[string]any{"data": found.cargoJSON()})
+		return
+	}
+	if modulesOnly {
+		writeJSON(w, http.StatusOK, map[string]any{"data": modulesJSON(found.Modules)})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": found})

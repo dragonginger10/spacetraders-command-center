@@ -4,10 +4,12 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/dragonginger10/spacetraders-command-center/internal/dispatch"
 	"github.com/dragonginger10/spacetraders-command-center/internal/format"
 	"github.com/dragonginger10/spacetraders-command-center/internal/store/db"
 )
@@ -30,6 +32,12 @@ type goodElsewhere struct {
 	Waypoint, URL, Buy, Sell, Supply, Seen string
 }
 
+// goodLink is a good in the supply chain. URL is its page at a home market,
+// empty when none is known to trade it.
+type goodLink struct {
+	Name, URL string
+}
+
 type goodTradeRow struct {
 	When, Ship, Did, Units, Each, Total string
 }
@@ -40,6 +48,8 @@ type goodData struct {
 	Charts         []chartView
 	Elsewhere      []goodElsewhere
 	Trades         []goodTradeRow
+	MadeFrom       []goodLink
+	UsedIn         []goodLink
 }
 
 type elsewhereOffer struct {
@@ -48,7 +58,7 @@ type elsewhereOffer struct {
 }
 
 // good serves GET /markets/{waypoint}/{good}, one good at one market, from
-// the caches only, so it makes no API call.
+// the caches, except for the supply chain, which is read once.
 func (s *server) good(w http.ResponseWriter, r *http.Request) {
 	if !s.ready(w, r) {
 		return
@@ -84,12 +94,16 @@ func (s *server) good(w http.ResponseWriter, r *http.Request) {
 
 	var elsewhere []goodElsewhere
 	var cheapestBuy, bestSell *elsewhereOffer
+	tradedAt := map[string]string{} // good -> first home market with it
 	for _, mwp := range s.homeMarkets(ctx) {
 		mrows := rows
 		if mwp != wp {
 			mrows = s.marketRows(ctx, mwp, probes[mwp], maxAge, now, ships)
 		}
 		for _, row := range mrows {
+			if _, ok := tradedAt[row.Good]; !ok {
+				tradedAt[row.Good] = row.Waypoint
+			}
 			if row.Good != good || row.Waypoint == wp {
 				continue
 			}
@@ -139,7 +153,36 @@ func (s *server) good(w http.ResponseWriter, r *http.Request) {
 		Elsewhere: elsewhere,
 	}
 	d.Trades = s.goodTrades(ctx, wp, good, now)
+	d.MadeFrom, d.UsedIn = s.supplyLinks(ctx, good, tradedAt)
 	s.render(w, r, "good", good+" at "+wp, "bazaar", d)
+}
+
+// supplyLinks is what the good is made from and what it is used to make. Both
+// are empty when the supply chain cannot be read.
+func (s *server) supplyLinks(ctx context.Context, good string, tradedAt map[string]string) (from, into []goodLink) {
+	chain, err := s.World.SupplyChain(dispatch.WithPriority(ctx, dispatch.Manual))
+	if err != nil {
+		s.Logger.Warn("good: read supply chain", "err", err)
+		return nil, nil
+	}
+	links := func(names []string) []goodLink {
+		var out []goodLink
+		for _, n := range slices.Sorted(slices.Values(names)) {
+			l := goodLink{Name: n}
+			if wp, ok := tradedAt[n]; ok {
+				l.URL = fmt.Sprintf("/markets/%s/%s", wp, n)
+			}
+			out = append(out, l)
+		}
+		return out
+	}
+	var users []string
+	for export, imports := range chain {
+		if slices.Contains(imports, good) {
+			users = append(users, export)
+		}
+	}
+	return links(chain[good]), links(users)
 }
 
 func parseRaw(s string) (int64, bool) {

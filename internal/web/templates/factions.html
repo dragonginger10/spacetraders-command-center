@@ -1,0 +1,26 @@
+{{define "content"}}{{with .Data}}
+<section class="sanctum__section" data-list="factions">
+  <h2 class="section-title">Factions</h2>
+  {{range .Errors}}<p class="banner" role="alert">{{.}}</p>
+  {{end}}
+  <div class="tools">
+    <input type="search" data-list-search placeholder="Search name, trait, headquarters…">
+    <select data-list-sort aria-label="Sort">
+      <option value="order">Reputation</option>
+      <option value="name">Name</option>
+    </select>
+  </div>
+  <div class="annals__scroll">
+    <table class="result__table">
+      <thead><tr><th><button type="button" class="sortkey" data-list-sortkey="name">Faction</button></th><th>Symbol</th><th>Headquarters</th><th class="col--wide">Traits</th><th>Recruiting</th><th class="num"><button type="button" class="sortkey" data-list-sortkey="order">Reputation</button></th></tr></thead>
+      <tbody data-list-items data-list-default="order">
+        {{range .Rows}}<tr data-item data-search="{{.Search}}" data-name="{{.Name}}" data-order="{{.Order}}">
+          <td><a href="/factions/{{.Symbol}}">{{.Name}}</a></td><td>{{.Symbol}}</td><td>{{.Headquarters}}</td><td class="col--wide">{{.Traits}}</td><td>{{.Recruiting}}</td><td class="num">{{.Reputation}}</td>
+        </tr>
+        {{else}}<tr class="empty"><td colspan="6">No factions are known.</td></tr>{{end}}
+      </tbody>
+    </table>
+  </div>
+  <p class="note" data-list-none hidden>No factions match.</p>
+</section>
+{{end}}{{end}}

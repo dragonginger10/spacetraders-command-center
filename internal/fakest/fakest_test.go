@@ -236,6 +236,19 @@ func TestFakeShipBySymbol(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, missing.StatusCode())
 }
 
+func TestFakeShipModules(t *testing.T) {
+	s := fakest.New(t)
+	c := newClient(t, s)
+	tok := register(t, s, c, "BADGER")
+
+	r, err := c.GetShipModulesWithResponse(context.Background(), "BADGER-1", bearer(tok))
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, r.StatusCode())
+	require.Len(t, r.JSON200.Data, 1)
+	assert.Equal(t, "MODULE_ORE_REFINERY_I", string(r.JSON200.Data[0].Symbol))
+	assert.Equal(t, "Ore Refinery I", r.JSON200.Data[0].Name)
+}
+
 func TestFakeContracts(t *testing.T) {
 	s := fakest.New(t)
 	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)

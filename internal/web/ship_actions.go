@@ -105,6 +105,12 @@ var shipActions = map[string]shipAction{
 	"remove-mount": func(ctx context.Context, a *actions.Service, ship string, f url.Values) (actions.Result, error) {
 		return a.RemoveMount(ctx, ship, field(f, "mount"))
 	},
+	"install-module": func(ctx context.Context, a *actions.Service, ship string, f url.Values) (actions.Result, error) {
+		return a.InstallModule(ctx, ship, field(f, "module"))
+	},
+	"remove-module": func(ctx context.Context, a *actions.Service, ship string, f url.Values) (actions.Result, error) {
+		return a.RemoveModule(ctx, ship, field(f, "module"))
+	},
 }
 
 func field(f url.Values, name string) string { return strings.TrimSpace(f.Get(name)) }

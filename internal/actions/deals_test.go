@@ -291,6 +291,48 @@ func TestInstallRemoveMount(t *testing.T) {
 	assert.Equal(t, "Ship has no MOUNT_MINING_LASER_I installed.", actionError(t, err))
 }
 
+func TestInstallRemoveModule(t *testing.T) {
+	e := newEnv(t, dockedAtA1(fakest.Item{Symbol: "MODULE_ORE_REFINERY_I", Units: 1}))
+	before := e.credits(t)
+	res, err := e.svc.InstallModule(e.ctx, ship1, "MODULE_ORE_REFINERY_I")
+	require.NoError(t, err)
+	assert.Equal(t, "EXISTING-1 installed MODULE_ORE_REFINERY_I.", res.Message)
+	sh := e.ship(t)
+	require.Len(t, sh.Modules, 1)
+	assert.Equal(t, "MODULE_ORE_REFINERY_I", sh.Modules[0].Symbol)
+	assert.Empty(t, sh.Items)
+	assert.Equal(t, before-1000, e.credits(t))
+	assert.Equal(t, control.ModeManual, e.mode(t))
+
+	res, err = e.svc.RemoveModule(e.ctx, ship1, "MODULE_ORE_REFINERY_I")
+	require.NoError(t, err)
+	assert.Equal(t, "EXISTING-1 removed MODULE_ORE_REFINERY_I.", res.Message)
+	sh = e.ship(t)
+	assert.Empty(t, sh.Modules)
+	require.Len(t, sh.Items, 1)
+	assert.Equal(t, "MODULE_ORE_REFINERY_I", sh.Items[0].Symbol)
+	assert.Equal(t, before-2000, e.credits(t))
+	assert.Len(t, e.entries(t, "action"), 2)
+
+	_, err = e.svc.RemoveModule(e.ctx, ship1, "MODULE_ORE_REFINERY_I")
+	assert.Equal(t, "Ship has no MODULE_ORE_REFINERY_I installed.", actionError(t, err))
+	_, err = e.svc.InstallModule(e.ctx, ship1, "MODULE_ORE_REFINERY_I")
+	require.NoError(t, err, "the removed module is back in the hold")
+}
+
+func TestInstallModuleNeedsCargoAndShipyard(t *testing.T) {
+	e := newEnv(t, dockedAtA1())
+	_, err := e.svc.InstallModule(e.ctx, ship1, "MODULE_ORE_REFINERY_I")
+	assert.Equal(t, "Ship has no MODULE_ORE_REFINERY_I in its cargo.", actionError(t, err))
+	assert.Zero(t, len(e.entries(t, "action")))
+
+	s := dockedAtA1(fakest.Item{Symbol: "MODULE_ORE_REFINERY_I", Units: 1})
+	s.Waypoint = "X1-TEST-B2"
+	e = newEnv(t, s)
+	_, err = e.svc.InstallModule(e.ctx, ship1, "MODULE_ORE_REFINERY_I")
+	assert.Equal(t, "Ship must be docked at a shipyard.", actionError(t, err))
+}
+
 func TestPurchaseShipDetailIsSymbol(t *testing.T) {
 	e := newEnv(t, dockedAtA1())
 	res, err := e.svc.PurchaseShip(e.ctx, "SHIP_PROBE", a1)
