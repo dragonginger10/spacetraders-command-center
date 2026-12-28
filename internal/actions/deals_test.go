@@ -95,6 +95,44 @@ func TestDeliverUnitsCheckedBeforeLock(t *testing.T) {
 	assert.Equal(t, control.ModeAuto, e.mode(t))
 }
 
+func TestSupplyUpdatesCargoAndDropsConstructionCache(t *testing.T) {
+	e := newEnv(t, fakest.Ship{
+		Status: "DOCKED", Waypoint: "X1-TEST-E5", CargoMax: 40,
+		FuelCurrent: 400, FuelMax: 400, Items: []fakest.Item{{Symbol: "FAB_MATS", Units: 12}},
+	})
+	before, err := e.world.Construction(e.ctx, "X1-TEST-E5")
+	require.NoError(t, err)
+	require.Equal(t, 0, before.Materials[0].Fulfilled)
+
+	res, err := e.svc.Supply(e.ctx, ship1, "FAB_MATS", 5)
+	require.NoError(t, err)
+	assert.Equal(t, "EXISTING-1 supplied 5 FAB_MATS to X1-TEST-E5.", res.Message)
+
+	sh := e.ship(t)
+	require.Len(t, sh.Items, 1)
+	assert.Equal(t, 7, sh.Items[0].Units)
+	assert.Equal(t, 7, sh.Cargo.Current)
+	assert.Equal(t, control.ModeManual, e.mode(t))
+	assert.Len(t, e.entries(t, "action"), 1)
+
+	after, err := e.world.Construction(e.ctx, "X1-TEST-E5")
+	require.NoError(t, err)
+	assert.Equal(t, 5, after.Materials[0].Fulfilled, "the cached construction was dropped")
+}
+
+func TestSupplyValidation(t *testing.T) {
+	e := newEnv(t, dockedAtA1(fakest.Item{Symbol: "FAB_MATS", Units: 5}))
+	_, err := e.svc.Supply(e.ctx, ship1, "FAB_MATS", 0)
+	assert.Equal(t, "Units must be at least 1.", actionError(t, err))
+	assert.Empty(t, e.requests())
+	assert.Equal(t, control.ModeAuto, e.mode(t))
+
+	_, err = e.svc.Supply(e.ctx, ship1, "FAB_MATS", 5)
+	assert.Equal(t, "Waypoint X1-TEST-A1 is not under construction.", actionError(t, err))
+	_, err = e.svc.Supply(e.ctx, "NOPE-1", "FAB_MATS", 1)
+	assert.Equal(t, "No such vessel answers.", actionError(t, err))
+}
+
 func TestNegotiate(t *testing.T) {
 	e := newEnv(t, dockedAtA1())
 	_, err := e.svc.Negotiate(e.ctx, ship1)

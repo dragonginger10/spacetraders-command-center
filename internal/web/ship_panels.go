@@ -19,6 +19,12 @@ var refineProduce = []string{"IRON", "COPPER", "SILVER", "GOLD", "ALUMINUM", "PL
 // scanKinds are the choices of the scan select.
 var scanKinds = []string{"systems", "waypoints", "ships"}
 
+// supplyGood is one cargo good the ship can supply to a construction site.
+type supplyGood struct {
+	Symbol              string
+	Fulfilled, Required int
+}
+
 // holdView is a ship's cargo hold and its waypoint's market, the
 // "ship-hold" fragment. Its id prefix is "cargo-", never "ship-", so
 // app.js never appends it to the fleet list.
@@ -160,6 +166,16 @@ func (s *server) panels(ctx context.Context, sh fleet.Ship) shipPanels {
 	if marketErr != "" {
 		p.Hold.HasMarket, p.Hold.MarketErr = true, marketErr
 	}
+	if present && here.IsUnderConstruction {
+		c, err := s.World.Construction(ctx, here.Symbol)
+		if err != nil {
+			s.Logger.Warn("ship page: construction failed", "waypoint", here.Symbol, "err", err)
+			p.Helm.ConstructionErr = genericError
+		} else if !c.IsComplete {
+			p.Helm.AtConstruction = true
+			p.Helm.SupplyGoods = supplyGoods(sh, c.Materials)
+		}
+	}
 	for _, it := range sh.Items {
 		if strings.HasPrefix(it.Symbol, "MOUNT_") {
 			p.Wright.Installable = append(p.Wright.Installable, it.Symbol)
@@ -260,6 +276,23 @@ func deliveries(sh fleet.Ship, contracts []fleet.Contract, now time.Time, idPref
 				InputID: fmt.Sprintf("%s-%s-%d", idPrefix, sh.Symbol, len(out)),
 			})
 		}
+	}
+	return out
+}
+
+// supplyGoods lists the goods in the ship's hold that the construction site
+// still needs, in the site's material order.
+func supplyGoods(sh fleet.Ship, materials []world.Material) []supplyGood {
+	held := map[string]int{}
+	for _, it := range sh.Items {
+		held[it.Symbol] += it.Units
+	}
+	var out []supplyGood
+	for _, m := range materials {
+		if m.Fulfilled >= m.Required || held[m.Symbol] <= 0 {
+			continue
+		}
+		out = append(out, supplyGood{Symbol: m.Symbol, Fulfilled: m.Fulfilled, Required: m.Required})
 	}
 	return out
 }

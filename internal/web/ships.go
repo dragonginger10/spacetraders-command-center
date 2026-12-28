@@ -41,6 +41,10 @@ type helmView struct {
 	AtGate       bool
 	Connections  []string
 	GateErr      string
+
+	AtConstruction  bool
+	SupplyGoods     []supplyGood
+	ConstructionErr string
 }
 
 // coolView says whether a ship is cooling down. Controls the cooldown

@@ -72,6 +72,20 @@
     <input id="warp-{{$sym}}" name="waypoint" type="text" autocomplete="off" spellcheck="false"{{if .InTransit}} disabled{{end}}>
     <button type="submit"{{if .InTransit}} disabled{{end}}>Warp</button>
   </form>
+
+  {{if .ConstructionErr}}<p class="error">{{.ConstructionErr}}</p>{{end}}
+  {{- if .AtConstruction}}
+  <form class="act" method="post" action="/ships/{{$sym}}/act/supply" hx-post="/ships/{{$sym}}/act/supply" hx-target="#action-result" hx-swap="outerHTML">
+    <label for="supply-{{$sym}}">Supply construction with</label>
+    <select id="supply-{{$sym}}" name="good"{{if not .SupplyGoods}} disabled{{end}}>
+      {{range .SupplyGoods}}<option value="{{.Symbol}}">{{.Symbol}} · {{.Fulfilled}} / {{.Required}}</option>
+      {{end}}
+    </select>
+    <label for="supply-units-{{$sym}}">Units</label>
+    <input id="supply-units-{{$sym}}" name="units" type="number" min="1" inputmode="numeric"{{if not .SupplyGoods}} disabled{{end}}>
+    <button type="submit"{{if not .SupplyGoods}} disabled{{end}}>Supply</button>
+  </form>
+  {{- end}}
 </section>{{end}}
 
 {{define "hold-panel"}}<section class="panel shippanel" id="hold-{{.Symbol}}" aria-labelledby="hold-title"{{if .OOB}} hx-swap-oob="true"{{end}}>

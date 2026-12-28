@@ -9,6 +9,7 @@ import (
 	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
 	"github.com/dragonginger10/spacetraders-command-center/internal/format"
 	"github.com/dragonginger10/spacetraders-command-center/internal/stapi"
+	"github.com/dragonginger10/spacetraders-command-center/internal/world"
 )
 
 // Quote is a repair or scrap price, the Detail of RepairQuote and ScrapQuote.
@@ -73,6 +74,30 @@ func (s *Service) Deliver(ctx context.Context, ship, contractID, good string, un
 		return Result{}, err
 	}
 	msg := fmt.Sprintf("%s delivered %s %s to a pact.", ship, format.Commas(int64(units)), good)
+	return s.done(ctx, "action", ship, msg, nil), nil
+}
+
+// Supply supplies units of good from the ship's hold to the construction site
+// at the ship's waypoint.
+func (s *Service) Supply(ctx context.Context, ship, good string, units int) (Result, error) {
+	if err := checkUnits(units); err != nil {
+		return Result{}, err
+	}
+	sh, ok := s.o.State.Ship(ship)
+	if !ok {
+		return Result{}, &Error{Message: msgUnknownShip}
+	}
+	waypoint := sh.Nav.Waypoint
+	_, err := s.shipAction(ctx, ship, func(ctx context.Context) (*http.Response, error) {
+		return s.o.Client.SupplyConstruction(ctx, world.SystemOf(waypoint), waypoint, stapi.SupplyConstructionJSONRequestBody{
+			ShipSymbol: ship, TradeSymbol: good, Units: units,
+		})
+	})
+	if err != nil {
+		return Result{}, err
+	}
+	s.o.World.ForgetConstruction(waypoint)
+	msg := fmt.Sprintf("%s supplied %s %s to %s.", ship, format.Commas(int64(units)), good, waypoint)
 	return s.done(ctx, "action", ship, msg, nil), nil
 }
 

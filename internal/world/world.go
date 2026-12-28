@@ -781,6 +781,14 @@ func copyConstruction(c Construction) Construction {
 	return c
 }
 
+// ForgetConstruction drops any cached construction details for waypoint so
+// the next read fetches them again.
+func (w *World) ForgetConstruction(waypoint string) {
+	w.constructionMu.Lock()
+	delete(w.constructions, waypoint)
+	w.constructionMu.Unlock()
+}
+
 // AddSurveys stores the surveys in raw (the response's surveys array) for a
 // waypoint and returns them.
 func (w *World) AddSurveys(ctx context.Context, raw json.RawMessage, waypoint string) ([]Survey, error) {
