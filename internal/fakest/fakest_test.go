@@ -266,6 +266,47 @@ func TestFakeContracts(t *testing.T) {
 	require.Len(t, r.JSON200.Data, 2)
 }
 
+func TestFakeAccountEventsAndFactions(t *testing.T) {
+	s := fakest.New(t)
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	s.Now = func() time.Time { return now }
+	c := newClient(t, s)
+	ctx := context.Background()
+	auth := bearer(s.ExistingAgentToken)
+
+	acct, err := c.GetMyAccountWithResponse(ctx, auth)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, acct.StatusCode())
+	require.NotNil(t, acct.JSON200)
+	assert.Equal(t, "fake-account-id", acct.JSON200.Data.Account.Id)
+	assert.NotEmpty(t, acct.JSON200.Data.Account.Email)
+	assert.NotEmpty(t, acct.JSON200.Data.Account.CreatedAt)
+	assert.NotContains(t, string(acct.Body), `"token"`)
+
+	events, err := c.GetMyAgentEventsWithResponse(ctx, auth)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, events.StatusCode())
+	require.NotNil(t, events.JSON200)
+	require.Len(t, events.JSON200.Data, 3)
+	for _, e := range events.JSON200.Data {
+		assert.NotEmpty(t, e.Id)
+		assert.NotEmpty(t, e.Type)
+		assert.NotEmpty(t, e.Message)
+		assert.NotEmpty(t, e.CreatedAt)
+		assert.NotNil(t, e.Data)
+	}
+
+	factions, err := c.GetMyFactionsWithResponse(ctx, &stapi.GetMyFactionsParams{}, auth)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, factions.StatusCode())
+	require.NotNil(t, factions.JSON200)
+	require.Len(t, factions.JSON200.Data, 2)
+	assert.Equal(t, 2, factions.JSON200.Meta.Total)
+	assert.NotZero(t, factions.JSON200.Data[0].Reputation)
+	symbols := []string{factions.JSON200.Data[0].Symbol, factions.JSON200.Data[1].Symbol}
+	assert.ElementsMatch(t, []string{"COSMIC", "UNITED"}, symbols)
+}
+
 func TestFakeStatusLeaderboard(t *testing.T) {
 	s := fakest.New(t)
 	c := newClient(t, s)

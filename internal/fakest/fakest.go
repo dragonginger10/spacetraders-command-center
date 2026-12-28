@@ -428,6 +428,17 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		s.register(w, r, auth)
 	case r.Method == http.MethodGet && r.URL.Path == "/my/agent":
 		s.myAgent(w, auth)
+	case r.Method == http.MethodGet && r.URL.Path == "/my/account":
+		s.myAccount(w, auth)
+	case r.Method == http.MethodGet && r.URL.Path == "/my/agent/events":
+		s.myAgentEvents(w, auth)
+	case r.Method == http.MethodGet && r.URL.Path == "/my/factions":
+		s.myList(w, r, auth, func(string) ([]any, bool) {
+			return []any{
+				map[string]any{"symbol": "COSMIC", "reputation": 25},
+				map[string]any{"symbol": "UNITED", "reputation": -5},
+			}, true
+		})
 	case r.Method == http.MethodGet && r.URL.Path == "/my/ships":
 		s.myList(w, r, auth, func(a string) ([]any, bool) { return toAny(s.ships[a]), true })
 	case r.Method == http.MethodGet && r.URL.Path == "/my/contracts":
@@ -543,6 +554,40 @@ func (s *Server) myAgent(w http.ResponseWriter, auth string) {
 	credits, count := s.creditsLocked(sym), len(s.ships[sym])
 	s.mu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]any{"data": agent(sym, "COSMIC", credits, count)})
+}
+
+func (s *Server) myAccount(w http.ResponseWriter, auth string) {
+	sym, ok := s.authAgent(w, auth)
+	if !ok {
+		return
+	}
+	s.mu.Lock()
+	s.seedLocked(sym)
+	now := s.Now()
+	s.mu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{
+		"account": map[string]any{
+			"id":        "fake-account-id",
+			"email":     "agent@example.com",
+			"createdAt": ts(now),
+		},
+	}})
+}
+
+func (s *Server) myAgentEvents(w http.ResponseWriter, auth string) {
+	sym, ok := s.authAgent(w, auth)
+	if !ok {
+		return
+	}
+	s.mu.Lock()
+	s.seedLocked(sym)
+	now := s.Now()
+	s.mu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]any{"data": []any{
+		map[string]any{"id": "event-1", "type": "AGENT_REGISTERED", "message": "Agent registered.", "createdAt": ts(now.Add(-2 * time.Hour)), "data": map[string]any{}},
+		map[string]any{"id": "event-2", "type": "SHIP_PURCHASED", "message": "Ship purchased.", "createdAt": ts(now.Add(-time.Hour)), "data": map[string]any{}},
+		map[string]any{"id": "event-3", "type": "CONTRACT_ACCEPTED", "message": "Contract accepted.", "createdAt": ts(now), "data": map[string]any{}},
+	}})
 }
 
 func toAny[T any](in []T) []any {

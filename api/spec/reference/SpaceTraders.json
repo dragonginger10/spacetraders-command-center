@@ -978,6 +978,50 @@
         ]
       }
     },
+    "/my/account": {
+      "get": {
+        "description": "Fetch your account's details.",
+        "operationId": "get-my-account",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "properties": {
+                        "account": {
+                          "properties": {
+                            "id": {"type": "string"},
+                            "email": {"type": "string"},
+                            "createdAt": {"type": "string"}
+                          },
+                          "required": ["id", "email", "createdAt"],
+                          "type": "object"
+                        }
+                      },
+                      "required": ["account"],
+                      "type": "object"
+                    }
+                  },
+                  "required": ["data"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successfully fetched account details."
+          }
+        },
+        "security": [
+          {
+            "AgentToken": []
+          }
+        ],
+        "summary": "Get Account",
+        "tags": ["Agents"],
+        "parameters": []
+      }
+    },
     "/my/agent": {
       "get": {
         "description": "Fetch your agent's details.",
@@ -1006,6 +1050,49 @@
           }
         ],
         "summary": "Get Agent",
+        "tags": ["Agents"],
+        "parameters": []
+      }
+    },
+    "/my/agent/events": {
+      "get": {
+        "description": "Fetch your agent's events.",
+        "operationId": "get-my-agent-events",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "properties": {
+                          "id": {"type": "string"},
+                          "type": {"type": "string"},
+                          "message": {"type": "string"},
+                          "createdAt": {"type": "string"},
+                          "data": {"type": "object"}
+                        },
+                        "required": ["id", "type", "message", "createdAt", "data"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["data"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successfully fetched agent events."
+          }
+        },
+        "security": [
+          {
+            "AgentToken": []
+          }
+        ],
+        "summary": "Get Agent Events",
         "tags": ["Agents"],
         "parameters": []
       }
@@ -1111,6 +1198,71 @@
           {},
           {
             "AgentToken": []
+          }
+        ]
+      }
+    },
+    "/my/factions": {
+      "get": {
+        "description": "List your factions.",
+        "operationId": "get-my-factions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "properties": {
+                          "symbol": {"type": "string"},
+                          "reputation": {"type": "integer"}
+                        },
+                        "required": ["symbol", "reputation"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "meta": {
+                      "$ref": "../models/Meta.json"
+                    }
+                  },
+                  "required": ["data", "meta"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successfully listed factions."
+          }
+        },
+        "security": [
+          {
+            "AgentToken": []
+          }
+        ],
+        "summary": "List My Factions",
+        "tags": ["Factions"],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            },
+            "in": "query",
+            "name": "page",
+            "description": "What entry offset to request"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20,
+              "default": 10
+            },
+            "in": "query",
+            "name": "limit",
+            "description": "How many entries to return per page"
           }
         ]
       }
