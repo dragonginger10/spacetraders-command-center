@@ -24,6 +24,7 @@ const (
 	OpSurvey     = "survey"    // survey the current waypoint
 	OpDeliver    = "deliver"   // deliver Units of Good for Contract
 	OpNegotiate  = "negotiate" // negotiate a new contract
+	OpSupply     = "supply"    // supply Units of Good to the construction site
 
 	// Local ops change a trader's job and make no API call.
 	OpEndBuy   = "end-buy"  // the job stops buying and starts selling

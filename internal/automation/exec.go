@@ -64,6 +64,8 @@ func (r *runner) exec(ctx context.Context, mv Move) error {
 		_, err = a.Survey(ctx, ship)
 	case OpDeliver:
 		_, err = a.Deliver(ctx, ship, mv.Contract, mv.Good, mv.Units)
+	case OpSupply:
+		_, err = a.Supply(ctx, ship, mv.Good, mv.Units)
 	case OpNegotiate:
 		_, err = a.Negotiate(ctx, ship)
 	case OpEndBuy:

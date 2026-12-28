@@ -35,6 +35,9 @@ type Snapshot struct {
 	Job *Job
 	// Waiting is why a Trader has no job, empty when not known.
 	Waiting string
+	// Site is the construction site in the ship's system, nil when none is
+	// under construction. Read only for a Builder.
+	Site *world.Construction
 }
 
 // Settle brings a cached ship up to now: a trip whose arrival has passed

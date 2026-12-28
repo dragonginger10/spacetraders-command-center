@@ -273,6 +273,11 @@ func (r *runner) snapshot(ctx context.Context) (Snapshot, error) {
 			return Snapshot{}, err
 		}
 	}
+	if s.Settings[r.ship].Role == control.RoleBuilder {
+		if err := r.readSite(ctx, &s); err != nil {
+			return Snapshot{}, err
+		}
+	}
 	if s.Settings[r.ship].Role == control.RoleTrader && r.d.Jobs != nil {
 		j, ok, err := r.d.Jobs.Get(ctx, r.ship)
 		if err != nil {
@@ -300,6 +305,26 @@ func (r *runner) readPost(ctx context.Context, s *Snapshot) error {
 			return fmt.Errorf("post shipyard: %w", err)
 		}
 	}
+	return nil
+}
+
+// readSite fills a Builder's construction site: the jump gate when it is
+// under construction, else any other site of the system.
+func (r *runner) readSite(ctx context.Context, s *Snapshot) error {
+	at := ""
+	for _, w := range s.Waypoints {
+		if w.IsUnderConstruction && (at == "" || w.Type == "JUMP_GATE") {
+			at = w.Symbol
+		}
+	}
+	if at == "" {
+		return nil
+	}
+	c, err := r.d.World.Construction(ctx, at)
+	if err != nil {
+		return fmt.Errorf("construction: %w", err)
+	}
+	s.Site = &c
 	return nil
 }
 
