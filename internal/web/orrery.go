@@ -13,16 +13,26 @@ import (
 
 // orreryWaypoint is one waypoint as The Orrery draws it.
 type orreryWaypoint struct {
-	Symbol    string   `json:"symbol"`
-	Type      string   `json:"type"`
-	X         int      `json:"x"`
-	Y         int      `json:"y"`
-	Traits    []string `json:"traits"`
-	Market    bool     `json:"market"`
-	PricedAt  int64    `json:"pricedAt"` // Unix ms, 0 when never priced or no market
-	Probe     string   `json:"probe"`    // "" when none
-	Anchor    string   `json:"anchor"`   // own symbol for an anchor
-	Satellite bool     `json:"satellite"`
+	Symbol            string           `json:"symbol"`
+	Type              string           `json:"type"`
+	X                 int              `json:"x"`
+	Y                 int              `json:"y"`
+	Traits            []string         `json:"traits"`
+	Market            bool             `json:"market"`
+	PricedAt          int64            `json:"pricedAt"` // Unix ms, 0 when never priced or no market
+	Probe             string           `json:"probe"`    // "" when none
+	Anchor            string           `json:"anchor"`   // own symbol for an anchor
+	Satellite         bool             `json:"satellite"`
+	UnderConstruction bool             `json:"underConstruction"`
+	Materials         []orreryMaterial `json:"materials,omitempty"`
+	ConstructionErr   string           `json:"constructionErr,omitempty"`
+}
+
+// orreryMaterial is one material row of a construction site on The Orrery.
+type orreryMaterial struct {
+	Symbol    string `json:"symbol"`
+	Fulfilled int    `json:"fulfilled"`
+	Required  int    `json:"required"`
 }
 
 // orreryShip is one ship's position data as The Orrery draws it.
@@ -72,7 +82,8 @@ func groupWaypoints(wps []world.Waypoint) []orreryWaypoint {
 	for _, w := range wps {
 		out = append(out, orreryWaypoint{
 			Symbol: w.Symbol, Type: w.Type, X: w.X, Y: w.Y,
-			Traits: append([]string(nil), w.Traits...),
+			Traits:            append([]string(nil), w.Traits...),
+			UnderConstruction: w.IsUnderConstruction,
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Symbol < out[j].Symbol })
@@ -114,7 +125,8 @@ func orreryShipOf(sh fleet.Ship, role string) orreryShip {
 }
 
 // orrery serves GET /map, The Orrery: the home system's cached waypoints and
-// the fleet, from caches only, so it makes no API call.
+// the fleet. A waypoint under construction also fetches its site details;
+// everything else comes from caches only.
 func (s *server) orrery(w http.ResponseWriter, r *http.Request) {
 	if !s.ready(w, r) {
 		return
@@ -138,6 +150,21 @@ func (s *server) orrery(w http.ResponseWriter, r *http.Request) {
 					wp.PricedAt = s.pricedAt(ctx, wp.Symbol)
 				}
 				wp.Probe = probes[wp.Symbol]
+				if wp.UnderConstruction {
+					c, err := s.World.Construction(ctx, wp.Symbol)
+					if err != nil {
+						s.Logger.Warn("orrery: construction failed", "waypoint", wp.Symbol, "err", err)
+						wp.ConstructionErr = genericError
+					} else if c.IsComplete {
+						wp.UnderConstruction = false
+					} else {
+						for _, m := range c.Materials {
+							wp.Materials = append(wp.Materials, orreryMaterial{
+								Symbol: m.Symbol, Fulfilled: m.Fulfilled, Required: m.Required,
+							})
+						}
+					}
+				}
 			}
 			page = orreryPage{Map: orreryData{System: sys, Waypoints: grouped, Ships: s.orreryShips(ctx)}}
 		}

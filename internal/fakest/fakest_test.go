@@ -266,6 +266,47 @@ func TestFakeContracts(t *testing.T) {
 	require.Len(t, r.JSON200.Data, 2)
 }
 
+func TestFakeAccountEventsAndFactions(t *testing.T) {
+	s := fakest.New(t)
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	s.Now = func() time.Time { return now }
+	c := newClient(t, s)
+	ctx := context.Background()
+	auth := bearer(s.ExistingAgentToken)
+
+	acct, err := c.GetMyAccountWithResponse(ctx, auth)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, acct.StatusCode())
+	require.NotNil(t, acct.JSON200)
+	assert.Equal(t, "fake-account-id", acct.JSON200.Data.Account.Id)
+	assert.NotEmpty(t, acct.JSON200.Data.Account.Email)
+	assert.NotEmpty(t, acct.JSON200.Data.Account.CreatedAt)
+	assert.NotContains(t, string(acct.Body), `"token"`)
+
+	events, err := c.GetMyAgentEventsWithResponse(ctx, auth)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, events.StatusCode())
+	require.NotNil(t, events.JSON200)
+	require.Len(t, events.JSON200.Data, 3)
+	for _, e := range events.JSON200.Data {
+		assert.NotEmpty(t, e.Id)
+		assert.NotEmpty(t, e.Type)
+		assert.NotEmpty(t, e.Message)
+		assert.NotEmpty(t, e.CreatedAt)
+		assert.NotNil(t, e.Data)
+	}
+
+	factions, err := c.GetMyFactionsWithResponse(ctx, &stapi.GetMyFactionsParams{}, auth)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, factions.StatusCode())
+	require.NotNil(t, factions.JSON200)
+	require.Len(t, factions.JSON200.Data, 2)
+	assert.Equal(t, 2, factions.JSON200.Meta.Total)
+	assert.NotZero(t, factions.JSON200.Data[0].Reputation)
+	symbols := []string{factions.JSON200.Data[0].Symbol, factions.JSON200.Data[1].Symbol}
+	assert.ElementsMatch(t, []string{"COSMIC", "UNITED"}, symbols)
+}
+
 func TestFakeStatusLeaderboard(t *testing.T) {
 	s := fakest.New(t)
 	c := newClient(t, s)
@@ -343,7 +384,7 @@ func TestFakeWorldEndpoints(t *testing.T) {
 	here, err := c.GetMarketWithResponse(ctx, "X1-TEST", "X1-TEST-A1", auth)
 	require.NoError(t, err)
 	require.NotNil(t, here.JSON200.Data.TradeGoods)
-	assert.Len(t, *here.JSON200.Data.TradeGoods, 4)
+	assert.Len(t, *here.JSON200.Data.TradeGoods, 6)
 
 	yard, err := c.GetShipyardWithResponse(ctx, "X1-TEST", "X1-TEST-A1", auth)
 	require.NoError(t, err)
@@ -357,6 +398,115 @@ func TestFakeWorldEndpoints(t *testing.T) {
 	none, err := c.GetMarketWithResponse(ctx, "X1-TEST", "X1-TEST-C3", auth)
 	require.NoError(t, err)
 	assert.Equal(t, http.StatusNotFound, none.StatusCode())
+}
+
+func TestFakeConstructionSupply(t *testing.T) {
+	const gate = "X1-TEST-E5"
+	ctx := context.Background()
+	fixed := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+
+	newGate := func(t *testing.T, waypoint, status string, items []fakest.Item) (*stapi.ClientWithResponses, stapi.RequestEditorFn) {
+		t.Helper()
+		s := fakest.New(t)
+		s.Now = func() time.Time { return fixed }
+		c := newClient(t, s)
+		tok := register(t, s, c, "BADGER")
+		s.PutShip("BADGER", fakest.Ship{
+			Symbol: "BADGER-1", Role: "COMMAND", Status: status, Waypoint: waypoint,
+			CargoMax: 80, Items: items,
+		})
+		return c, bearer(tok)
+	}
+	materials := func(t *testing.T, c *stapi.ClientWithResponses, auth stapi.RequestEditorFn) map[string][2]int {
+		t.Helper()
+		got, err := c.GetConstructionWithResponse(ctx, "X1-TEST", gate, auth)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, got.StatusCode())
+		require.NotNil(t, got.JSON200)
+		out := map[string][2]int{}
+		for _, m := range got.JSON200.Data.Materials {
+			out[string(m.TradeSymbol)] = [2]int{m.Fulfilled, m.Required}
+		}
+		return out
+	}
+	gateUnderConstruction := func(t *testing.T, c *stapi.ClientWithResponses, auth stapi.RequestEditorFn) bool {
+		t.Helper()
+		wps, err := c.GetSystemWaypointsWithResponse(ctx, "X1-TEST", nil, auth)
+		require.NoError(t, err)
+		require.NotNil(t, wps.JSON200)
+		for _, wp := range wps.JSON200.Data {
+			if wp.Symbol == gate {
+				return wp.IsUnderConstruction
+			}
+		}
+		t.Fatalf("waypoint %s not found", gate)
+		return false
+	}
+
+	t.Run("good supply", func(t *testing.T) {
+		c, auth := newGate(t, gate, "DOCKED", []fakest.Item{
+			{Symbol: "FAB_MATS", Units: 10}, {Symbol: "ADVANCED_CIRCUITRY", Units: 10},
+		})
+		assert.Equal(t, map[string][2]int{
+			"FAB_MATS": {0, 40}, "ADVANCED_CIRCUITRY": {0, 10}, "QUANTUM_STABILIZERS": {1, 1},
+		}, materials(t, c, auth))
+		assert.True(t, gateUnderConstruction(t, c, auth))
+
+		r, err := c.SupplyConstructionWithResponse(ctx, "X1-TEST", gate,
+			stapi.SupplyConstructionJSONRequestBody{ShipSymbol: "BADGER-1", TradeSymbol: "FAB_MATS", Units: 5}, auth)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusCreated, r.StatusCode())
+		require.NotNil(t, r.JSON201)
+		assert.False(t, r.JSON201.Data.Construction.IsComplete)
+		assert.Equal(t, 15, r.JSON201.Data.Cargo.Units)
+		inventory := map[string]int{}
+		for _, it := range r.JSON201.Data.Cargo.Inventory {
+			inventory[string(it.Symbol)] = it.Units
+		}
+		assert.Equal(t, map[string]int{"FAB_MATS": 5, "ADVANCED_CIRCUITRY": 10}, inventory)
+		assert.Equal(t, [2]int{5, 40}, materials(t, c, auth)["FAB_MATS"])
+	})
+
+	t.Run("ship elsewhere", func(t *testing.T) {
+		c, auth := newGate(t, "X1-TEST-A1", "DOCKED", []fakest.Item{{Symbol: "FAB_MATS", Units: 10}})
+		r, err := c.SupplyConstructionWithResponse(ctx, "X1-TEST", gate,
+			stapi.SupplyConstructionJSONRequestBody{ShipSymbol: "BADGER-1", TradeSymbol: "FAB_MATS", Units: 5}, auth)
+		require.NoError(t, err)
+		assert.Equal(t, http.StatusBadRequest, r.StatusCode())
+		assert.Equal(t, "Ship must be at X1-TEST-E5 to supply construction.", errMessage(t, r.Body))
+		assert.Equal(t, [2]int{0, 40}, materials(t, c, auth)["FAB_MATS"])
+	})
+
+	t.Run("too many units", func(t *testing.T) {
+		c, auth := newGate(t, gate, "IN_ORBIT", []fakest.Item{{Symbol: "FAB_MATS", Units: 50}})
+		r, err := c.SupplyConstructionWithResponse(ctx, "X1-TEST", gate,
+			stapi.SupplyConstructionJSONRequestBody{ShipSymbol: "BADGER-1", TradeSymbol: "FAB_MATS", Units: 41}, auth)
+		require.NoError(t, err)
+		assert.Equal(t, http.StatusBadRequest, r.StatusCode())
+		assert.Equal(t, "Construction needs only 40 more FAB_MATS.", errMessage(t, r.Body))
+		assert.Equal(t, [2]int{0, 40}, materials(t, c, auth)["FAB_MATS"])
+	})
+
+	t.Run("completion", func(t *testing.T) {
+		c, auth := newGate(t, gate, "DOCKED", []fakest.Item{
+			{Symbol: "FAB_MATS", Units: 40}, {Symbol: "ADVANCED_CIRCUITRY", Units: 10},
+		})
+		r, err := c.SupplyConstructionWithResponse(ctx, "X1-TEST", gate,
+			stapi.SupplyConstructionJSONRequestBody{ShipSymbol: "BADGER-1", TradeSymbol: "FAB_MATS", Units: 40}, auth)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusCreated, r.StatusCode())
+		assert.False(t, r.JSON201.Data.Construction.IsComplete)
+		r, err = c.SupplyConstructionWithResponse(ctx, "X1-TEST", gate,
+			stapi.SupplyConstructionJSONRequestBody{ShipSymbol: "BADGER-1", TradeSymbol: "ADVANCED_CIRCUITRY", Units: 10}, auth)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusCreated, r.StatusCode())
+		assert.True(t, r.JSON201.Data.Construction.IsComplete)
+		assert.Equal(t, 0, r.JSON201.Data.Cargo.Units)
+		assert.Equal(t, map[string][2]int{
+			"FAB_MATS": {40, 40}, "ADVANCED_CIRCUITRY": {10, 10}, "QUANTUM_STABILIZERS": {1, 1},
+		}, materials(t, c, auth))
+		assert.False(t, gateUnderConstruction(t, c, auth))
+	})
 }
 
 // navEnv is a fake with EXISTING-1 placed as given and a fake clock.

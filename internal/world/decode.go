@@ -8,18 +8,22 @@ import (
 )
 
 type wireWaypoint struct {
-	Symbol string `json:"symbol"`
-	System string `json:"systemSymbol"`
-	Type   string `json:"type"`
-	X      int    `json:"x"`
-	Y      int    `json:"y"`
-	Traits []struct {
+	Symbol              string `json:"symbol"`
+	System              string `json:"systemSymbol"`
+	Type                string `json:"type"`
+	X                   int    `json:"x"`
+	Y                   int    `json:"y"`
+	IsUnderConstruction bool   `json:"isUnderConstruction"`
+	Traits              []struct {
 		Symbol string `json:"symbol"`
 	} `json:"traits"`
 }
 
 func (w wireWaypoint) waypoint() Waypoint {
-	out := Waypoint{Symbol: w.Symbol, System: w.System, Type: w.Type, X: w.X, Y: w.Y, Charted: true}
+	out := Waypoint{
+		Symbol: w.Symbol, System: w.System, Type: w.Type, X: w.X, Y: w.Y,
+		Charted: true, IsUnderConstruction: w.IsUnderConstruction,
+	}
 	for _, t := range w.Traits {
 		if t.Symbol == "UNCHARTED" {
 			out.Charted = false
@@ -168,6 +172,33 @@ func decodeJumpGate(body []byte) ([]string, error) {
 		return nil, err
 	}
 	return w.Data.Connections, nil
+}
+
+func decodeConstruction(body []byte, waypoint string) (Construction, error) {
+	var w struct {
+		Data struct {
+			Symbol     string `json:"symbol"`
+			IsComplete bool   `json:"isComplete"`
+			Materials  []struct {
+				TradeSymbol string `json:"tradeSymbol"`
+				Required    int    `json:"required"`
+				Fulfilled   int    `json:"fulfilled"`
+			} `json:"materials"`
+		} `json:"data"`
+	}
+	if err := decode(body, &w, "construction"); err != nil {
+		return Construction{}, err
+	}
+	c := Construction{Waypoint: w.Data.Symbol, IsComplete: w.Data.IsComplete}
+	if c.Waypoint == "" {
+		c.Waypoint = waypoint
+	}
+	for _, m := range w.Data.Materials {
+		c.Materials = append(c.Materials, Material{
+			Symbol: m.TradeSymbol, Required: m.Required, Fulfilled: m.Fulfilled,
+		})
+	}
+	return c, nil
 }
 
 type wireSurvey struct {

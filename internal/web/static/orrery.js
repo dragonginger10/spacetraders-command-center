@@ -3,8 +3,9 @@
 //
 // Reads the JSON embedded by map.html:
 //   {system, waypoints: [{symbol, type, x, y, traits, market, pricedAt, probe,
-//     anchor, satellite}], ships: [{symbol, role, status, system, waypoint,
-//     origin, destination, departure, arrival}]}
+//     anchor, satellite, underConstruction, materials, constructionErr}],
+//     ships: [{symbol, role, status, system, waypoint, origin, destination,
+//     departure, arrival}]}
 // Departure, arrival and pricedAt are Unix milliseconds (0 when zero).
 //
 // app.js dispatches three DOM events on document: "stcc:ship-nav" (detail is
@@ -611,6 +612,34 @@
         traits.className = "orrery-panel__traits";
         traits.textContent = wp.traits.join(", ");
         panel.append(traits);
+      }
+
+      if (wp.underConstruction) {
+        const construction = document.createElement("p");
+        construction.className = "orrery-panel__construction";
+        construction.textContent = "Under construction";
+        panel.append(construction);
+        if (wp.constructionErr) {
+          const err = document.createElement("p");
+          err.className = "error";
+          err.textContent = wp.constructionErr;
+          panel.append(err);
+        } else if (Array.isArray(wp.materials) && wp.materials.length) {
+          const list = document.createElement("ul");
+          list.className = "orrery-panel__materials";
+          for (const m of wp.materials) {
+            const li = document.createElement("li");
+            const name = document.createElement("span");
+            name.className = "orrery-panel__material";
+            name.textContent = m.symbol;
+            const count = document.createElement("span");
+            count.className = "orrery-panel__count";
+            count.textContent = m.fulfilled + " / " + m.required;
+            li.append(name, count);
+            list.append(li);
+          }
+          panel.append(list);
+        }
       }
 
       if (wp.market) {

@@ -154,6 +154,72 @@ func TestOrreryEmpty(t *testing.T) {
 	assert.Len(t, e.fake.Calls(), before, "no API call")
 }
 
+func putGateUnderConstruction(t *testing.T, e *env) {
+	t.Helper()
+	require.NoError(t, e.world.PutWaypoint(context.Background(), world.Waypoint{
+		Symbol: "X1-TEST-E5", System: "X1-TEST", Type: "JUMP_GATE",
+		X: -90, Y: 0, Charted: true, IsUnderConstruction: true,
+	}))
+}
+
+func TestOrreryWaypointUnderConstruction(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	e.homeAt(t)
+	putGateUnderConstruction(t, e)
+
+	body := e.do("GET", "/map", nil, nil).Body.String()
+	d := orreryDataOf(t, body)
+	bySym := map[string]orreryWaypoint{}
+	for _, wp := range d.Waypoints {
+		bySym[wp.Symbol] = wp
+	}
+	gate := bySym["X1-TEST-E5"]
+	assert.True(t, gate.UnderConstruction)
+	assert.Empty(t, gate.ConstructionErr)
+	assert.Equal(t, []orreryMaterial{
+		{Symbol: "FAB_MATS", Fulfilled: 0, Required: 40},
+		{Symbol: "ADVANCED_CIRCUITRY", Fulfilled: 0, Required: 10},
+		{Symbol: "QUANTUM_STABILIZERS", Fulfilled: 1, Required: 1},
+	}, gate.Materials)
+}
+
+func TestOrreryWithoutConstruction(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	e.homeAt(t, "X1-TEST-A1")
+	before := len(e.fake.Calls())
+
+	body := e.do("GET", "/map", nil, nil).Body.String()
+	d := orreryDataOf(t, body)
+	require.Len(t, d.Waypoints, 1)
+	wp := d.Waypoints[0]
+	assert.False(t, wp.UnderConstruction)
+	assert.Empty(t, wp.Materials)
+	assert.Empty(t, wp.ConstructionErr)
+	assert.Len(t, e.fake.Calls(), before, "no construction fetch without an under-construction waypoint")
+}
+
+func TestOrreryConstructionFetchError(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	e.homeAt(t)
+	putGateUnderConstruction(t, e)
+	e.failed.Store("/systems/X1-TEST/waypoints/X1-TEST-E5/construction", http.StatusInternalServerError)
+
+	w := e.do("GET", "/map", nil, nil)
+	require.Equal(t, http.StatusOK, w.Code)
+	d := orreryDataOf(t, w.Body.String())
+	bySym := map[string]orreryWaypoint{}
+	for _, wp := range d.Waypoints {
+		bySym[wp.Symbol] = wp
+	}
+	gate := bySym["X1-TEST-E5"]
+	assert.True(t, gate.UnderConstruction)
+	assert.Equal(t, genericError, gate.ConstructionErr)
+	assert.Empty(t, gate.Materials)
+}
+
 func TestOrreryShipElsewhere(t *testing.T) {
 	e := newEnv(t)
 	e.onboard(t)

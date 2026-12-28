@@ -24172,6 +24172,15 @@ type DeliverContract200JSONResponseBodyDataContractType string
 // FulfillContract200JSONResponseBodyDataContractType defines model for FulfillContract200JSONResponseBody.Data.Contract.Type.
 type FulfillContract200JSONResponseBodyDataContractType string
 
+// GetMyFactionsParams defines parameters for GetMyFactions.
+type GetMyFactionsParams struct {
+	// Page What entry offset to request
+	Page *int `form:"page,omitempty" json:"page,omitempty"`
+
+	// Limit How many entries to return per page
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // GetMyShipsParams defines parameters for GetMyShips.
 type GetMyShipsParams struct {
 	// Page What entry offset to request
@@ -25234,12 +25243,26 @@ type ClientInterface interface {
 	// Corresponds with GET /market/supply-chain (the `GetSupplyChain` operationId).
 	GetSupplyChain(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetMyAccount Get Account
+	//
+	// Fetch your account's details.
+	//
+	// Corresponds with GET /my/account (the `GetMyAccount` operationId).
+	GetMyAccount(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetMyAgent Get Agent
 	//
 	// Fetch your agent's details.
 	//
 	// Corresponds with GET /my/agent (the `GetMyAgent` operationId).
 	GetMyAgent(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetMyAgentEvents Get Agent Events
+	//
+	// Fetch your agent's events.
+	//
+	// Corresponds with GET /my/agent/events (the `GetMyAgentEvents` operationId).
+	GetMyAgentEvents(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetContracts List Contracts
 	//
@@ -25296,6 +25319,13 @@ type ClientInterface interface {
 	//
 	// Corresponds with POST /my/contracts/{contractId}/fulfill (the `FulfillContract` operationId).
 	FulfillContract(ctx context.Context, contractId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetMyFactions List My Factions
+	//
+	// List your factions.
+	//
+	// Corresponds with GET /my/factions (the `GetMyFactions` operationId).
+	GetMyFactions(ctx context.Context, params *GetMyFactionsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetMyShips List Ships
 	//
@@ -26099,6 +26129,23 @@ func (c *Client) GetSupplyChain(ctx context.Context, reqEditors ...RequestEditor
 	return c.Client.Do(req)
 }
 
+// GetMyAccount Get Account
+//
+// Fetch your account's details.
+//
+// Corresponds with GET /my/account (the `GetMyAccount` operationId).
+func (c *Client) GetMyAccount(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetMyAccountRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // GetMyAgent Get Agent
 //
 // Fetch your agent's details.
@@ -26106,6 +26153,23 @@ func (c *Client) GetSupplyChain(ctx context.Context, reqEditors ...RequestEditor
 // Corresponds with GET /my/agent (the `GetMyAgent` operationId).
 func (c *Client) GetMyAgent(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetMyAgentRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetMyAgentEvents Get Agent Events
+//
+// Fetch your agent's events.
+//
+// Corresponds with GET /my/agent/events (the `GetMyAgentEvents` operationId).
+func (c *Client) GetMyAgentEvents(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetMyAgentEventsRequest(c.Server)
 	if err != nil {
 		return nil, err
 	}
@@ -26222,6 +26286,23 @@ func (c *Client) DeliverContract(ctx context.Context, contractId string, body De
 // Corresponds with POST /my/contracts/{contractId}/fulfill (the `FulfillContract` operationId).
 func (c *Client) FulfillContract(ctx context.Context, contractId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewFulfillContractRequest(c.Server, contractId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetMyFactions List My Factions
+//
+// List your factions.
+//
+// Corresponds with GET /my/factions (the `GetMyFactions` operationId).
+func (c *Client) GetMyFactions(ctx context.Context, params *GetMyFactionsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetMyFactionsRequest(c.Server, params)
 	if err != nil {
 		return nil, err
 	}
@@ -27844,6 +27925,33 @@ func NewGetSupplyChainRequest(server string) (*http.Request, error) {
 	return req, nil
 }
 
+// NewGetMyAccountRequest constructs an http.Request for the GetMyAccount method
+func NewGetMyAccountRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/my/account"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewGetMyAgentRequest constructs an http.Request for the GetMyAgent method
 func NewGetMyAgentRequest(server string) (*http.Request, error) {
 	var err error
@@ -27854,6 +27962,33 @@ func NewGetMyAgentRequest(server string) (*http.Request, error) {
 	}
 
 	operationPath := "/my/agent"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetMyAgentEventsRequest constructs an http.Request for the GetMyAgentEvents method
+func NewGetMyAgentEventsRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/my/agent/events"
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -28079,6 +28214,72 @@ func NewFulfillContractRequest(server string, contractId string) (*http.Request,
 	}
 
 	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetMyFactionsRequest constructs an http.Request for the GetMyFactions method
+func NewGetMyFactionsRequest(server string, params *GetMyFactionsParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/my/factions"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Page != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "page", *params.Page, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -30185,6 +30386,15 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /market/supply-chain (the `GetSupplyChain` operationId).
 	GetSupplyChainWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetSupplyChainResponse, error)
 
+	// GetMyAccountWithResponse Get Account
+	//
+	// Fetch your account's details.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /my/account (the `GetMyAccount` operationId).
+	GetMyAccountWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetMyAccountResponse, error)
+
 	// GetMyAgentWithResponse Get Agent
 	//
 	// Fetch your agent's details.
@@ -30193,6 +30403,15 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /my/agent (the `GetMyAgent` operationId).
 	GetMyAgentWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetMyAgentResponse, error)
+
+	// GetMyAgentEventsWithResponse Get Agent Events
+	//
+	// Fetch your agent's events.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /my/agent/events (the `GetMyAgentEvents` operationId).
+	GetMyAgentEventsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetMyAgentEventsResponse, error)
 
 	// GetContractsWithResponse List Contracts
 	//
@@ -30257,6 +30476,15 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /my/contracts/{contractId}/fulfill (the `FulfillContract` operationId).
 	FulfillContractWithResponse(ctx context.Context, contractId string, reqEditors ...RequestEditorFn) (*FulfillContractResponse, error)
+
+	// GetMyFactionsWithResponse List My Factions
+	//
+	// List your factions.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /my/factions (the `GetMyFactions` operationId).
+	GetMyFactionsWithResponse(ctx context.Context, params *GetMyFactionsParams, reqEditors ...RequestEditorFn) (*GetMyFactionsResponse, error)
 
 	// GetMyShipsWithResponse List Ships
 	//
@@ -31637,6 +31865,63 @@ func (r GetSupplyChainResponse) ContentType() string {
 	return ""
 }
 
+type GetMyAccountResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		Data struct {
+			Account struct {
+				CreatedAt string `json:"createdAt"`
+				Email     string `json:"email"`
+				Id        string `json:"id"`
+			} `json:"account"`
+		} `json:"data"`
+	}
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetMyAccountResponse) GetJSON200() *struct {
+	Data struct {
+		Account struct {
+			CreatedAt string `json:"createdAt"`
+			Email     string `json:"email"`
+			Id        string `json:"id"`
+		} `json:"account"`
+	} `json:"data"`
+} {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r GetMyAccountResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetMyAccountResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetMyAccountResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetMyAccountResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetMyAgentResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -31714,6 +31999,63 @@ func (r GetMyAgentResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetMyAgentResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetMyAgentEventsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		Data []struct {
+			CreatedAt string         `json:"createdAt"`
+			Data      map[string]any `json:"data"`
+			Id        string         `json:"id"`
+			Message   string         `json:"message"`
+			Type      string         `json:"type"`
+		} `json:"data"`
+	}
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetMyAgentEventsResponse) GetJSON200() *struct {
+	Data []struct {
+		CreatedAt string         `json:"createdAt"`
+		Data      map[string]any `json:"data"`
+		Id        string         `json:"id"`
+		Message   string         `json:"message"`
+		Type      string         `json:"type"`
+	} `json:"data"`
+} {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r GetMyAgentEventsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetMyAgentEventsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetMyAgentEventsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetMyAgentEventsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -32635,6 +32977,81 @@ func (r FulfillContractResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r FulfillContractResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetMyFactionsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		Data []struct {
+			Reputation int    `json:"reputation"`
+			Symbol     string `json:"symbol"`
+		} `json:"data"`
+
+		// Meta Meta details for pagination.
+		Meta struct {
+			// Limit The amount of items in each page. Limits how many items can be fetched at once.
+			Limit int `json:"limit"`
+
+			// Page A page denotes an amount of items, offset from the first item. Each page holds an amount of items equal to the `limit`.
+			Page int `json:"page"`
+
+			// Total Shows the total amount of items of this kind that exist.
+			Total int `json:"total"`
+		} `json:"meta"`
+	}
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetMyFactionsResponse) GetJSON200() *struct {
+	Data []struct {
+		Reputation int    `json:"reputation"`
+		Symbol     string `json:"symbol"`
+	} `json:"data"`
+
+	// Meta Meta details for pagination.
+	Meta struct {
+		// Limit The amount of items in each page. Limits how many items can be fetched at once.
+		Limit int `json:"limit"`
+
+		// Page A page denotes an amount of items, offset from the first item. Each page holds an amount of items equal to the `limit`.
+		Page int `json:"page"`
+
+		// Total Shows the total amount of items of this kind that exist.
+		Total int `json:"total"`
+	} `json:"meta"`
+} {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r GetMyFactionsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetMyFactionsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetMyFactionsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetMyFactionsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -43869,6 +44286,21 @@ func (c *ClientWithResponses) GetSupplyChainWithResponse(ctx context.Context, re
 	return ParseGetSupplyChainResponse(rsp)
 }
 
+// GetMyAccountWithResponse Get Account
+//
+// Fetch your account's details.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /my/account (the `GetMyAccount` operationId).
+func (c *ClientWithResponses) GetMyAccountWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetMyAccountResponse, error) {
+	rsp, err := c.GetMyAccount(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetMyAccountResponse(rsp)
+}
+
 // GetMyAgentWithResponse Get Agent
 //
 // Fetch your agent's details.
@@ -43882,6 +44314,21 @@ func (c *ClientWithResponses) GetMyAgentWithResponse(ctx context.Context, reqEdi
 		return nil, err
 	}
 	return ParseGetMyAgentResponse(rsp)
+}
+
+// GetMyAgentEventsWithResponse Get Agent Events
+//
+// Fetch your agent's events.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /my/agent/events (the `GetMyAgentEvents` operationId).
+func (c *ClientWithResponses) GetMyAgentEventsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetMyAgentEventsResponse, error) {
+	rsp, err := c.GetMyAgentEvents(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetMyAgentEventsResponse(rsp)
 }
 
 // GetContractsWithResponse List Contracts
@@ -43982,6 +44429,21 @@ func (c *ClientWithResponses) FulfillContractWithResponse(ctx context.Context, c
 		return nil, err
 	}
 	return ParseFulfillContractResponse(rsp)
+}
+
+// GetMyFactionsWithResponse List My Factions
+//
+// List your factions.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /my/factions (the `GetMyFactions` operationId).
+func (c *ClientWithResponses) GetMyFactionsWithResponse(ctx context.Context, params *GetMyFactionsParams, reqEditors ...RequestEditorFn) (*GetMyFactionsResponse, error) {
+	rsp, err := c.GetMyFactions(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetMyFactionsResponse(rsp)
 }
 
 // GetMyShipsWithResponse List Ships
@@ -45479,6 +45941,40 @@ func ParseGetSupplyChainResponse(rsp *http.Response) (*GetSupplyChainResponse, e
 	return response, nil
 }
 
+// ParseGetMyAccountResponse parses an HTTP response from a GetMyAccountWithResponse call
+func ParseGetMyAccountResponse(rsp *http.Response) (*GetMyAccountResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetMyAccountResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Data struct {
+				Account struct {
+					CreatedAt string `json:"createdAt"`
+					Email     string `json:"email"`
+					Id        string `json:"id"`
+				} `json:"account"`
+			} `json:"data"`
+		}
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseGetMyAgentResponse parses an HTTP response from a GetMyAgentWithResponse call
 func ParseGetMyAgentResponse(rsp *http.Response) (*GetMyAgentResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -45514,6 +46010,40 @@ func ParseGetMyAgentResponse(rsp *http.Response) (*GetMyAgentResponse, error) {
 
 				// Symbol Symbol of the agent.
 				Symbol string `json:"symbol"`
+			} `json:"data"`
+		}
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetMyAgentEventsResponse parses an HTTP response from a GetMyAgentEventsWithResponse call
+func ParseGetMyAgentEventsResponse(rsp *http.Response) (*GetMyAgentEventsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetMyAgentEventsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Data []struct {
+				CreatedAt string         `json:"createdAt"`
+				Data      map[string]any `json:"data"`
+				Id        string         `json:"id"`
+				Message   string         `json:"message"`
+				Type      string         `json:"type"`
 			} `json:"data"`
 		}
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -46003,6 +46533,49 @@ func ParseFulfillContractResponse(rsp *http.Response) (*FulfillContractResponse,
 					Type FulfillContract200JSONResponseBodyDataContractType `json:"type"`
 				} `json:"contract"`
 			} `json:"data"`
+		}
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetMyFactionsResponse parses an HTTP response from a GetMyFactionsWithResponse call
+func ParseGetMyFactionsResponse(rsp *http.Response) (*GetMyFactionsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetMyFactionsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Data []struct {
+				Reputation int    `json:"reputation"`
+				Symbol     string `json:"symbol"`
+			} `json:"data"`
+
+			// Meta Meta details for pagination.
+			Meta struct {
+				// Limit The amount of items in each page. Limits how many items can be fetched at once.
+				Limit int `json:"limit"`
+
+				// Page A page denotes an amount of items, offset from the first item. Each page holds an amount of items equal to the `limit`.
+				Page int `json:"page"`
+
+				// Total Shows the total amount of items of this kind that exist.
+				Total int `json:"total"`
+			} `json:"meta"`
 		}
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err

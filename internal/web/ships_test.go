@@ -107,6 +107,7 @@ func TestShipPageRenders(t *testing.T) {
 	assert.Contains(t, body, "/ships/BADGER-1/act/flight-mode")
 	assert.Contains(t, body, "/ships/BADGER-1/act/warp")
 	assert.NotContains(t, body, "/ships/BADGER-1/act/jump", "jump shows only at a gate")
+	assert.NotContains(t, body, "/ships/BADGER-1/act/supply", "supply shows only at a construction site")
 
 	// Mode and role controls, and the card's role label and badge.
 	assert.Contains(t, body, `action="/ships/BADGER-1/mode"`)
@@ -260,7 +261,7 @@ func TestUnknownAction404(t *testing.T) {
 }
 
 func TestActionTableCoversEveryAction(t *testing.T) {
-	names := strings.Fields("navigate dock orbit refuel flight-mode jump warp buy sell jettison transfer refine extract survey siphon chart scan deliver negotiate purchase-ship repair-quote repair scrap-quote scrap install-mount remove-mount")
+	names := strings.Fields("navigate dock orbit refuel flight-mode jump warp buy sell jettison transfer refine extract survey siphon chart scan deliver supply negotiate purchase-ship repair-quote repair scrap-quote scrap install-mount remove-mount")
 	assert.Len(t, shipActions, len(names))
 	for _, n := range names {
 		assert.Contains(t, shipActions, n)
@@ -384,7 +385,7 @@ func TestHoldSellOnlyWhereBought(t *testing.T) {
 
 	// Buy forms for EXPORT and EXCHANGE goods only, priced.
 	buys := forms(body, "/ships/BADGER-1/act/buy")
-	assert.ElementsMatch(t, []string{"FUEL", "MOUNT_MINING_LASER_I"}, fieldValues(buys, "good"))
+	assert.ElementsMatch(t, []string{"FUEL", "MOUNT_MINING_LASER_I", "FAB_MATS", "ADVANCED_CIRCUITRY"}, fieldValues(buys, "good"))
 	assert.Contains(t, strings.Join(buys, ""), "Buy at 9,000")
 	assert.NotContains(t, body, "Prices appear while a vessel is present.")
 
@@ -463,6 +464,64 @@ func TestDeliverShownForMatchingPact(t *testing.T) {
 
 	w := e.do("POST", "/ships/BADGER-1/act/deliver", url.Values{"contract": {"BADGER-contract-1"}, "good": {"IRON_ORE"}, "units": {"5"}}, htmx)
 	assert.Contains(t, w.Body.String(), "BADGER-1 delivered 5 IRON_ORE to a pact.")
+}
+
+func TestSupplyFormAtConstruction(t *testing.T) {
+	sh := orbiting("X1-TEST-E5")
+	sh.Items = []fakest.Item{
+		{Symbol: "FAB_MATS", Units: 12},
+		{Symbol: "ADVANCED_CIRCUITRY", Units: 2},
+		{Symbol: "QUANTUM_STABILIZERS", Units: 1},
+		{Symbol: "IRON_ORE", Units: 3},
+	}
+	e := shipEnv(t, sh)
+	body := e.page(t, "BADGER-1")
+	supplies := forms(element(t, body, "helm-BADGER-1"), "/ships/BADGER-1/act/supply")
+	require.Len(t, supplies, 1)
+	f := supplies[0]
+	assert.Contains(t, f, `<option value="FAB_MATS">FAB_MATS · 0 / 40</option>`)
+	assert.Contains(t, f, `<option value="ADVANCED_CIRCUITRY">ADVANCED_CIRCUITRY · 0 / 10</option>`)
+	assert.NotContains(t, f, "QUANTUM_STABILIZERS", "already fulfilled")
+	assert.NotContains(t, f, "IRON_ORE", "not needed")
+	assert.Contains(t, f, `name="units"`)
+	assert.Contains(t, f, ">Supply</button>")
+}
+
+func TestSupplyFormHiddenInTransit(t *testing.T) {
+	now := time.Now()
+	moving := orbiting("X1-TEST-E5")
+	moving.Status, moving.Origin = "IN_TRANSIT", "X1-TEST-A1"
+	moving.Departure, moving.Arrival = now.Add(-time.Minute), now.Add(time.Minute)
+	e := shipEnv(t, moving)
+	body := e.page(t, "BADGER-1")
+	assert.Empty(t, forms(body, "/ships/BADGER-1/act/supply"))
+}
+
+func TestSupplyActionRefreshesConstruction(t *testing.T) {
+	sh := orbiting("X1-TEST-E5")
+	sh.Items = []fakest.Item{{Symbol: "FAB_MATS", Units: 12}}
+	e := shipEnv(t, sh)
+	body := e.page(t, "BADGER-1")
+	assert.Contains(t, body, "FAB_MATS · 0 / 40")
+
+	w := e.do("POST", "/ships/BADGER-1/act/supply", url.Values{"good": {"FAB_MATS"}, "units": {"5"}}, htmx)
+	require.Equal(t, http.StatusOK, w.Code)
+	res := w.Body.String()
+	assert.Contains(t, res, "BADGER-1 supplied 5 FAB_MATS to X1-TEST-E5.")
+	assert.Contains(t, res, "FAB_MATS · 5 / 40")
+
+	w = e.do("POST", "/ships/BADGER-1/act/supply", url.Values{"good": {"FAB_MATS"}, "units": {"100"}}, htmx)
+	assert.Contains(t, w.Body.String(), "result--error")
+	assert.Contains(t, w.Body.String(), "Ship has 7 FAB_MATS; cannot supply 100.")
+}
+
+func TestShipPageConstructionFetchError(t *testing.T) {
+	e := shipEnv(t, orbiting("X1-TEST-E5"))
+	e.failed.Store("/systems/X1-TEST/waypoints/X1-TEST-E5/construction", http.StatusInternalServerError)
+	body := e.page(t, "BADGER-1")
+	assert.Contains(t, body, genericError)
+	assert.Empty(t, forms(body, "/ships/BADGER-1/act/supply"))
+	assert.Contains(t, body, "Warp to waypoint")
 }
 
 func TestDeepControlsFollowMounts(t *testing.T) {

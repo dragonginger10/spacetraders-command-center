@@ -78,6 +78,9 @@ var shipActions = map[string]shipAction{
 	"deliver": func(ctx context.Context, a *actions.Service, ship string, f url.Values) (actions.Result, error) {
 		return a.Deliver(ctx, ship, field(f, "contract"), field(f, "good"), number(f, "units"))
 	},
+	"supply": func(ctx context.Context, a *actions.Service, ship string, f url.Values) (actions.Result, error) {
+		return a.Supply(ctx, ship, field(f, "good"), number(f, "units"))
+	},
 	"negotiate": func(ctx context.Context, a *actions.Service, ship string, _ url.Values) (actions.Result, error) {
 		return a.Negotiate(ctx, ship)
 	},

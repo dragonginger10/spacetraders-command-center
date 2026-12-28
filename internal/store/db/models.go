@@ -211,11 +211,12 @@ type Transaction struct {
 }
 
 type Waypoint struct {
-	Symbol  string
-	System  string
-	Type    string
-	X       int64
-	Y       int64
-	Traits  string
-	Charted int64
+	Symbol            string
+	System            string
+	Type              string
+	X                 int64
+	Y                 int64
+	Traits            string
+	Charted           int64
+	UnderConstruction int64
 }
