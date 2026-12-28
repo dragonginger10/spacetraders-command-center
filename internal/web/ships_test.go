@@ -648,6 +648,50 @@ func TestShipwrightOffersAndPurchase(t *testing.T) {
 	assert.Equal(t, before, e.calls(func(p string) bool { return strings.HasSuffix(p, "/shipyard") }))
 }
 
+func TestShipwrightModules(t *testing.T) {
+	yard := docked("X1-TEST-A1",
+		fakest.Item{Symbol: "MODULE_ORE_REFINERY_I", Units: 1},
+		fakest.Item{Symbol: "MODULE_WARP_DRIVE_I", Units: 1},
+		fakest.Item{Symbol: "MOUNT_GAS_SIPHON_I", Units: 1},
+		fakest.Item{Symbol: "IRON_ORE", Units: 2},
+	)
+	yard.Modules = []string{"MODULE_CARGO_HOLD_I", "MODULE_SURVEYOR_I"}
+	e := shipEnv(t, yard)
+	wright := element(t, e.page(t, "BADGER-1"), "shipwright-BADGER-1")
+	assert.Contains(t, wright, "<h3>Modules</h3>")
+
+	removes := forms(wright, "/ships/BADGER-1/act/remove-module")
+	assert.ElementsMatch(t, []string{"MODULE_CARGO_HOLD_I", "MODULE_SURVEYOR_I"}, fieldValues(removes, "module"))
+	for _, f := range removes {
+		assert.Contains(t, f, `hx-confirm="Remove `)
+		assert.Contains(t, f, `name="confirm" value="yes"`)
+	}
+
+	install := forms(wright, "/ships/BADGER-1/act/install-module")
+	require.Len(t, install, 1)
+	assert.Contains(t, install[0], `<option value="MODULE_ORE_REFINERY_I"`)
+	assert.Contains(t, install[0], `<option value="MODULE_WARP_DRIVE_I"`)
+	assert.NotContains(t, install[0], "MOUNT_GAS_SIPHON_I")
+	assert.NotContains(t, install[0], "IRON_ORE")
+
+	// Away from a shipyard: modules cannot change.
+	away := docked("X1-TEST-B2", fakest.Item{Symbol: "MODULE_WARP_DRIVE_I", Units: 1})
+	away.Modules = []string{"MODULE_CARGO_HOLD_I"}
+	e.fake.PutShip("BADGER", away)
+	e.loadFleet(t)
+	wright = element(t, e.page(t, "BADGER-1"), "shipwright-BADGER-1")
+	assert.Empty(t, forms(wright, "/ships/BADGER-1/act/install-module"))
+	assert.Empty(t, forms(wright, "/ships/BADGER-1/act/remove-module"))
+
+	// At a shipyard with nothing installed, the list says so.
+	e.fake.PutShip("BADGER", docked("X1-TEST-A1"))
+	e.loadFleet(t)
+	wright = element(t, e.page(t, "BADGER-1"), "shipwright-BADGER-1")
+	assert.Contains(t, wright, "No modules.")
+	assert.Empty(t, forms(wright, "/ships/BADGER-1/act/remove-module"))
+	assert.Empty(t, forms(wright, "/ships/BADGER-1/act/install-module"))
+}
+
 func TestScrapQuoteConfirmFlow(t *testing.T) {
 	e := shipEnv(t)
 	w := e.do("POST", "/ships/BADGER-1/act/scrap-quote", url.Values{}, htmx)

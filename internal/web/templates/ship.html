@@ -184,6 +184,23 @@
     <button type="submit">Install</button>
   </form>
   {{- end}}
+  <h3>Modules</h3>
+  {{range .Modules}}<form class="act" method="post" action="/ships/{{$sym}}/act/remove-module" hx-post="/ships/{{$sym}}/act/remove-module" hx-target="#action-result" hx-swap="outerHTML" hx-confirm="Remove {{.Symbol}} from {{$sym}}?">
+    <input type="hidden" name="module" value="{{.Symbol}}">
+    <input type="hidden" name="confirm" value="yes">
+    <button type="submit" class="red">Remove {{.Symbol}}</button>
+  </form>
+  {{else}}<p class="empty">No modules.</p>{{end}}
+  {{- if .InstallableModules}}
+  <form class="act" method="post" action="/ships/{{$sym}}/act/install-module" hx-post="/ships/{{$sym}}/act/install-module" hx-target="#action-result" hx-swap="outerHTML">
+    <label for="install-module-{{$sym}}">Install module from the hold</label>
+    <select id="install-module-{{$sym}}" name="module">
+      {{range .InstallableModules}}<option value="{{.}}">{{.}}</option>
+      {{end}}
+    </select>
+    <button type="submit">Install</button>
+  </form>
+  {{- end}}
   {{- end}}
 </section>{{end}}
 

@@ -87,15 +87,17 @@ type sightView struct {
 	ScanKinds []string
 }
 
-// wrightView is the Shipwright: shipyard, repair, scrap and mounts.
+// wrightView is the Shipwright: shipyard, repair, scrap, mounts and modules.
 type wrightView struct {
-	Symbol, Waypoint string
-	OOB              bool
-	AtYard           bool
-	YardErr          string
-	Offers           []world.Offer
-	Installable      []string
-	Mounts           []fleet.Mount
+	Symbol, Waypoint   string
+	OOB                bool
+	AtYard             bool
+	YardErr            string
+	Offers             []world.Offer
+	Installable        []string
+	Mounts             []fleet.Mount
+	InstallableModules []string
+	Modules            []fleet.Module
 }
 
 // pactsView is the ship's Pacts panel.
@@ -159,7 +161,7 @@ func (s *server) panels(ctx context.Context, sh fleet.Ship) shipPanels {
 		Deep:  s.deep(ctx, sh, now),
 		Sight: sightView{Symbol: sh.Symbol, coolView: coolingOf(sh, now), Chart: found && !here.Charted, ScanKinds: scanKinds},
 		Wright: wrightView{
-			Symbol: sh.Symbol, Waypoint: sh.Nav.Waypoint, Mounts: sh.Mounts,
+			Symbol: sh.Symbol, Waypoint: sh.Nav.Waypoint, Mounts: sh.Mounts, Modules: sh.Modules,
 		},
 		Pacts: pactsView{Symbol: sh.Symbol, Deliveries: deliveries(sh, contracts, now, "pacts-deliver")},
 	}
@@ -179,6 +181,9 @@ func (s *server) panels(ctx context.Context, sh fleet.Ship) shipPanels {
 	for _, it := range sh.Items {
 		if strings.HasPrefix(it.Symbol, "MOUNT_") {
 			p.Wright.Installable = append(p.Wright.Installable, it.Symbol)
+		}
+		if strings.HasPrefix(it.Symbol, "MODULE_") {
+			p.Wright.InstallableModules = append(p.Wright.InstallableModules, it.Symbol)
 		}
 	}
 	if present && here.Has("SHIPYARD") {
