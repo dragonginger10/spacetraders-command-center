@@ -237,6 +237,15 @@ func (q *Queries) ClearTransactions(ctx context.Context) error {
 	return err
 }
 
+const clearWaypointConstruction = `-- name: ClearWaypointConstruction :exec
+UPDATE waypoints SET under_construction = 0 WHERE symbol = ?
+`
+
+func (q *Queries) ClearWaypointConstruction(ctx context.Context, symbol string) error {
+	_, err := q.db.ExecContext(ctx, clearWaypointConstruction, symbol)
+	return err
+}
+
 const clearWaypoints = `-- name: ClearWaypoints :exec
 DELETE FROM waypoints
 `
@@ -541,7 +550,7 @@ func (q *Queries) GetToken(ctx context.Context, kind string) (Token, error) {
 }
 
 const getWaypoint = `-- name: GetWaypoint :one
-SELECT symbol, system, type, x, y, traits, charted FROM waypoints WHERE symbol = ?
+SELECT symbol, system, type, x, y, traits, charted, under_construction FROM waypoints WHERE symbol = ?
 `
 
 func (q *Queries) GetWaypoint(ctx context.Context, symbol string) (Waypoint, error) {
@@ -555,6 +564,7 @@ func (q *Queries) GetWaypoint(ctx context.Context, symbol string) (Waypoint, err
 		&i.Y,
 		&i.Traits,
 		&i.Charted,
+		&i.UnderConstruction,
 	)
 	return i, err
 }
@@ -1886,20 +1896,23 @@ func (q *Queries) UpsertShipyardShipPriced(ctx context.Context, arg UpsertShipya
 }
 
 const upsertWaypoint = `-- name: UpsertWaypoint :exec
-INSERT INTO waypoints (symbol, system, type, x, y, traits, charted) VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO waypoints (symbol, system, type, x, y, traits, charted, under_construction)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (symbol) DO UPDATE SET
     system = excluded.system, type = excluded.type, x = excluded.x, y = excluded.y,
-    traits = excluded.traits, charted = excluded.charted
+    traits = excluded.traits, charted = excluded.charted,
+    under_construction = excluded.under_construction
 `
 
 type UpsertWaypointParams struct {
-	Symbol  string
-	System  string
-	Type    string
-	X       int64
-	Y       int64
-	Traits  string
-	Charted int64
+	Symbol            string
+	System            string
+	Type              string
+	X                 int64
+	Y                 int64
+	Traits            string
+	Charted           int64
+	UnderConstruction int64
 }
 
 func (q *Queries) UpsertWaypoint(ctx context.Context, arg UpsertWaypointParams) error {
@@ -1911,12 +1924,13 @@ func (q *Queries) UpsertWaypoint(ctx context.Context, arg UpsertWaypointParams) 
 		arg.Y,
 		arg.Traits,
 		arg.Charted,
+		arg.UnderConstruction,
 	)
 	return err
 }
 
 const waypointsBySystem = `-- name: WaypointsBySystem :many
-SELECT symbol, system, type, x, y, traits, charted FROM waypoints WHERE system = ? ORDER BY symbol
+SELECT symbol, system, type, x, y, traits, charted, under_construction FROM waypoints WHERE system = ? ORDER BY symbol
 `
 
 func (q *Queries) WaypointsBySystem(ctx context.Context, system string) ([]Waypoint, error) {
@@ -1936,6 +1950,7 @@ func (q *Queries) WaypointsBySystem(ctx context.Context, system string) ([]Waypo
 			&i.Y,
 			&i.Traits,
 			&i.Charted,
+			&i.UnderConstruction,
 		); err != nil {
 			return nil, err
 		}

@@ -67,6 +67,23 @@ func TestMigrationBackfillsPricedAt(t *testing.T) {
 	assert.False(t, unpriced.PricedAt.Valid)
 }
 
+func TestMigrationAddsWaypointConstructionAndClearsFetches(t *testing.T) {
+	sdb := openAt(t, 11)
+	ctx := context.Background()
+	_, err := sdb.Exec(`INSERT INTO waypoints (symbol, system, type, x, y) VALUES ('X1-A-1', 'X1-A', 'PLANET', 0, 0)`)
+	require.NoError(t, err)
+	_, err = sdb.Exec(`INSERT INTO system_fetches (system, fetched_at) VALUES ('X1-A', ?)`, time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC))
+	require.NoError(t, err)
+
+	require.NoError(t, migrate(ctx, sdb))
+	q := db.New(sdb)
+	wp, err := q.GetWaypoint(ctx, "X1-A-1")
+	require.NoError(t, err)
+	assert.Zero(t, wp.UnderConstruction)
+	_, err = q.GetSystemFetch(ctx, "X1-A")
+	assert.ErrorIs(t, err, sql.ErrNoRows, "old system fetches are cleared so waypoints are fetched again")
+}
+
 func TestProbePostWaypointUnique(t *testing.T) {
 	ctx := context.Background()
 	s := openTemp(t)

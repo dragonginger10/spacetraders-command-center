@@ -12,7 +12,15 @@ import (
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/control"
 	"github.com/dragonginger10/spacetraders-command-center/internal/format"
+	"github.com/dragonginger10/spacetraders-command-center/internal/world"
 )
+
+// jumpGateView is the home system's gate when it is under construction.
+type jumpGateView struct {
+	Waypoint  string
+	Materials []world.Material
+	Err       string
+}
 
 type overviewData struct {
 	Callsign, Faction, Headquarters string
@@ -23,6 +31,7 @@ type overviewData struct {
 	// Series is the credit history as [[unix, credits], …]; numbers only, so
 	// it is safe to emit verbatim inside the JSON script block.
 	Series    template.JS
+	Gate      *jumpGateView
 	Ships     []shipCardView
 	Contracts []contractCardView
 	Roles     []roleOption
@@ -70,9 +79,40 @@ func (s *server) overview(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	slices.SortStableFunc(d.Contracts, func(a, b contractCardView) int { return a.Priority - b.Priority })
+	d.Gate = s.homeGate(ctx)
 	st, _ := s.State.Status()
 	d.Strip = s.stripView(ctx, st)
 	s.render(w, r, "overview", "The Sanctum", "sanctum", d)
+}
+
+// homeGate returns the home system's under-construction gate from cached
+// waypoints, or nil when there is none. A failed construction fetch is shown
+// in the section; the rest of the page still renders.
+func (s *server) homeGate(ctx context.Context) *jumpGateView {
+	agent, ok := s.State.Agent()
+	if !ok || agent.Headquarters == "" || s.World == nil {
+		return nil
+	}
+	wps, err := s.World.CachedWaypoints(ctx, world.SystemOf(agent.Headquarters))
+	if err != nil {
+		s.Logger.Warn("overview: read waypoints", "err", err)
+		return nil
+	}
+	for _, wp := range wps {
+		if !wp.IsUnderConstruction {
+			continue
+		}
+		c, err := s.World.Construction(ctx, wp.Symbol)
+		if err != nil {
+			s.Logger.Warn("overview: construction failed", "waypoint", wp.Symbol, "err", err)
+			return &jumpGateView{Waypoint: wp.Symbol, Err: genericError}
+		}
+		if c.IsComplete {
+			continue
+		}
+		return &jumpGateView{Waypoint: wp.Symbol, Materials: c.Materials}
+	}
+	return nil
 }
 
 // perHourText formats credits per hour the way app.js does.

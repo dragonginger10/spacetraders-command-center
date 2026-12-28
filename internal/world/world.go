@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dragonginger10/spacetraders-command-center/internal/bus"
@@ -34,6 +35,10 @@ const PriceTTL = 60 * time.Second
 // just arrived sees prices without waiting out PriceTTL.
 const UnpricedRetry = 5 * time.Second
 
+// constructionTTL is how long a construction site fetched into memory is
+// served before it is fetched again.
+const constructionTTL = 60 * time.Second
+
 const pageLimit = 20
 
 // Waypoint is a waypoint of a system.
@@ -42,6 +47,20 @@ type Waypoint struct {
 	X, Y                 int
 	Traits               []string
 	Charted              bool
+	IsUnderConstruction  bool
+}
+
+// Material is one good required to finish a construction site.
+type Material struct {
+	Symbol              string
+	Required, Fulfilled int
+}
+
+// Construction is a waypoint's construction site.
+type Construction struct {
+	Waypoint   string
+	Materials  []Material
+	IsComplete bool
 }
 
 // Has reports whether the waypoint carries the trait.
@@ -153,6 +172,14 @@ type World struct {
 	// locks serialises check-then-fetch per key so concurrent callers of one
 	// key share one fetch while different keys fetch side by side.
 	locks keyLocks
+
+	constructionMu sync.Mutex
+	constructions  map[string]cachedConstruction
+}
+
+type cachedConstruction struct {
+	at time.Time
+	c  Construction
 }
 
 // New returns a World.
@@ -245,7 +272,10 @@ func (w *World) stale(fetched sql.NullTime, priced bool, waypoint string) bool {
 }
 
 func toWaypoint(r db.Waypoint) Waypoint {
-	out := Waypoint{Symbol: r.Symbol, System: r.System, Type: r.Type, X: int(r.X), Y: int(r.Y), Charted: r.Charted != 0}
+	out := Waypoint{
+		Symbol: r.Symbol, System: r.System, Type: r.Type, X: int(r.X), Y: int(r.Y),
+		Charted: r.Charted != 0, IsUnderConstruction: r.UnderConstruction != 0,
+	}
 	if r.Traits != "" {
 		out.Traits = strings.Split(r.Traits, ",")
 	}
@@ -253,13 +283,16 @@ func toWaypoint(r db.Waypoint) Waypoint {
 }
 
 func (w *World) upsertWaypoint(ctx context.Context, q *db.Queries, wp Waypoint) error {
-	var charted int64
+	var charted, construction int64
 	if wp.Charted {
 		charted = 1
 	}
+	if wp.IsUnderConstruction {
+		construction = 1
+	}
 	if err := q.UpsertWaypoint(ctx, db.UpsertWaypointParams{
 		Symbol: wp.Symbol, System: wp.System, Type: wp.Type, X: int64(wp.X), Y: int64(wp.Y),
-		Traits: strings.Join(wp.Traits, ","), Charted: charted,
+		Traits: strings.Join(wp.Traits, ","), Charted: charted, UnderConstruction: construction,
 	}); err != nil {
 		return fmt.Errorf("store waypoint: %w", err)
 	}
@@ -700,6 +733,52 @@ func splitList(s string) []string {
 		return []string{}
 	}
 	return strings.Split(s, ",")
+}
+
+// Construction returns a waypoint's construction site, fetching it when it is
+// not in the in-memory cache or the cached copy is over 60 seconds old. When
+// the site is complete, the stored waypoint's under-construction flag is
+// cleared.
+func (w *World) Construction(ctx context.Context, waypoint string) (Construction, error) {
+	defer w.locks.lock("construction:" + waypoint)()
+	now := w.o.Clock.Now()
+	w.constructionMu.Lock()
+	if e, ok := w.constructions[waypoint]; ok && now.Before(e.at.Add(constructionTTL)) {
+		c := copyConstruction(e.c)
+		w.constructionMu.Unlock()
+		return c, nil
+	}
+	w.constructionMu.Unlock()
+
+	resp, err := w.o.Client.GetConstructionWithResponse(ctx, SystemOf(waypoint), waypoint)
+	if err != nil {
+		return Construction{}, fmt.Errorf("fetch construction: %w", err)
+	}
+	if err := check(resp.StatusCode(), resp.Body); err != nil {
+		return Construction{}, err
+	}
+	c, err := decodeConstruction(resp.Body, waypoint)
+	if err != nil {
+		return Construction{}, err
+	}
+	if c.IsComplete {
+		if err := w.q().ClearWaypointConstruction(ctx, waypoint); err != nil {
+			return Construction{}, fmt.Errorf("clear waypoint construction: %w", err)
+		}
+	}
+	cached := copyConstruction(c)
+	w.constructionMu.Lock()
+	if w.constructions == nil {
+		w.constructions = map[string]cachedConstruction{}
+	}
+	w.constructions[waypoint] = cachedConstruction{at: w.o.Clock.Now(), c: cached}
+	w.constructionMu.Unlock()
+	return c, nil
+}
+
+func copyConstruction(c Construction) Construction {
+	c.Materials = append([]Material(nil), c.Materials...)
+	return c
 }
 
 // AddSurveys stores the surveys in raw (the response's surveys array) for a

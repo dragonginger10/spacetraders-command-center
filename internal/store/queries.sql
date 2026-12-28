@@ -67,16 +67,21 @@ LIMIT sqlc.arg(max_rows);
 SELECT DISTINCT ship FROM events WHERE ship <> '' ORDER BY ship;
 
 -- name: UpsertWaypoint :exec
-INSERT INTO waypoints (symbol, system, type, x, y, traits, charted) VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO waypoints (symbol, system, type, x, y, traits, charted, under_construction)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (symbol) DO UPDATE SET
     system = excluded.system, type = excluded.type, x = excluded.x, y = excluded.y,
-    traits = excluded.traits, charted = excluded.charted;
+    traits = excluded.traits, charted = excluded.charted,
+    under_construction = excluded.under_construction;
 
 -- name: WaypointsBySystem :many
-SELECT symbol, system, type, x, y, traits, charted FROM waypoints WHERE system = ? ORDER BY symbol;
+SELECT symbol, system, type, x, y, traits, charted, under_construction FROM waypoints WHERE system = ? ORDER BY symbol;
 
 -- name: GetWaypoint :one
-SELECT symbol, system, type, x, y, traits, charted FROM waypoints WHERE symbol = ?;
+SELECT symbol, system, type, x, y, traits, charted, under_construction FROM waypoints WHERE symbol = ?;
+
+-- name: ClearWaypointConstruction :exec
+UPDATE waypoints SET under_construction = 0 WHERE symbol = ?;
 
 -- name: GetSystemFetch :one
 SELECT fetched_at FROM system_fetches WHERE system = ?;

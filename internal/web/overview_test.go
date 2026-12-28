@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"html"
+	"net/http"
 	"regexp"
 	"strings"
 	"testing"
@@ -279,6 +280,50 @@ func TestOverviewAPICalls(t *testing.T) {
 	body := e.overviewBody(t)
 	assert.Contains(t, body, "API calls this reset")
 	assert.Regexp(t, `class="num">`+format.Commas(n)+`</span>`, body)
+}
+
+func TestOverviewJumpGateUnderConstruction(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	e.homeAt(t)
+	putGateUnderConstruction(t, e)
+
+	body := e.overviewBody(t)
+	assert.Contains(t, body, `data-list="sanctum-gate"`)
+	assert.Contains(t, body, "Jump gate")
+	assert.Contains(t, body, "Under construction")
+	assert.Contains(t, body, "FAB_MATS")
+	assert.Contains(t, body, "0 / 40")
+	assert.Contains(t, body, "ADVANCED_CIRCUITRY")
+	assert.Contains(t, body, "0 / 10")
+	assert.Contains(t, body, "QUANTUM_STABILIZERS")
+	assert.Contains(t, body, "1 / 1")
+}
+
+func TestOverviewWithoutConstruction(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	e.homeAt(t, "X1-TEST-A1")
+	before := len(e.fake.Calls())
+
+	body := e.overviewBody(t)
+	assert.NotContains(t, body, "Jump gate")
+	assert.NotContains(t, body, "Under construction")
+	assert.Len(t, e.fake.Calls(), before, "no construction fetch without an under-construction waypoint")
+}
+
+func TestOverviewConstructionFetchError(t *testing.T) {
+	e := newEnv(t)
+	e.onboard(t)
+	e.homeAt(t)
+	putGateUnderConstruction(t, e)
+	e.failed.Store("/systems/X1-TEST/waypoints/X1-TEST-E5/construction", http.StatusInternalServerError)
+
+	body := e.overviewBody(t)
+	assert.Contains(t, body, "Jump gate")
+	assert.Contains(t, body, genericError)
+	assert.NotContains(t, body, "FAB_MATS")
+	assert.Contains(t, body, "Treasury")
 }
 
 func TestShipCardSymbolOnlyWhenNameDiffers(t *testing.T) {

@@ -311,6 +311,72 @@ func TestJumpGateOnce(t *testing.T) {
 	assert.Equal(t, 1, e.count("/waypoints/X1-TEST-E5/jump-gate"))
 }
 
+func TestWaypointsDecodeConstructionFlag(t *testing.T) {
+	e := newEnv(t)
+	wps, err := e.w.Waypoints(e.ctx, "X1-TEST")
+	require.NoError(t, err)
+	flags := map[string]bool{}
+	for _, wp := range wps {
+		flags[wp.Symbol] = wp.IsUnderConstruction
+	}
+	assert.True(t, flags["X1-TEST-E5"])
+	assert.False(t, flags["X1-TEST-A1"])
+}
+
+func TestConstructionFetchedAndCached(t *testing.T) {
+	e := newEnv(t)
+	c, err := e.w.Construction(e.ctx, "X1-TEST-E5")
+	require.NoError(t, err)
+	assert.Equal(t, "X1-TEST-E5", c.Waypoint)
+	assert.False(t, c.IsComplete)
+	assert.Equal(t, []world.Material{
+		{Symbol: "FAB_MATS", Required: 40},
+		{Symbol: "ADVANCED_CIRCUITRY", Required: 10},
+		{Symbol: "QUANTUM_STABILIZERS", Required: 1, Fulfilled: 1},
+	}, c.Materials)
+	assert.Equal(t, 1, e.count("/waypoints/X1-TEST-E5/construction"))
+
+	for i := 0; i < 3; i++ {
+		_, err := e.w.Construction(e.ctx, "X1-TEST-E5")
+		require.NoError(t, err)
+	}
+	assert.Equal(t, 1, e.count("/waypoints/X1-TEST-E5/construction"), "served from memory")
+	e.clk.Advance(30 * time.Second)
+	_, err = e.w.Construction(e.ctx, "X1-TEST-E5")
+	require.NoError(t, err)
+	assert.Equal(t, 1, e.count("/waypoints/X1-TEST-E5/construction"), "still within 60 s")
+	e.clk.Advance(31 * time.Second)
+	_, err = e.w.Construction(e.ctx, "X1-TEST-E5")
+	require.NoError(t, err)
+	assert.Equal(t, 2, e.count("/waypoints/X1-TEST-E5/construction"), "fetched again after 60 s")
+}
+
+func TestConstructionCompleteClearsWaypointFlag(t *testing.T) {
+	wrap := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "/waypoints/X1-TEST-E5/construction") {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"data":{"symbol":"X1-TEST-E5","materials":[{"tradeSymbol":"FAB_MATS","required":40,"fulfilled":40}],"isComplete":true}}`))
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+	e := newEnvWrapped(t, wrap)
+	wp, ok, err := e.w.Waypoint(e.ctx, "X1-TEST-E5")
+	require.NoError(t, err)
+	require.True(t, ok)
+	assert.True(t, wp.IsUnderConstruction)
+
+	c, err := e.w.Construction(e.ctx, "X1-TEST-E5")
+	require.NoError(t, err)
+	assert.True(t, c.IsComplete)
+	wp, ok, err = e.w.Waypoint(e.ctx, "X1-TEST-E5")
+	require.NoError(t, err)
+	require.True(t, ok)
+	assert.False(t, wp.IsUnderConstruction, "completion clears the stored flag")
+}
+
 func survey(sig, size string, expires time.Time) map[string]any {
 	return map[string]any{
 		"signature": sig, "symbol": "X1-TEST-C3", "size": size,

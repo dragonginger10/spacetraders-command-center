@@ -19,6 +19,24 @@
     {{template "status-strip" .Strip}}
   </div>
 
+  {{with .Gate}}
+  <section class="sanctum__section" data-list="sanctum-gate">
+    <div class="section-head">
+      <h2 class="section-title">Jump gate</h2>
+      <p class="muted">{{.Waypoint}} · Under construction</p>
+    </div>
+    {{if .Err}}<p class="error">{{.Err}}</p>{{else}}
+    <table class="result__table">
+      <thead><tr><th>Material</th><th>Fulfilled / required</th></tr></thead>
+      <tbody>
+        {{range .Materials}}<tr><td>{{.Symbol}}</td><td>{{.Fulfilled}} / {{.Required}}</td></tr>
+        {{end}}
+      </tbody>
+    </table>
+    {{end}}
+  </section>
+  {{end}}
+
   <section class="sanctum__section" data-list="sanctum-pacts">
     <div class="section-head">
       <h2 class="section-title">Open Pacts</h2>
