@@ -477,3 +477,23 @@ func (s *Server) PutShipyard(waypoint string, offers []ShipOffer) {
 	defer s.mu.Unlock()
 	s.world.shipyards[waypoint] = append([]ShipOffer(nil), offers...)
 }
+
+// factions is the game's factions. The agent has a reputation with the first
+// two only.
+func factions() []any {
+	faction := func(symbol, name, hq string, recruiting bool, traits ...string) any {
+		list := []any{}
+		for _, t := range traits {
+			list = append(list, map[string]any{"symbol": t, "name": niceName(t), "description": niceName(t) + " in all dealings."})
+		}
+		return map[string]any{
+			"symbol": symbol, "name": name, "description": "The " + name + " of the test system.",
+			"headquarters": hq, "traits": list, "isRecruiting": recruiting,
+		}
+	}
+	return []any{
+		faction("COSMIC", "Cosmic Engineers", "X1-TEST-A1", true, "INNOVATIVE", "BOLD"),
+		faction("UNITED", "United Independent Settlements", "X1-TEST-B2", false, "COOPERATIVE"),
+		faction("VOID", "Voidfarers", "X1-TEST-C3", true, "ENTREPRENEURIAL"),
+	}
+}

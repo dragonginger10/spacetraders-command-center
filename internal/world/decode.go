@@ -239,3 +239,31 @@ func decodeSurveys(raw json.RawMessage, waypoint string) ([]Survey, error) {
 	}
 	return out, nil
 }
+
+// decodeFactionPage decodes one page of factions and the total.
+func decodeFactionPage(body []byte) ([]Faction, int, error) {
+	var w struct {
+		Data []struct {
+			Symbol       string         `json:"symbol"`
+			Name         string         `json:"name"`
+			Description  string         `json:"description"`
+			Headquarters string         `json:"headquarters"`
+			IsRecruiting bool           `json:"isRecruiting"`
+			Traits       []FactionTrait `json:"traits"`
+		} `json:"data"`
+		Meta struct {
+			Total int `json:"total"`
+		} `json:"meta"`
+	}
+	if err := decode(body, &w, "factions"); err != nil {
+		return nil, 0, err
+	}
+	out := make([]Faction, len(w.Data))
+	for i, d := range w.Data {
+		out[i] = Faction{
+			Symbol: d.Symbol, Name: d.Name, Description: d.Description,
+			Headquarters: d.Headquarters, Traits: d.Traits, Recruiting: d.IsRecruiting,
+		}
+	}
+	return out, w.Meta.Total, nil
+}

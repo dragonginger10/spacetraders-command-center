@@ -175,6 +175,11 @@ type World struct {
 
 	constructionMu sync.Mutex
 	constructions  map[string]cachedConstruction
+
+	// factions and reputation are each guarded by their key in locks.
+	factions     []Faction
+	reputation   map[string]int
+	reputationAt time.Time
 }
 
 type cachedConstruction struct {
