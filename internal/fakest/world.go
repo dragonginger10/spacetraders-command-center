@@ -2,6 +2,7 @@ package fakest
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -9,10 +10,39 @@ import (
 
 // Waypoint is a fake waypoint. It marshals to the spec's Waypoint shape.
 type Waypoint struct {
-	Symbol string
-	Type   string
-	X, Y   int
-	Traits []string
+	Symbol              string
+	Type                string
+	X, Y                int
+	Traits              []string
+	IsUnderConstruction bool
+}
+
+// Material is one required good of a construction site.
+type Material struct {
+	TradeSymbol string
+	Required    int
+	Fulfilled   int
+}
+
+// Construction is a fake construction site. It marshals to the spec's
+// Construction shape.
+type Construction struct {
+	Symbol     string
+	Materials  []Material
+	IsComplete bool
+}
+
+// MarshalJSON renders the spec's Construction shape.
+func (c Construction) MarshalJSON() ([]byte, error) {
+	materials := []any{}
+	for _, m := range c.Materials {
+		materials = append(materials, map[string]any{
+			"tradeSymbol": m.TradeSymbol, "required": m.Required, "fulfilled": m.Fulfilled,
+		})
+	}
+	return json.Marshal(map[string]any{
+		"symbol": c.Symbol, "materials": materials, "isComplete": c.IsComplete,
+	})
 }
 
 // Good is one fake market entry. Kind is IMPORT, EXPORT or EXCHANGE.
@@ -34,39 +64,51 @@ type ShipOffer struct {
 
 // worldData is the fake's game world, guarded by Server.mu.
 type worldData struct {
-	waypoints  []Waypoint
-	markets    map[string][]Good      // waypoint symbol -> goods
-	shipyards  map[string][]ShipOffer // waypoint symbol -> ships
-	jumpGates  map[string][]string    // waypoint symbol -> connected waypoints
-	waypointOf map[string]int         // symbol -> index in waypoints
-	steps      map[string]*priceStep  // "waypoint/good" -> price step, absent when 0
+	waypoints     []Waypoint
+	markets       map[string][]Good        // waypoint symbol -> goods
+	shipyards     map[string][]ShipOffer   // waypoint symbol -> ships
+	jumpGates     map[string][]string      // waypoint symbol -> connected waypoints
+	constructions map[string]*Construction // waypoint symbol -> site
+	waypointOf    map[string]int           // symbol -> index in waypoints
+	steps         map[string]*priceStep    // "waypoint/good" -> price step, absent when 0
 }
 
 func fixtureWorld() *worldData {
 	w := &worldData{
-		markets:    map[string][]Good{},
-		shipyards:  map[string][]ShipOffer{},
-		jumpGates:  map[string][]string{},
-		waypointOf: map[string]int{},
-		steps:      map[string]*priceStep{},
+		markets:       map[string][]Good{},
+		shipyards:     map[string][]ShipOffer{},
+		jumpGates:     map[string][]string{},
+		constructions: map[string]*Construction{},
+		waypointOf:    map[string]int{},
+		steps:         map[string]*priceStep{},
 	}
 	for _, wp := range []Waypoint{
-		{"X1-TEST-A1", "PLANET", 0, 0, []string{"HEADQUARTERS", "MARKETPLACE", "SHIPYARD"}},
-		{"X1-TEST-B2", "MOON", 30, 40, []string{"MARKETPLACE"}},
-		{"X1-TEST-C3", "ENGINEERED_ASTEROID", -20, 15, []string{"COMMON_METAL_DEPOSITS"}},
-		{"X1-TEST-D4", "GAS_GIANT", 60, -80, nil},
-		{"X1-TEST-E5", "JUMP_GATE", -90, 0, nil},
-		{"X1-TEST-F6", "ORBITAL_STATION", 50, 10, []string{"MARKETPLACE"}},
-		{"X1-TEST-G7", "PLANET", -40, -60, []string{"MARKETPLACE"}},
-		{"X1-TEST-H8", "MOON", -40, -60, nil},
+		{"X1-TEST-A1", "PLANET", 0, 0, []string{"HEADQUARTERS", "MARKETPLACE", "SHIPYARD"}, false},
+		{"X1-TEST-B2", "MOON", 30, 40, []string{"MARKETPLACE"}, false},
+		{"X1-TEST-C3", "ENGINEERED_ASTEROID", -20, 15, []string{"COMMON_METAL_DEPOSITS"}, false},
+		{"X1-TEST-D4", "GAS_GIANT", 60, -80, nil, false},
+		{"X1-TEST-E5", "JUMP_GATE", -90, 0, nil, true},
+		{"X1-TEST-F6", "ORBITAL_STATION", 50, 10, []string{"MARKETPLACE"}, false},
+		{"X1-TEST-G7", "PLANET", -40, -60, []string{"MARKETPLACE"}, false},
+		{"X1-TEST-H8", "MOON", -40, -60, nil, false},
 	} {
 		w.put(wp)
+	}
+	w.constructions["X1-TEST-E5"] = &Construction{
+		Symbol: "X1-TEST-E5",
+		Materials: []Material{
+			{TradeSymbol: "FAB_MATS", Required: 40},
+			{TradeSymbol: "ADVANCED_CIRCUITRY", Required: 10},
+			{TradeSymbol: "QUANTUM_STABILIZERS", Required: 1, Fulfilled: 1},
+		},
 	}
 	w.markets["X1-TEST-A1"] = []Good{
 		{"FUEL", "EXCHANGE", 70, 68, "MODERATE", "WEAK", 100},
 		{"IRON_ORE", "IMPORT", 80, 40, "SCARCE", "STRONG", 60},
 		{"IRON", "IMPORT", 240, 120, "LIMITED", "GROWING", 40},
 		{"MOUNT_MINING_LASER_I", "EXPORT", 9000, 4500, "MODERATE", "WEAK", 10},
+		{"FAB_MATS", "EXPORT", 500, 250, "MODERATE", "WEAK", 40},
+		{"ADVANCED_CIRCUITRY", "EXPORT", 2000, 1000, "LIMITED", "WEAK", 20},
 	}
 	w.markets["X1-TEST-B2"] = []Good{
 		{"IRON_ORE", "IMPORT", 90, 45, "LIMITED", "STRONG", 60},
@@ -124,7 +166,7 @@ func (w Waypoint) MarshalJSON() ([]byte, error) {
 	return json.Marshal(map[string]any{
 		"symbol": w.Symbol, "type": w.Type, "systemSymbol": system(w.Symbol),
 		"x": w.X, "y": w.Y, "orbitals": []any{}, "traits": traits,
-		"modifiers": []any{}, "isUnderConstruction": false,
+		"modifiers": []any{}, "isUnderConstruction": w.IsUnderConstruction,
 	})
 }
 
@@ -140,7 +182,7 @@ func (s *Server) shipAtLocked(agent, waypoint string) bool {
 	return false
 }
 
-// worldRoute serves /systems/{s}/waypoints[/{w}/(market|shipyard|jump-gate)].
+// worldRoute serves /systems/{s}/waypoints[/{w}/(market|shipyard|jump-gate|construction[/supply])].
 func (s *Server) worldRoute(w http.ResponseWriter, r *http.Request, auth string) {
 	agent, ok := s.authAgent(w, auth)
 	if !ok {
@@ -157,6 +199,10 @@ func (s *Server) worldRoute(w http.ResponseWriter, r *http.Request, auth string)
 		return
 	}
 	wp := parts[2]
+	if len(parts) == 5 && parts[3] == "construction" && parts[4] == "supply" && r.Method == http.MethodPost {
+		s.supplyConstruction(w, r, agent, sys, wp)
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.world.waypointOf[wp]; !ok || system(wp) != sys {
@@ -191,9 +237,106 @@ func (s *Server) worldRoute(w http.ResponseWriter, r *http.Request, auth string)
 		writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{
 			"symbol": wp, "connections": append([]string{}, conns...),
 		}})
+	case "construction":
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusNotFound, http.StatusNotFound, "Not found.")
+			return
+		}
+		c, ok := s.world.constructions[wp]
+		if !ok {
+			writeError(w, http.StatusBadRequest, 4000, "Waypoint "+wp+" is not under construction.")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"data": c})
 	default:
 		writeError(w, http.StatusNotFound, http.StatusNotFound, "Not found.")
 	}
+}
+
+// supplyConstruction serves POST /systems/{s}/waypoints/{w}/construction/supply.
+func (s *Server) supplyConstruction(w http.ResponseWriter, r *http.Request, agent, sys, wp string) {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, 400, "Invalid request body.")
+		return
+	}
+	var b struct {
+		ShipSymbol  string `json:"shipSymbol"`
+		TradeSymbol string `json:"tradeSymbol"`
+		Units       int    `json:"units"`
+	}
+	if e := (&shipReq{body: body}).decode(&b); e != nil {
+		writeError(w, e.status, e.code, e.msg)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.seedLocked(agent)
+	if _, ok := s.world.waypointOf[wp]; !ok || system(wp) != sys {
+		writeError(w, http.StatusNotFound, 4004, "Waypoint does not exist.")
+		return
+	}
+	c, ok := s.world.constructions[wp]
+	if !ok {
+		writeError(w, http.StatusBadRequest, 4000, "Waypoint "+wp+" is not under construction.")
+		return
+	}
+	sh := s.shipLocked(agent, b.ShipSymbol)
+	if sh == nil {
+		writeError(w, http.StatusNotFound, 3000, "Ship "+b.ShipSymbol+" not found.")
+		return
+	}
+	if e := inTransit(sh); e != nil {
+		writeError(w, e.status, e.code, e.msg)
+		return
+	}
+	if sh.Waypoint != wp {
+		writeError(w, http.StatusBadRequest, 4509, "Ship must be at "+wp+" to supply construction.")
+		return
+	}
+	if b.Units < 1 {
+		writeError(w, http.StatusUnprocessableEntity, 422, "Units must be at least 1.")
+		return
+	}
+	var material *Material
+	for i := range c.Materials {
+		if c.Materials[i].TradeSymbol == b.TradeSymbol {
+			material = &c.Materials[i]
+			break
+		}
+	}
+	if material == nil {
+		writeError(w, http.StatusBadRequest, 4506, "Construction site does not need "+b.TradeSymbol+".")
+		return
+	}
+	if have := held(sh, b.TradeSymbol); have < b.Units {
+		e := fail(http.StatusBadRequest, 4218, "Ship has %d %s; cannot supply %d.", have, b.TradeSymbol, b.Units)
+		writeError(w, e.status, e.code, e.msg)
+		return
+	}
+	remaining := material.Required - material.Fulfilled
+	if b.Units > remaining {
+		e := fail(http.StatusBadRequest, 4508, "Construction needs only %d more %s.", remaining, b.TradeSymbol)
+		writeError(w, e.status, e.code, e.msg)
+		return
+	}
+	addItem(sh, b.TradeSymbol, -b.Units)
+	material.Fulfilled += b.Units
+	c.IsComplete = true
+	for _, m := range c.Materials {
+		if m.Fulfilled < m.Required {
+			c.IsComplete = false
+			break
+		}
+	}
+	if c.IsComplete {
+		if i, ok := s.world.waypointOf[wp]; ok {
+			s.world.waypoints[i].IsUnderConstruction = false
+		}
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"data": map[string]any{
+		"construction": c, "cargo": sh.cargoJSON(),
+	}})
 }
 
 // listWaypoints serves a paged list: limit defaults to 10, capped at 20.

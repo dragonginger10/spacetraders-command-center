@@ -62,6 +62,7 @@ func TestPricedFetchRecordsHistory(t *testing.T) {
 
 	assert.Equal(t, map[string][2]int64{
 		"FUEL": {70, 68}, "IRON_ORE": {80, 40}, "IRON": {240, 120}, "MOUNT_MINING_LASER_I": {9000, 4500},
+		"FAB_MATS": {500, 250}, "ADVANCED_CIRCUITRY": {2000, 1000},
 	}, e.priceRows(t, "X1-TEST-A1"))
 	assert.Equal(t, t0, m.PricedAt)
 	assert.Equal(t, []any{"X1-TEST-A1"}, marketEvents(ch))
@@ -84,7 +85,7 @@ func TestUnpricedFetchKeepsPricedAt(t *testing.T) {
 	assert.Equal(t, 2, e.count("/waypoints/X1-TEST-A1/market"))
 	assert.Equal(t, t0, m.PricedAt)
 	assert.Equal(t, t0.Add(2*time.Minute), m.FetchedAt)
-	assert.Equal(t, 4, e.countPrices(t))
+	assert.Equal(t, 6, e.countPrices(t))
 	assert.Empty(t, marketEvents(ch))
 }
 
@@ -122,7 +123,7 @@ func TestPricesKeptUntilReset(t *testing.T) {
 	e.shipAt("X1-TEST-A1", "DOCKED")
 	_, err := e.w.Market(e.ctx, "X1-TEST-A1")
 	require.NoError(t, err)
-	assert.Equal(t, 1+4, e.countPrices(t), "the 30-day-old row is still there")
+	assert.Equal(t, 1+6, e.countPrices(t), "the 30-day-old row is still there")
 }
 
 func TestCachedShipyardsNeverFetches(t *testing.T) {

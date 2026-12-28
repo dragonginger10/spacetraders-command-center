@@ -453,7 +453,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		s.shipAction(w, r, auth)
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/my/ships/"):
 		s.myShip(w, auth, strings.TrimPrefix(r.URL.Path, "/my/ships/"))
-	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/systems/"):
+	case (r.Method == http.MethodGet || r.Method == http.MethodPost) && strings.HasPrefix(r.URL.Path, "/systems/"):
 		s.worldRoute(w, r, auth)
 	default:
 		writeError(w, http.StatusNotFound, http.StatusNotFound, "Not found.")

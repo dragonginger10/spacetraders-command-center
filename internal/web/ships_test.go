@@ -384,7 +384,7 @@ func TestHoldSellOnlyWhereBought(t *testing.T) {
 
 	// Buy forms for EXPORT and EXCHANGE goods only, priced.
 	buys := forms(body, "/ships/BADGER-1/act/buy")
-	assert.ElementsMatch(t, []string{"FUEL", "MOUNT_MINING_LASER_I"}, fieldValues(buys, "good"))
+	assert.ElementsMatch(t, []string{"FUEL", "MOUNT_MINING_LASER_I", "FAB_MATS", "ADVANCED_CIRCUITRY"}, fieldValues(buys, "good"))
 	assert.Contains(t, strings.Join(buys, ""), "Buy at 9,000")
 	assert.NotContains(t, body, "Prices appear while a vessel is present.")
 

@@ -179,7 +179,7 @@ func TestMarketPricesNeedShip(t *testing.T) {
 	m, err := e.w.Market(e.ctx, "X1-TEST-A1")
 	require.NoError(t, err)
 	assert.False(t, m.Priced)
-	require.Len(t, m.Goods, 4)
+	require.Len(t, m.Goods, 6)
 	for _, g := range m.Goods {
 		assert.False(t, g.Priced, g.Symbol)
 		assert.NotEmpty(t, g.Kind)
