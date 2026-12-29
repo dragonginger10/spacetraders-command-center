@@ -75,6 +75,15 @@ func (q *Queries) AddTradeSell(ctx context.Context, arg AddTradeSellParams) erro
 	return err
 }
 
+const clearAgentEvents = `-- name: ClearAgentEvents :exec
+DELETE FROM agent_events
+`
+
+func (q *Queries) ClearAgentEvents(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, clearAgentEvents)
+	return err
+}
+
 const clearCreditSamples = `-- name: ClearCreditSamples :exec
 DELETE FROM credit_samples
 `
@@ -1242,6 +1251,19 @@ func (q *Queries) LiveSurveys(ctx context.Context, arg LiveSurveysParams) ([]Sur
 		return nil, err
 	}
 	return items, nil
+}
+
+const markAgentEventSeen = `-- name: MarkAgentEventSeen :execrows
+INSERT INTO agent_events (id) VALUES (?)
+ON CONFLICT (id) DO NOTHING
+`
+
+func (q *Queries) MarkAgentEventSeen(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, markAgentEventSeen, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const marketGoods = `-- name: MarketGoods :many

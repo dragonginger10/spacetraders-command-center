@@ -169,6 +169,7 @@ The server polls the SpaceTraders API in the background. All of these calls use 
 | Agent (credits) | 30 s |
 | Ships | 60 s |
 | Contracts | 5 min |
+| Agent events | 5 min |
 | Server status and leaderboard | 10 min |
 
 Each ship arrival also triggers one extra re-fetch of that ship. In steady state, with up to 20 ships and 20 contracts (one page each), this is about 3 to 4 requests per minute, far below the default limit of 2 requests per second.

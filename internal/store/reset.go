@@ -36,6 +36,7 @@ func (s *Store) ClearPerReset(ctx context.Context, q *db.Queries) error {
 	}{
 		{"agent", q.DeleteAgent},
 		{"events", q.ClearEvents},
+		{"agent events", q.ClearAgentEvents},
 		{"credit samples", q.ClearCreditSamples},
 		{"waypoints", q.ClearWaypoints},
 		{"system fetches", q.ClearSystemFetches},

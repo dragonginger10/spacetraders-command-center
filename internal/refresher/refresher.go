@@ -28,6 +28,7 @@ const (
 	DefaultAgentEvery     = 30 * time.Second
 	DefaultShipsEvery     = 60 * time.Second
 	DefaultContractsEvery = 5 * time.Minute
+	DefaultEventsEvery    = 5 * time.Minute
 	DefaultStatusEvery    = 10 * time.Minute
 )
 
@@ -52,12 +53,12 @@ const (
 // Options configure a Refresher. Zero intervals get the defaults; a nil
 // Clock is the real clock and a nil Logger is slog.Default.
 type Options struct {
-	Client                                              *stapi.ClientWithResponses
-	State                                               *fleet.State
-	History                                             *history.History
-	Clock                                               clock.Clock
-	Logger                                              *slog.Logger
-	AgentEvery, ShipsEvery, ContractsEvery, StatusEvery time.Duration
+	Client                                                           *stapi.ClientWithResponses
+	State                                                            *fleet.State
+	History                                                          *history.History
+	Clock                                                            clock.Clock
+	Logger                                                           *slog.Logger
+	AgentEvery, ShipsEvery, ContractsEvery, EventsEvery, StatusEvery time.Duration
 }
 
 // Refresher implements engine.Engine.
@@ -85,6 +86,7 @@ func New(o Options) *Refresher {
 	def(&o.AgentEvery, DefaultAgentEvery)
 	def(&o.ShipsEvery, DefaultShipsEvery)
 	def(&o.ContractsEvery, DefaultContractsEvery)
+	def(&o.EventsEvery, DefaultEventsEvery)
 	def(&o.StatusEvery, DefaultStatusEvery)
 	return &Refresher{o: o}
 }
@@ -171,14 +173,15 @@ func (l *loop) run() {
 	events, unsub := l.o.State.Subscribe(eventBuffer)
 	defer unsub()
 	l.record(KindEngine, "", "The fleet stirs.")
-	for _, f := range []func() error{l.refreshStatus, l.refreshAgent, l.refreshShips, l.refreshContracts} {
+	for _, f := range []func() error{l.refreshStatus, l.refreshAgent, l.refreshShips, l.refreshContracts, l.refreshEvents} {
 		if f() != nil {
 			return
 		}
 	}
 	clk := l.o.Clock
 	agentT, shipsT := clk.After(l.o.AgentEvery), clk.After(l.o.ShipsEvery)
-	contractsT, statusT := clk.After(l.o.ContractsEvery), clk.After(l.o.StatusEvery)
+	contractsT, eventsT := clk.After(l.o.ContractsEvery), clk.After(l.o.EventsEvery)
+	statusT := clk.After(l.o.StatusEvery)
 	sampleT := clk.After(sampleEvery)
 	for {
 		var err error
@@ -194,6 +197,9 @@ func (l *loop) run() {
 		case <-contractsT:
 			err = l.refreshContracts()
 			contractsT = clk.After(l.o.ContractsEvery)
+		case <-eventsT:
+			err = l.refreshEvents()
+			eventsT = clk.After(l.o.EventsEvery)
 		case <-statusT:
 			err = l.refreshStatus()
 			statusT = clk.After(l.o.StatusEvery)
@@ -494,6 +500,28 @@ func (l *loop) refreshContracts() error {
 		}
 	}
 	l.haveContracts = true
+	return nil
+}
+
+// refreshEvents copies new game events into the Chronicle. They are not sent
+// to the notifier. The table of seen ids keeps repeats out across polls and
+// restarts.
+func (l *loop) refreshEvents() error {
+	resp, err := l.o.Client.GetMyAgentEventsWithResponse(l.bg())
+	if err != nil {
+		return l.fail("events", 0, err)
+	}
+	if resp.StatusCode() != http.StatusOK {
+		return l.fail("events", resp.StatusCode(), nil)
+	}
+	if resp.JSON200 == nil {
+		return l.fail("events", 0, errors.New("missing events in response"))
+	}
+	for _, ev := range resp.JSON200.Data {
+		if _, err := l.o.History.RecordGameEvent(l.ctx, ev.Id, ev.Message); err != nil && l.ctx.Err() == nil {
+			l.o.Logger.Error("record game event", "id", ev.Id, "err", err)
+		}
+	}
 	return nil
 }
 
