@@ -45,6 +45,9 @@ type helmView struct {
 	AtConstruction  bool
 	SupplyGoods     []supplyGood
 	ConstructionErr string
+
+	// WarpList is the warp destinations to pick from.
+	WarpList []warpOption
 }
 
 // coolView says whether a ship is cooling down. Controls the cooldown

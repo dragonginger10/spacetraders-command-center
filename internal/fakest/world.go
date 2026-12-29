@@ -2,6 +2,7 @@ package fakest
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -508,4 +509,27 @@ func supplyChain() map[string]any {
 		"ADVANCED_CIRCUITRY":   []string{"ALUMINUM", "SILICON_CRYSTALS"},
 		"ALUMINUM":             []string{"ALUMINUM_ORE"},
 	}
+}
+
+// systems is the galaxy: the home system and enough others for a second page.
+func systems() []any {
+	sys := func(symbol, name, kind string, x, y int, waypoints ...string) any {
+		wps := []any{}
+		for i := 0; i+1 < len(waypoints); i += 2 {
+			wps = append(wps, map[string]any{"symbol": symbol + "-" + waypoints[i], "type": waypoints[i+1], "x": 0, "y": 0, "orbitals": []any{}})
+		}
+		return map[string]any{
+			"symbol": symbol, "name": name, "sectorSymbol": "X1", "type": kind,
+			"x": x, "y": y, "waypoints": wps, "factions": []any{},
+		}
+	}
+	out := []any{
+		sys("X1-TEST", "Testing Grounds", "ORANGE_STAR", 0, 0, "A1", "PLANET", "B2", "MOON"),
+		sys("X1-FAR", "Farthest", "BLACK_HOLE", 900, 900, "Z9", "GAS_GIANT"),
+		sys("X1-NEAR", "Neighbor", "RED_STAR", 30, 40, "A1", "PLANET", "G1", "GAS_GIANT"),
+	}
+	for i := range 20 {
+		out = append(out, sys(fmt.Sprintf("X1-VOID%02d", i), "", "NEUTRON_STAR", 100+i*10, 100, "A1", "ASTEROID"))
+	}
+	return out
 }

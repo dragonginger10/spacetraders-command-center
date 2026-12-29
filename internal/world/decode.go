@@ -267,3 +267,34 @@ func decodeFactionPage(body []byte) ([]Faction, int, error) {
 	}
 	return out, w.Meta.Total, nil
 }
+
+// decodeSystemPage decodes one page of systems and the total.
+func decodeSystemPage(body []byte) ([]System, int, error) {
+	var w struct {
+		Data []struct {
+			Symbol    string `json:"symbol"`
+			Name      string `json:"name"`
+			Type      string `json:"type"`
+			X         int    `json:"x"`
+			Y         int    `json:"y"`
+			Waypoints []struct {
+				Symbol string `json:"symbol"`
+				Type   string `json:"type"`
+			} `json:"waypoints"`
+		} `json:"data"`
+		Meta struct {
+			Total int `json:"total"`
+		} `json:"meta"`
+	}
+	if err := decode(body, &w, "systems"); err != nil {
+		return nil, 0, err
+	}
+	out := make([]System, len(w.Data))
+	for i, d := range w.Data {
+		out[i] = System{Symbol: d.Symbol, Name: d.Name, Type: d.Type, X: d.X, Y: d.Y}
+		for _, wp := range d.Waypoints {
+			out[i].Waypoints = append(out[i].Waypoints, SystemWaypoint{Symbol: wp.Symbol, Type: wp.Type})
+		}
+	}
+	return out, w.Meta.Total, nil
+}

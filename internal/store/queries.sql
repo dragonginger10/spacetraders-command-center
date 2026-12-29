@@ -383,3 +383,20 @@ ORDER BY ended_at;
 
 -- name: ClearTradeResults :exec
 DELETE FROM trade_results;
+
+-- name: UpsertSystem :exec
+INSERT INTO systems (symbol, name, type, x, y, waypoints) VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT (symbol) DO UPDATE SET name = excluded.name, type = excluded.type,
+    x = excluded.x, y = excluded.y, waypoints = excluded.waypoints;
+
+-- name: GetSystem :one
+SELECT symbol, name, type, x, y, waypoints FROM systems WHERE symbol = ?;
+
+-- name: CountSystems :one
+SELECT count(*) FROM systems;
+
+-- name: ListSystems :many
+SELECT symbol, name, type, x, y, waypoints FROM systems ORDER BY symbol;
+
+-- name: ClearSystems :exec
+DELETE FROM systems;

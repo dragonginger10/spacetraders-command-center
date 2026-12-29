@@ -39,6 +39,7 @@ func (s *Store) ClearPerReset(ctx context.Context, q *db.Queries) error {
 		{"credit samples", q.ClearCreditSamples},
 		{"waypoints", q.ClearWaypoints},
 		{"system fetches", q.ClearSystemFetches},
+		{"systems", q.ClearSystems},
 		{"markets", q.ClearMarkets},
 		{"market goods", q.ClearMarketGoods},
 		{"market prices", q.ClearMarketPrices},
@@ -62,7 +63,7 @@ func (s *Store) ClearPerReset(ctx context.Context, q *db.Queries) error {
 			return fmt.Errorf("clear %s: %w", st.name, err)
 		}
 	}
-	for _, key := range []string{"credit_milestone", "agent_token_refused", "reset_failed"} {
+	for _, key := range []string{"credit_milestone", "agent_token_refused", "reset_failed", "galaxy_next", "galaxy_total"} {
 		if err := q.DeleteSetting(ctx, key); err != nil {
 			return fmt.Errorf("clear setting %s: %w", key, err)
 		}

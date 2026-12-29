@@ -151,7 +151,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 		Actions: acts, State: state, World: wld, Control: ctl, History: hist, Tunables: tune,
 		Store: st, Bus: events, Notifier: notifier, Clock: clock.Real{}, Logger: log,
 	})
-	eng := engine.Group(ref, auto)
+	eng := engine.Group(ref, auto, world.NewGalaxyLoader(wld))
 	// Stop on every return path, including when onboarding started the engine after boot.
 	defer func() { stopEngine(ctx, eng, log) }()
 	ready, err := tok.Ready(ctx)

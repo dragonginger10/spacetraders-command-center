@@ -147,6 +147,15 @@ type Survey struct {
 	Raw       string
 }
 
+type System struct {
+	Symbol    string
+	Name      string
+	Type      string
+	X         int64
+	Y         int64
+	Waypoints string
+}
+
 type SystemFetch struct {
 	System    string
 	FetchedAt time.Time
