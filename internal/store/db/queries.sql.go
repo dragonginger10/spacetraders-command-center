@@ -930,6 +930,38 @@ func (q *Queries) LatestRouteResults(ctx context.Context, since time.Time) ([]Tr
 	return items, nil
 }
 
+const listJumpGates = `-- name: ListJumpGates :many
+SELECT waypoint, connections FROM jump_gates
+`
+
+type ListJumpGatesRow struct {
+	Waypoint    string
+	Connections string
+}
+
+func (q *Queries) ListJumpGates(ctx context.Context) ([]ListJumpGatesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listJumpGates)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListJumpGatesRow
+	for rows.Next() {
+		var i ListJumpGatesRow
+		if err := rows.Scan(&i.Waypoint, &i.Connections); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listProbePosts = `-- name: ListProbePosts :many
 SELECT ship, waypoint, assigned_at FROM probe_posts ORDER BY ship
 `

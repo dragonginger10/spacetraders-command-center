@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"slices"
@@ -102,6 +103,107 @@ func (s *server) galaxyData(ctx context.Context, q url.Values) galaxyData {
 		d.Rows = append(d.Rows, galaxyRow{System: sys, Distance: strconv.FormatFloat(sys.Distance, 'f', 0, 64)})
 	}
 	return d
+}
+
+// mapSystem is one star as the galaxy map draws it.
+type mapSystem struct {
+	Symbol string `json:"s"`
+	Type   string `json:"t"`
+	X      int    `json:"x"`
+	Y      int    `json:"y"`
+}
+
+type mapData struct {
+	Home    string      `json:"home"`
+	Systems []mapSystem `json:"systems"`
+	Links   [][2]string `json:"links"`
+}
+
+type galaxyMapData struct {
+	Status world.GalaxyStatus
+	Map    mapData
+	Error  string
+}
+
+// galaxyMap serves GET /galaxy/map. It reads SQLite only.
+func (s *server) galaxyMap(w http.ResponseWriter, r *http.Request) {
+	if !s.ready(w, r) {
+		return
+	}
+	var d galaxyMapData
+	if s.World != nil {
+		d = s.galaxyMapData(r.Context())
+	}
+	s.render(w, r, "galaxymap", "The Galaxy", "galaxy", d)
+}
+
+func (s *server) galaxyMapData(ctx context.Context) galaxyMapData {
+	d := galaxyMapData{Map: mapData{Home: s.homeSystem(), Links: [][2]string{}}}
+	status, err := s.World.GalaxyStatus(ctx)
+	all, err2 := s.World.Systems(ctx, d.Map.Home)
+	links, err3 := s.World.JumpLinks(ctx)
+	if err := errors.Join(err, err2, err3); err != nil {
+		s.Logger.Warn("galaxy map: read failed", "err", err)
+		d.Error = galaxyFailed
+		return d
+	}
+	d.Status = status
+	for _, sys := range all {
+		d.Map.Systems = append(d.Map.Systems, mapSystem{Symbol: sys.Symbol, Type: sys.Type, X: sys.X, Y: sys.Y})
+	}
+	for _, l := range links {
+		d.Map.Links = append(d.Map.Links, [2]string{l.A, l.B})
+	}
+	return d
+}
+
+type systemPanelData struct {
+	galaxyRow
+	Home  bool
+	Links []string
+}
+
+// galaxySystem serves GET /galaxy/system/{symbol}: the panel the map opens.
+func (s *server) galaxySystem(w http.ResponseWriter, r *http.Request) {
+	if !s.ready(w, r) {
+		return
+	}
+	if s.World == nil {
+		http.NotFound(w, r)
+		return
+	}
+	ctx, symbol, home := r.Context(), r.PathValue("symbol"), s.homeSystem()
+	all, err := s.World.Systems(ctx, home)
+	links, err2 := s.World.JumpLinks(ctx)
+	if err := errors.Join(err, err2); err != nil {
+		s.Logger.Warn("galaxy system: read failed", "err", err)
+		http.Error(w, galaxyFailed, http.StatusInternalServerError)
+		return
+	}
+	i := slices.IndexFunc(all, func(sys world.System) bool { return sys.Symbol == symbol })
+	if i < 0 {
+		http.NotFound(w, r)
+		return
+	}
+	d := systemPanelData{Home: symbol == home}
+	d.System = all[i]
+	d.Distance = strconv.FormatFloat(all[i].Distance, 'f', 0, 64)
+	for _, l := range links {
+		switch symbol {
+		case l.A:
+			d.Links = append(d.Links, l.B)
+		case l.B:
+			d.Links = append(d.Links, l.A)
+		}
+	}
+	buf := new(bufferedWriter)
+	if err := s.partials.ExecuteTemplate(buf, "system-panel", d); err != nil {
+		s.Logger.Error("render failed", "page", "system-panel", "err", err)
+		http.Error(w, "Something went wrong.", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = w.Write(buf.b)
 }
 
 // systemMatches reports whether the upper-case needle is in the system's

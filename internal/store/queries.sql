@@ -140,6 +140,9 @@ ON CONFLICT (waypoint, type) DO UPDATE SET
 -- name: GetJumpGate :one
 SELECT connections FROM jump_gates WHERE waypoint = ?;
 
+-- name: ListJumpGates :many
+SELECT waypoint, connections FROM jump_gates;
+
 -- name: PutJumpGate :exec
 INSERT INTO jump_gates (waypoint, connections, fetched_at) VALUES (?, ?, ?)
 ON CONFLICT (waypoint) DO UPDATE SET

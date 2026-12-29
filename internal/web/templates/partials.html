@@ -190,3 +190,14 @@
 </div>{{end}}
 
 {{define "history-chart"}}<section class="panel"><h2>{{.Title}}</h2><div class="chart"><div class="chart__plot" data-history="{{.ID}}"></div></div><script type="application/json" id="{{.ID}}">{{.Data}}</script></section>{{end}}
+
+{{define "system-panel"}}<button type="button" class="orrery-panel__close" aria-label="Close">×</button>
+<h2>{{.Symbol}}</h2>
+<p>{{.Name}}{{if .Home}} · Home{{end}}</p>
+<p class="orrery-panel__type">{{.Type}}</p>
+<p>{{.Distance}} u from home</p>
+<h3>Jump links seen</h3>
+{{if .Links}}<ul class="orrery-panel__ships">{{range .Links}}<li><button type="button" class="galaxy-link" data-system="{{.}}">{{.}}</button></li>{{end}}</ul>{{else}}<p class="note">None seen.</p>{{end}}
+<h3>Waypoints</h3>
+{{if .Waypoints}}<ul class="orrery-panel__ships">{{range .Waypoints}}<li>{{.Symbol}} · {{.Type}}</li>{{end}}</ul>{{else}}<p class="note">None.</p>{{end}}
+{{if .Home}}<p><a href="/map">Open in The Orrery</a></p>{{end}}{{end}}

@@ -1,6 +1,7 @@
 {{define "content"}}{{with .Data}}
 <section class="sanctum__section">
   <h2 class="section-title">The Galaxy</h2>
+  <p><a href="/galaxy/map">Show the map</a></p>
   {{if .Error}}<p class="banner" role="alert">{{.Error}}</p>
   {{end}}
   {{if not .Status.Done}}<p class="note">Charting the galaxy: {{.Status.Loaded}} of {{if .Status.Total}}{{.Status.Total}}{{else}}?{{end}} systems so far. Reload to see more.</p>

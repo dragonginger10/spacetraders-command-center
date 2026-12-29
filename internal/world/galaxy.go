@@ -177,6 +177,31 @@ func (w *World) Systems(ctx context.Context, from string) ([]System, error) {
 	return out, nil
 }
 
+// SystemLink is a jump gate link between two systems, A before B.
+type SystemLink struct{ A, B string }
+
+// JumpLinks returns the links of the jump gates seen so far, each pair of
+// systems once. It reads SQLite only.
+func (w *World) JumpLinks(ctx context.Context) ([]SystemLink, error) {
+	rows, err := w.q().ListJumpGates(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("jump links: %w", err)
+	}
+	var out []SystemLink
+	for _, r := range rows {
+		a := SystemOf(r.Waypoint)
+		for _, to := range splitList(r.Connections) {
+			if b := SystemOf(to); a != b {
+				out = append(out, SystemLink{A: min(a, b), B: max(a, b)})
+			}
+		}
+	}
+	slices.SortFunc(out, func(x, y SystemLink) int {
+		return cmp.Or(cmp.Compare(x.A, y.A), cmp.Compare(x.B, y.B))
+	})
+	return slices.Compact(out), nil
+}
+
 // GalaxyLoader is an engine that loads the galaxy in the background, at the
 // lowest request priority, retrying until it is stored.
 type GalaxyLoader struct {
