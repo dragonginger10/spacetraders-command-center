@@ -443,6 +443,8 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		})
 	case r.Method == http.MethodGet && r.URL.Path == "/market/supply-chain":
 		writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"exportToImportMap": supplyChain()}})
+	case r.Method == http.MethodGet && r.URL.Path == "/systems":
+		s.myList(w, r, auth, func(string) ([]any, bool) { return systems(), true })
 	case r.Method == http.MethodGet && r.URL.Path == "/factions":
 		s.myList(w, r, auth, func(string) ([]any, bool) { return factions(), true })
 	case r.Method == http.MethodGet && r.URL.Path == "/my/ships":

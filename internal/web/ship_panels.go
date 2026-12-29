@@ -165,6 +165,7 @@ func (s *server) panels(ctx context.Context, sh fleet.Ship) shipPanels {
 		},
 		Pacts: pactsView{Symbol: sh.Symbol, Deliveries: deliveries(sh, contracts, now, "pacts-deliver")},
 	}
+	p.Helm.WarpList = s.warpList(ctx, sh)
 	if marketErr != "" {
 		p.Hold.HasMarket, p.Hold.MarketErr = true, marketErr
 	}

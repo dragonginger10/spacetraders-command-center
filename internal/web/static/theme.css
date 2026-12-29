@@ -366,14 +366,16 @@ body[data-nav="sanctum"] .pacts tr[data-state~="fulfilled"] { display: none; }
 /* The Orrery: the live system map. */
 .orrery { display: grid; gap: 1rem; }
 .orrery__map { position: relative; }
-#orrery {
+#orrery, #galaxy {
   display: block; width: 100%; height: max(28rem, calc(100vh - 17rem));
   background: radial-gradient(ellipse at center, #1f2236, #10111d 75%);
   border: 1px solid var(--bg-hl); border-radius: 3px; cursor: grab;
   touch-action: none; user-select: none;
 }
-#orrery.dragging { cursor: grabbing; }
+#orrery.dragging, #galaxy.dragging { cursor: grabbing; }
 #orrery-fit { margin-top: 0; }
+.galaxy-buttons { display: flex; gap: .6rem; margin: 0; }
+.galaxy-buttons button, button.galaxy-link { margin-top: 0; }
 .orrery__star { fill: #ffe9a8; filter: drop-shadow(0 0 6px rgb(247 198 127 / .9)); }
 .orrery__orbit { fill: none; stroke: var(--muted); stroke-width: 1; stroke-opacity: .2; vector-effect: non-scaling-stroke; }
 .orrery__orbit--local { stroke-opacity: .5; stroke-dasharray: 2 4; }
@@ -424,16 +426,16 @@ body[data-nav="sanctum"] .pacts tr[data-state~="fulfilled"] { display: none; }
 .orrery__legend li::before { content: ""; display: inline-block; width: .65rem; height: .65rem; margin-right: .4rem; border-radius: 50%; background: var(--key); }
 .orrery__legend .key-square::before { border-radius: 2px; }
 .orrery__legend .key-ship::before { border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
-#orrery-panel {
+#orrery-panel, #galaxy-panel {
   position: absolute; top: 1rem; right: 1rem; width: min(22rem, 45%);
   max-height: calc(100% - 2rem); overflow: auto; padding: 1rem 1.25rem;
   background: var(--bg); border: 1px solid var(--bg-hl); border-radius: 3px;
   box-shadow: 0 0 24px rgb(0 0 0 / .45);
 }
-#orrery-panel[hidden] { display: none; }
-#orrery-panel h2 { margin: 0 0 .35rem; color: var(--fg); text-shadow: var(--glow-purple); font-size: 1rem; }
-#orrery-panel h3 { margin: .9rem 0 .35rem; }
-#orrery-panel p { margin: .25rem 0; }
+#orrery-panel[hidden], #galaxy-panel[hidden] { display: none; }
+#orrery-panel h2, #galaxy-panel h2 { margin: 0 0 .35rem; color: var(--fg); text-shadow: var(--glow-purple); font-size: 1rem; }
+#orrery-panel h3, #galaxy-panel h3 { margin: .9rem 0 .35rem; }
+#orrery-panel p, #galaxy-panel p { margin: .25rem 0; }
 .orrery-panel__type { color: var(--cyan); }
 .orrery-panel__traits { color: var(--muted); }
 .orrery-panel__close {

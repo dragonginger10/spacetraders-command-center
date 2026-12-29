@@ -210,6 +210,15 @@ func (q *Queries) ClearSystemFetches(ctx context.Context) error {
 	return err
 }
 
+const clearSystems = `-- name: ClearSystems :exec
+DELETE FROM systems
+`
+
+func (q *Queries) ClearSystems(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, clearSystems)
+	return err
+}
+
 const clearTradeJobs = `-- name: ClearTradeJobs :exec
 DELETE FROM trade_jobs
 `
@@ -253,6 +262,17 @@ DELETE FROM waypoints
 func (q *Queries) ClearWaypoints(ctx context.Context) error {
 	_, err := q.db.ExecContext(ctx, clearWaypoints)
 	return err
+}
+
+const countSystems = `-- name: CountSystems :one
+SELECT count(*) FROM systems
+`
+
+func (q *Queries) CountSystems(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countSystems)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const creditSamplesSince = `-- name: CreditSamplesSince :many
@@ -525,6 +545,24 @@ func (q *Queries) GetShipyardFetch(ctx context.Context, waypoint string) (time.T
 	var fetched_at time.Time
 	err := row.Scan(&fetched_at)
 	return fetched_at, err
+}
+
+const getSystem = `-- name: GetSystem :one
+SELECT symbol, name, type, x, y, waypoints FROM systems WHERE symbol = ?
+`
+
+func (q *Queries) GetSystem(ctx context.Context, symbol string) (System, error) {
+	row := q.db.QueryRowContext(ctx, getSystem, symbol)
+	var i System
+	err := row.Scan(
+		&i.Symbol,
+		&i.Name,
+		&i.Type,
+		&i.X,
+		&i.Y,
+		&i.Waypoints,
+	)
+	return i, err
 }
 
 const getSystemFetch = `-- name: GetSystemFetch :one
@@ -892,6 +930,38 @@ func (q *Queries) LatestRouteResults(ctx context.Context, since time.Time) ([]Tr
 	return items, nil
 }
 
+const listJumpGates = `-- name: ListJumpGates :many
+SELECT waypoint, connections FROM jump_gates
+`
+
+type ListJumpGatesRow struct {
+	Waypoint    string
+	Connections string
+}
+
+func (q *Queries) ListJumpGates(ctx context.Context) ([]ListJumpGatesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listJumpGates)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListJumpGatesRow
+	for rows.Next() {
+		var i ListJumpGatesRow
+		if err := rows.Scan(&i.Waypoint, &i.Connections); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listProbePosts = `-- name: ListProbePosts :many
 SELECT ship, waypoint, assigned_at FROM probe_posts ORDER BY ship
 `
@@ -1040,6 +1110,40 @@ func (q *Queries) ListShipSpecs(ctx context.Context) ([]ShipSpec, error) {
 	for rows.Next() {
 		var i ShipSpec
 		if err := rows.Scan(&i.Type, &i.Spec, &i.UpdatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSystems = `-- name: ListSystems :many
+SELECT symbol, name, type, x, y, waypoints FROM systems ORDER BY symbol
+`
+
+func (q *Queries) ListSystems(ctx context.Context) ([]System, error) {
+	rows, err := q.db.QueryContext(ctx, listSystems)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []System
+	for rows.Next() {
+		var i System
+		if err := rows.Scan(
+			&i.Symbol,
+			&i.Name,
+			&i.Type,
+			&i.X,
+			&i.Y,
+			&i.Waypoints,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1891,6 +1995,33 @@ func (q *Queries) UpsertShipyardShipPriced(ctx context.Context, arg UpsertShipya
 		arg.Name,
 		arg.Price,
 		arg.Supply,
+	)
+	return err
+}
+
+const upsertSystem = `-- name: UpsertSystem :exec
+INSERT INTO systems (symbol, name, type, x, y, waypoints) VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT (symbol) DO UPDATE SET name = excluded.name, type = excluded.type,
+    x = excluded.x, y = excluded.y, waypoints = excluded.waypoints
+`
+
+type UpsertSystemParams struct {
+	Symbol    string
+	Name      string
+	Type      string
+	X         int64
+	Y         int64
+	Waypoints string
+}
+
+func (q *Queries) UpsertSystem(ctx context.Context, arg UpsertSystemParams) error {
+	_, err := q.db.ExecContext(ctx, upsertSystem,
+		arg.Symbol,
+		arg.Name,
+		arg.Type,
+		arg.X,
+		arg.Y,
+		arg.Waypoints,
 	)
 	return err
 }

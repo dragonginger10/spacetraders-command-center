@@ -1,0 +1,34 @@
+{{define "content"}}{{with .Data}}
+<section class="sanctum__section">
+  <h2 class="section-title">The Galaxy</h2>
+  <p><a href="/galaxy/map">Show the map</a></p>
+  {{if .Error}}<p class="banner" role="alert">{{.Error}}</p>
+  {{end}}
+  {{if not .Status.Done}}<p class="note">Charting the galaxy: {{.Status.Loaded}} of {{if .Status.Total}}{{.Status.Total}}{{else}}?{{end}} systems so far. Reload to see more.</p>
+  {{end}}
+  <form class="tools" method="get" action="/galaxy">
+    <input type="search" name="q" value="{{.Query}}" placeholder="Search symbol, name, waypoint type…" aria-label="Search">
+    {{$type := .Type}}
+    <select name="type" aria-label="Star type">
+      <option value="">All star types</option>
+      {{range .Types}}<option value="{{.}}"{{if eq . $type}} selected{{end}}>{{.}}</option>
+      {{end}}
+    </select>
+    <button type="submit">Search</button>
+  </form>
+  <div class="annals__scroll">
+    <table class="result__table">
+      <thead><tr><th>System</th><th>Name</th><th>Star type</th><th>Waypoints</th><th class="num">Distance from home</th></tr></thead>
+      <tbody>
+        {{range .Rows}}<tr>
+          <td>{{.Symbol}}</td><td>{{.Name}}</td><td>{{.Type}}</td>
+          <td>{{if .Waypoints}}<details><summary>{{len .Waypoints}}</summary>{{range .Waypoints}}<div>{{.Symbol}} · {{.Type}}</div>{{end}}</details>{{else}}0{{end}}</td>
+          <td class="num">{{.Distance}}</td>
+        </tr>
+        {{else}}<tr class="empty"><td colspan="5">No systems match.</td></tr>{{end}}
+      </tbody>
+    </table>
+  </div>
+  <p class="note">{{.Matches}} systems · page {{.Page}} of {{.Pages}}{{if .Prev}} · <a href="{{.Prev}}">Previous</a>{{end}}{{if .Next}} · <a href="{{.Next}}">Next</a>{{end}}</p>
+</section>
+{{end}}{{end}}

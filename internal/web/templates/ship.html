@@ -69,7 +69,11 @@
 
   <form class="act" method="post" action="/ships/{{$sym}}/act/warp" hx-post="/ships/{{$sym}}/act/warp" hx-target="#action-result" hx-swap="outerHTML">
     <label for="warp-{{$sym}}">Warp to waypoint</label>
-    <input id="warp-{{$sym}}" name="waypoint" type="text" autocomplete="off" spellcheck="false"{{if .InTransit}} disabled{{end}}>
+    <input id="warp-{{$sym}}" name="waypoint" type="text" list="warp-list-{{$sym}}" placeholder="Pick or type" autocomplete="off" spellcheck="false"{{if .InTransit}} disabled{{end}}>
+    <datalist id="warp-list-{{$sym}}">
+      {{range .WarpList}}<option value="{{.Symbol}}">{{.Label}}</option>
+      {{end}}
+    </datalist>
     <button type="submit"{{if .InTransit}} disabled{{end}}>Warp</button>
   </form>
 

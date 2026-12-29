@@ -1,0 +1,23 @@
+{{define "content"}}{{with .Data}}
+<section class="orrery">
+  <h1>The Galaxy</h1>
+  <p><a href="/galaxy">Show the list</a></p>
+  {{if .Error}}<p class="banner" role="alert">{{.Error}}</p>
+  {{else}}{{if not .Status.Done}}<p class="note">Charting the galaxy: {{.Status.Loaded}} of {{if .Status.Total}}{{.Status.Total}}{{else}}?{{end}} systems so far. Reload to see more.</p>
+  {{end}}{{if .Map.Systems}}
+  <script type="application/json" id="galaxy-data">{{.Map}}</script>
+  <div class="orrery__map">
+    <canvas id="galaxy" role="img" aria-label="Map of the galaxy"></canvas>
+    <aside id="galaxy-panel" hidden></aside>
+  </div>
+  <p class="note">Drag to pan, scroll to zoom, click a system to open it. Lines are jump links seen so far: they are added when you open a ship that is at a jump gate. Home is ringed.</p>
+  <p class="galaxy-buttons">
+    <button type="button" data-galaxy="in" aria-label="Zoom in">+</button>
+    <button type="button" data-galaxy="out" aria-label="Zoom out">−</button>
+    <button type="button" data-galaxy="fit">Fit</button>
+    <button type="button" data-galaxy="home">Home</button>
+  </p>
+  <script src="/static/galaxy.js" defer></script>
+  {{end}}{{end}}
+</section>
+{{end}}{{end}}
