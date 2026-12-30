@@ -3,6 +3,7 @@ module github.com/dragonginger10/spacetraders-command-center
 go 1.27
 
 require (
+	github.com/coder/websocket v1.8.17
 	github.com/oapi-codegen/runtime v1.10.0
 	github.com/pressly/goose/v3 v3.30.2
 	github.com/stretchr/testify v1.12.1

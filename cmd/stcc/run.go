@@ -19,6 +19,7 @@ import (
 	"github.com/dragonginger10/spacetraders-command-center/internal/clock"
 	"github.com/dragonginger10/spacetraders-command-center/internal/config"
 	"github.com/dragonginger10/spacetraders-command-center/internal/control"
+	"github.com/dragonginger10/spacetraders-command-center/internal/departures"
 	"github.com/dragonginger10/spacetraders-command-center/internal/dispatch"
 	"github.com/dragonginger10/spacetraders-command-center/internal/engine"
 	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
@@ -185,6 +186,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 		Tokens: tok, Store: st, Engine: eng, Logger: log,
 		State: state, Bus: events, History: hist,
 		Actions: acts, World: wld, Control: ctl,
+		Departures: &departures.Feed{BaseURL: cfg.APIBase, Dispatcher: disp, Logger: log},
 		Automation: auto, Tunables: tune, Reset: rw, Herald: herald,
 	})
 

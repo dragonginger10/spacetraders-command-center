@@ -1,0 +1,20 @@
+{{define "content"}}{{with .Data}}
+<section class="sanctum__section" id="departures" data-system="{{.System}}">
+  <h2 class="section-title">Departures</h2>
+  <form class="tools" method="get" action="/departures">
+    <input type="text" name="system" value="{{.System}}" placeholder="System, for example X1-AB12" aria-label="System">
+    <button type="submit">Watch</button>
+  </form>
+  {{if .System}}<p class="note" id="departures-state" role="status">Connecting…</p>
+  <div class="annals__scroll">
+    <table class="result__table">
+      <thead><tr><th>Ship</th><th>From</th><th>To</th><th>Left</th><th>Arrives</th></tr></thead>
+      <tbody id="departures-rows">
+        <tr class="empty"><td colspan="5">No ship has left {{.System}} since you opened this page.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <script src="/static/departures.js" defer></script>
+  {{else}}<p class="note">Enter a system to watch.</p>{{end}}
+</section>
+{{end}}{{end}}

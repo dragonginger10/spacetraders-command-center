@@ -49,9 +49,11 @@ type Deps struct {
 	Bus     *bus.Bus
 	History *history.History
 	// Actions, World and Control serve the ship page.
-	Actions *actions.Service
-	World   *world.World
-	Control *control.Control
+	// Departures is the live departure feed; nil means no stream.
+	Departures DepartureFeed
+	Actions    *actions.Service
+	World      *world.World
+	Control    *control.Control
 	// Automation and Tunables serve the runner state line, the Fleet's Will
 	// settings and Bind the Unbound. Either may be nil.
 	Automation *automation.Engine
@@ -113,7 +115,7 @@ func New(d Deps) http.Handler {
 	}
 	s := &server{Deps: d, pages: map[string]*template.Template{}}
 	funcs := templateFuncs()
-	for _, p := range []string{"setup", "overview", "settings", "contracts", "log", "ship", "history", "markets", "good", "route", "map", "shipyards", "shiptype", "changelog", "factions", "faction", "galaxy", "galaxymap", "agents"} {
+	for _, p := range []string{"setup", "overview", "settings", "contracts", "log", "ship", "history", "markets", "good", "route", "map", "shipyards", "shiptype", "changelog", "factions", "faction", "galaxy", "galaxymap", "agents", "departures"} {
 		t, err := template.New(p).Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/partials.html", "templates/"+p+".html")
 		if err != nil {
 			panic(fmt.Sprintf("web: parse template %s: %v", p, err))
@@ -147,6 +149,8 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("GET /shipyards", s.shipyards)
 	mux.HandleFunc("GET /shipyards/{type}", s.shiptype)
 	mux.HandleFunc("GET /agents", s.agents)
+	mux.HandleFunc("GET /departures", s.departuresPage)
+	mux.HandleFunc("GET /departures/stream", s.departureStream)
 	mux.HandleFunc("GET /factions", s.factions)
 	mux.HandleFunc("GET /factions/{symbol}", s.faction)
 	mux.HandleFunc("GET /galaxy", s.galaxy)

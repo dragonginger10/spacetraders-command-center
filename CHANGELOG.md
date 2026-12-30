@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.4.0
+
+The rest of the game.
+
+- **Jump gate.** See whether your system's gate is under construction and what it still needs, and deliver materials from a ship.
+- **Builder role.** A ship you assign it to buys and delivers gate materials, only with credits above your reserve. It is off until you assign it.
+- **Ship modules.** List, install and remove modules on the ship page.
+- **Factions.** A new page with every faction and your reputation.
+- **Supply chain.** Each good shows what it is made from and what it feeds.
+- **The Galaxy.** Search every system, pick warp destinations from a list, and browse a map of the systems and jump gate links you have seen.
+- **Game events.** The Chronicle records events the game reports about your agent.
+- **All players.** A page of every player, linked from The Void.
+- **Account.** Settings shows your account's email and creation date.
+- **Departures.** A live feed of ships leaving the system you choose.
+
 ## v1.3.3
 
 - **Changelog page.** A link at the bottom of Settings, above Wipe, lists what changed in each release and links to the SpaceTraders API changelog.
