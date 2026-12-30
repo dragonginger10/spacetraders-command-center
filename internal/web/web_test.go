@@ -74,23 +74,24 @@ func (e *countingEngine) Stop(context.Context) error {
 }
 
 type env struct {
-	fake   *fakest.Server
-	st     *store.Store
-	tok    *tokens.Store
-	eng    *countingEngine
-	logs   *syncBuf
-	h      http.Handler
-	bus    *bus.Bus
-	state  *fleet.State
-	hist   *history.History
-	client *stapi.ClientWithResponses
-	world  *world.World
-	ctl    *control.Control
-	tune   *tunables.Store
-	auto   *automation.Engine
-	deps   Deps
-	failed sync.Map // path -> status code the proxy injects
-	after  sync.Map // path -> func() the proxy runs after forwarding
+	fake        *fakest.Server
+	st          *store.Store
+	tok         *tokens.Store
+	eng         *countingEngine
+	logs        *syncBuf
+	h           http.Handler
+	bus         *bus.Bus
+	state       *fleet.State
+	hist        *history.History
+	client      *stapi.ClientWithResponses
+	world       *world.World
+	ctl         *control.Control
+	tune        *tunables.Store
+	auto        *automation.Engine
+	deps        Deps
+	failed      sync.Map     // path -> status code the proxy injects
+	after       sync.Map     // path -> func() the proxy runs after forwarding
+	accountBody atomic.Value // replaces the /my/account answer when not ""
 }
 
 type setupOpts struct{ locked, authDisabled bool }
@@ -123,6 +124,11 @@ func newEnv(t *testing.T, o ...setupOpts) *env {
 	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if code, ok := e.failed.Load(r.URL.Path); ok {
 			w.WriteHeader(code.(int))
+			return
+		}
+		if body, _ := e.accountBody.Load().(string); body != "" && r.URL.Path == "/my/account" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(body))
 			return
 		}
 		proxy.ServeHTTP(w, r)

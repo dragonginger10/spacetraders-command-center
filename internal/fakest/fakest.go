@@ -445,6 +445,8 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"exportToImportMap": supplyChain()}})
 	case r.Method == http.MethodGet && r.URL.Path == "/systems":
 		s.myList(w, r, auth, func(string) ([]any, bool) { return systems(), true })
+	case r.Method == http.MethodGet && r.URL.Path == "/agents":
+		s.myList(w, r, auth, s.publicAgents)
 	case r.Method == http.MethodGet && r.URL.Path == "/factions":
 		s.myList(w, r, auth, func(string) ([]any, bool) { return factions(), true })
 	case r.Method == http.MethodGet && r.URL.Path == "/my/ships":
@@ -580,6 +582,22 @@ func (s *Server) myAccount(w http.ResponseWriter, auth string) {
 			"createdAt": ts(now),
 		},
 	}})
+}
+
+// publicAgents lists the caller first, then 24 rivals, so there are two pages.
+// The caller holds s.mu.
+func (s *Server) publicAgents(own string) ([]any, bool) {
+	agent := func(symbol string, credits, ships int) any {
+		return map[string]any{
+			"symbol": symbol, "headquarters": "X1-TEST-A1", "startingFaction": "COSMIC",
+			"credits": credits, "shipCount": ships,
+		}
+	}
+	all := []any{agent(own, 150000, 2)}
+	for i := 1; i <= 24; i++ {
+		all = append(all, agent(fmt.Sprintf("RIVAL-%02d", i), 1000*i, i))
+	}
+	return all, true
 }
 
 func (s *Server) myAgentEvents(w http.ResponseWriter, auth string) {

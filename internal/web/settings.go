@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
+	"github.com/dragonginger10/spacetraders-command-center/internal/dispatch"
 	"github.com/dragonginger10/spacetraders-command-center/internal/game"
 	"github.com/dragonginger10/spacetraders-command-center/internal/store/db"
 )
@@ -25,6 +27,28 @@ type settingsData struct {
 	Bind resultView
 	// Herald is The Heralds section's status.
 	Herald heraldView
+	// Account is the Account section; nil when there is no game cache.
+	Account *accountView
+}
+
+type accountView struct {
+	Email, Created, Error string
+}
+
+const accountFailed = "Could not read your account."
+
+// accountView fetches the Account section.
+func (s *server) accountView(ctx context.Context) *accountView {
+	a, err := s.World.Account(dispatch.WithPriority(ctx, dispatch.Manual))
+	if err != nil {
+		s.Logger.Warn("settings: read account failed", "err", err)
+		return &accountView{Error: accountFailed}
+	}
+	v := &accountView{Email: a.Email, Created: a.CreatedAt}
+	if t, err := time.Parse(time.RFC3339, a.CreatedAt); err == nil {
+		v.Created = t.UTC().Format("2 January 2006")
+	}
+	return v
 }
 
 func newSettingsData() settingsData {
@@ -37,6 +61,9 @@ func (s *server) renderSettings(w http.ResponseWriter, r *http.Request, d settin
 	}
 	ctx := r.Context()
 	d.Factions = game.Factions
+	if s.World != nil {
+		d.Account = s.accountView(ctx)
+	}
 	if d.DefaultCallsign == "" {
 		d.DefaultCallsign, _ = s.Store.Q.GetSetting(ctx, "default_callsign")
 	}
