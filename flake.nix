@@ -19,7 +19,7 @@
           version = nixpkgs.lib.fileContents ./internal/version/VERSION;
           src = ./.;
           subPackages = [ "cmd/stcc" ];
-          vendorHash = "sha256-9BDbYR1cQsjAO9dd7iLoxkHsIsk8/ek7qzga4iamLq4=";
+          vendorHash = "sha256-LiBDJEQVlhJgdaTjTeCQyFUweWDzknPKX6YE4sUIe60=";
           env.CGO_ENABLED = 0;
           ldflags = [ "-s" "-w" ];
           # subPackages limits the default checkPhase to cmd/stcc, so run every test.

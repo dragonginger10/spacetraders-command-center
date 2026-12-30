@@ -26,6 +26,7 @@ import (
 	"github.com/dragonginger10/spacetraders-command-center/internal/clock"
 	"github.com/dragonginger10/spacetraders-command-center/internal/config"
 	"github.com/dragonginger10/spacetraders-command-center/internal/control"
+	"github.com/dragonginger10/spacetraders-command-center/internal/departures"
 	"github.com/dragonginger10/spacetraders-command-center/internal/dispatch"
 	"github.com/dragonginger10/spacetraders-command-center/internal/fakest"
 	"github.com/dragonginger10/spacetraders-command-center/internal/fleet"
@@ -173,6 +174,7 @@ func newEnv(t *testing.T, o ...setupOpts) *env {
 		Bus:        e.bus,
 		History:    e.hist,
 		Actions:    acts,
+		Departures: &departures.Feed{BaseURL: front.URL, Dispatcher: d, Logger: logger},
 		World:      e.world,
 		Control:    e.ctl,
 		Automation: e.auto,
