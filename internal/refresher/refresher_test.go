@@ -71,8 +71,8 @@ type env struct {
 }
 
 type opts struct {
-	agent, ships, contracts, status time.Duration
-	setup                           func(srv *fakest.Server)
+	agent, ships, contracts, events, status time.Duration
+	setup                                   func(srv *fakest.Server)
 }
 
 func newEnv(t *testing.T, o opts) *env {
@@ -115,7 +115,8 @@ func newEnv(t *testing.T, o opts) *env {
 	e.hist = history.New(st, b, clk)
 	e.ref = refresher.New(refresher.Options{
 		Client: client, State: e.state, History: e.hist, Clock: clk, Logger: log,
-		AgentEvery: o.agent, ShipsEvery: o.ships, ContractsEvery: o.contracts, StatusEvery: o.status,
+		AgentEvery: o.agent, ShipsEvery: o.ships, ContractsEvery: o.contracts,
+		EventsEvery: o.events, StatusEvery: o.status,
 	})
 	t.Cleanup(func() {
 		sctx, c := context.WithTimeout(context.Background(), waitFor)
@@ -179,10 +180,12 @@ func TestInitialLoad(t *testing.T) {
 	assert.Equal(t, "EXISTING", a.Symbol)
 
 	require.Eventually(t, func() bool { return len(e.entries(t, "")) > 0 }, waitFor, tick)
-	all := e.entries(t, "")
-	require.Len(t, all, 1, "the first load records no diffs: %v", messages(all))
-	assert.Equal(t, "engine", all[0].Kind)
-	assert.Equal(t, "The fleet stirs.", all[0].Message)
+	engine := e.entries(t, "engine")
+	require.Len(t, engine, 1, "the first load records no diffs: %v", messages(engine))
+	assert.Equal(t, "engine", engine[0].Kind)
+	assert.Equal(t, "The fleet stirs.", engine[0].Message)
+	require.Eventually(t, func() bool { return len(e.entries(t, "game")) == 3 }, waitFor, tick,
+		"the fixture's events are copied once")
 
 	pts, err := e.hist.Series(context.Background(), t0.Add(-time.Hour))
 	require.NoError(t, err)
@@ -216,7 +219,7 @@ func TestArrivalRefetch(t *testing.T) {
 	require.Equal(t, t0.Add(3*time.Minute), arrival)
 
 	// agent, ships, contracts, status, credit sample, arrival.
-	e.clk.BlockUntil(6)
+	e.clk.BlockUntil(7)
 	ships := e.srv.Ships("EXISTING")
 	arrived := ships[1]
 	arrived.Status = "IN_ORBIT"
@@ -243,7 +246,7 @@ func TestArrivalRescheduled(t *testing.T) {
 	e := newEnv(t, opts{agent: never, ships: time.Minute, contracts: never, status: never})
 	e.start(t)
 	e.waitLoaded(t)
-	e.clk.BlockUntil(6)
+	e.clk.BlockUntil(7)
 
 	// The ship's arrival moves later; the ships refresh must replace the timer.
 	ships := e.srv.Ships("EXISTING")
@@ -255,7 +258,7 @@ func TestArrivalRescheduled(t *testing.T) {
 		sh, _ := e.state.Ship("EXISTING-2")
 		return sh.Nav.Arrival.Equal(t0.Add(10 * time.Minute))
 	}, waitFor, tick)
-	e.clk.BlockUntil(7) // the replaced timer still counts until it fires
+	e.clk.BlockUntil(8) // the replaced timer still counts until it fires
 
 	e.clk.Advance(3 * time.Minute) // past the old arrival+1s
 	time.Sleep(50 * time.Millisecond)
@@ -266,12 +269,12 @@ func TestCreditsDiffRecorded(t *testing.T) {
 	e := newEnv(t, opts{agent: 30 * time.Second, ships: never, contracts: never, status: never})
 	e.start(t)
 	e.waitLoaded(t)
-	e.clk.BlockUntil(6)
+	e.clk.BlockUntil(7)
 
 	e.srv.SetCredits("EXISTING", 175000+1234)
 	e.clk.Advance(30 * time.Second)
 	require.Eventually(t, func() bool { return len(e.entries(t, "credits")) == 1 }, waitFor, tick)
-	e.clk.BlockUntil(6)
+	e.clk.BlockUntil(7)
 
 	e.srv.SetCredits("EXISTING", 175000+1234-1_000_000)
 	e.clk.Advance(30 * time.Second)
@@ -288,7 +291,7 @@ func TestCreditSampleEveryFiveMinutes(t *testing.T) {
 	e := newEnv(t, opts{agent: never, ships: never, contracts: never, status: never})
 	e.start(t)
 	e.waitLoaded(t)
-	e.clk.BlockUntil(6)
+	e.clk.BlockUntil(7)
 	e.clk.Advance(5 * time.Minute)
 	require.Eventually(t, func() bool {
 		pts, err := e.hist.Series(context.Background(), t0.Add(-time.Hour))
@@ -301,7 +304,7 @@ func TestContractDiffs(t *testing.T) {
 		setup: dockAll})
 	e.start(t)
 	e.waitLoaded(t)
-	e.clk.BlockUntil(5) // agent, ships, contracts, status, credit sample
+	e.clk.BlockUntil(6) // agent, ships, contracts, events, status, credit sample
 
 	fresh := fakest.Contract{
 		ID: "c-new", Faction: "VOID", Type: "TRANSPORT", Deadline: t0.Add(time.Hour),
@@ -315,7 +318,7 @@ func TestContractDiffs(t *testing.T) {
 	require.Eventually(t, func() bool { return len(e.entries(t, "contract")) == 2 }, waitFor, tick)
 	assert.ElementsMatch(t, []string{"New pact from VOID: TRANSPORT.", "Pact fulfilled. +50,000 credits."},
 		messages(e.entries(t, "contract")))
-	e.clk.BlockUntil(5)
+	e.clk.BlockUntil(6)
 
 	fresh.Accepted = true
 	e.srv.PutContract("EXISTING", fresh)
@@ -332,12 +335,12 @@ func TestRefreshErrorRecordedOnce(t *testing.T) {
 	before := e.countCalls("GET", "/my/ships")
 
 	for i := 1; i <= 3; i++ {
-		e.clk.BlockUntil(5)                                   // agent, ships, contracts, status, credit sample
+		e.clk.BlockUntil(6)                                   // agent, ships, contracts, events, status, credit sample
 		e.srv.SetNextStatus(http.StatusServiceUnavailable, 5) // the dispatcher tries a GET 5 times
 		e.clk.Advance(time.Minute)
 		require.Eventually(t, func() bool { return e.countCalls("GET", "/my/ships") == before+5*i }, waitFor, tick)
 	}
-	e.clk.BlockUntil(5)
+	e.clk.BlockUntil(6)
 	errs := e.entries(t, "error")
 	require.Len(t, errs, 1)
 	assert.Equal(t, "Could not refresh ships: SpaceTraders returned 503.", errs[0].Message)
@@ -370,7 +373,7 @@ func TestDispatcherStoppedEndsQuietly(t *testing.T) {
 	e := newEnv(t, opts{agent: time.Minute, ships: never, contracts: never, status: never})
 	e.start(t)
 	e.waitLoaded(t)
-	e.clk.BlockUntil(6)
+	e.clk.BlockUntil(7)
 	e.stopDispatch()
 	e.clk.Advance(time.Minute)
 	time.Sleep(50 * time.Millisecond)
@@ -392,6 +395,38 @@ func TestUsesBackgroundPriority(t *testing.T) {
 	}
 }
 
+func TestGameEventsLoggedOnce(t *testing.T) {
+	e := newEnv(t, opts{agent: never, ships: never, contracts: never, status: never,
+		events: time.Minute, setup: dockAll})
+	e.start(t)
+	e.waitLoaded(t)
+	require.Eventually(t, func() bool { return len(e.entries(t, "game")) == 3 }, waitFor, tick)
+	assert.ElementsMatch(t, []string{"Agent registered.", "Ship purchased.", "Contract accepted."},
+		messages(e.entries(t, "game")))
+	require.Equal(t, 1, e.countCalls("GET", "/my/agent/events"))
+
+	e.clk.BlockUntil(6) // agent, ships, contracts, events, status, credit sample
+	e.clk.Advance(time.Minute)
+	require.Eventually(t, func() bool { return e.countCalls("GET", "/my/agent/events") == 2 }, waitFor, tick)
+	assert.Len(t, e.entries(t, "game"), 3, "the second poll logs no duplicates")
+}
+
+func TestGameEventPollFailureLogged(t *testing.T) {
+	e := newEnv(t, opts{agent: never, ships: never, contracts: never, status: never,
+		events: time.Minute, setup: dockAll})
+	e.start(t)
+	e.waitLoaded(t)
+	require.Eventually(t, func() bool { return len(e.entries(t, "game")) == 3 }, waitFor, tick)
+
+	e.clk.BlockUntil(6)
+	e.srv.SetNextStatus(http.StatusServiceUnavailable, 5)
+	e.clk.Advance(time.Minute)
+	require.Eventually(t, func() bool { return len(e.entries(t, "error")) == 1 }, waitFor, tick)
+	errs := e.entries(t, "error")
+	assert.Equal(t, "Could not refresh events: SpaceTraders returned 503.", errs[0].Message)
+	assert.Len(t, e.entries(t, "game"), 3, "a failed poll changes nothing else")
+}
+
 // dockAll docks the in-transit fixture ship so no arrival timer is pending.
 func dockAll(srv *fakest.Server) {
 	sh := srv.Ships("EXISTING")[1]
@@ -404,7 +439,7 @@ func TestArrivalForShipMovedElsewhere(t *testing.T) {
 	e := newEnv(t, opts{agent: never, ships: never, contracts: never, status: never, setup: dockAll})
 	e.start(t)
 	e.waitLoaded(t)
-	e.clk.BlockUntil(5) // agent, ships, contracts, status, credit sample
+	e.clk.BlockUntil(6) // agent, ships, contracts, events, status, credit sample
 
 	sh, ok := e.state.Ship("EXISTING-1")
 	require.True(t, ok)
@@ -413,7 +448,7 @@ func TestArrivalForShipMovedElsewhere(t *testing.T) {
 	sh.Nav.Status, sh.Nav.Destination, sh.Nav.Departure, sh.Nav.Arrival = "IN_TRANSIT", "X1-TEST-B2", t0, arrival
 	e.state.PutShip(sh, e.clk.Now())
 	timer := make(chan struct{})
-	go func() { e.clk.BlockUntil(6); close(timer) }() // + the arrival timer
+	go func() { e.clk.BlockUntil(7); close(timer) }() // + the arrival timer
 	select {
 	case <-timer:
 	case <-time.After(waitFor):

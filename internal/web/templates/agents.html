@@ -1,0 +1,20 @@
+{{define "content"}}{{with .Data}}
+<section class="sanctum__section">
+  <h2 class="section-title">Players</h2>
+  {{if .Error}}<p class="banner" role="alert">{{.Error}}</p>
+  {{else}}
+  <div class="annals__scroll">
+    <table class="result__table">
+      <thead><tr><th>Symbol</th><th>Headquarters</th><th>Faction</th><th class="num">Credits</th><th class="num">Ships</th></tr></thead>
+      <tbody>
+        {{range .Rows}}<tr{{if .You}} class="you"{{end}}>
+          <td>{{.Symbol}}{{if .You}} (you){{end}}</td><td>{{.Headquarters}}</td><td>{{.Faction}}</td><td class="num">{{commas .Credits}}</td><td class="num">{{.Ships}}</td>
+        </tr>
+        {{else}}<tr class="empty"><td colspan="5">No players on this page.</td></tr>{{end}}
+      </tbody>
+    </table>
+  </div>
+  <p class="note">{{if .Prev}}<a href="{{.Prev}}">Previous</a> · {{end}}Page {{.Page}} of {{.Pages}} · {{commas (int64 .Total)}} players{{if .Next}} · <a href="{{.Next}}">Next</a>{{end}}</p>
+  {{end}}
+</section>
+{{end}}{{end}}

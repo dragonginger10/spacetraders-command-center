@@ -41,6 +41,7 @@ nix build              # ./result/bin/stcc
 - **Good page** (`/markets/WAYPOINT/GOOD`): click a good on The Bazaar. Its facts, price, supply, activity and volume charts (all history since reset), the same good at other markets and your trades there.
 - **Route page** (`/routes/GOOD/FROM/TO`): click a route on The Bazaar. Ships on it now with their phase, total profit and per-job figures, price at both ends, profit, fuel and supply charts, and the job history.
 - **The Orrery** (`/map`): the home system as a live SVG map. Waypoints are shaped and coloured by type, with moons and stations on rings around their planet; ships move along their routes while in transit and are coloured by role. Click a waypoint for its type, traits, market prices, probe and ships; pan, zoom or Fit the map. Ships outside the system are listed under it. It fills in live.
+- **Players** (`/agents`): every player in the game, 20 to a page, with headquarters, faction, credits and ships. Yours is marked. Open it with "All players" in The Void. Settings also shows your account's email and creation date.
 - **The Annals** (`/history`): the totals of every finished server reset, newest first: callsign, faction, when it began and ended, final and peak credits, vessels, pacts sealed and API calls. It stays empty until the first reset.
 - **Settings** (`/settings`): replace the stored tokens, set the default callsign and faction for the next registration, set the automation tunables and bind unbound ships (The Fleet's Will, see "Automation" below), set up XMPP notifications (The Heralds), and wipe the stored tokens (this stops polling and returns to setup; credit history and the Chronicle are kept). Its **Changelog** link (`/changelog`) lists what changed in each release.
 
@@ -169,6 +170,7 @@ The server polls the SpaceTraders API in the background. All of these calls use 
 | Agent (credits) | 30 s |
 | Ships | 60 s |
 | Contracts | 5 min |
+| Agent events | 5 min |
 | Server status and leaderboard | 10 min |
 
 Each ship arrival also triggers one extra re-fetch of that ship. In steady state, with up to 20 ships and 20 contracts (one page each), this is about 3 to 4 requests per minute, far below the default limit of 2 requests per second.

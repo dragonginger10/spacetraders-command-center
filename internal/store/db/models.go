@@ -18,6 +18,10 @@ type Agent struct {
 	RegisteredAt time.Time
 }
 
+type AgentEvent struct {
+	ID string
+}
+
 type ApiCall struct {
 	ID    int64
 	Count int64

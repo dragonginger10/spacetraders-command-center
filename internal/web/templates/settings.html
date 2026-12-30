@@ -3,6 +3,12 @@
   <h1>Settings</h1>
   <p>Agent: <strong class="cyan">{{.Callsign}}</strong></p>
   {{if .General}}<p class="error">{{.General}}</p>{{end}}
+  {{with .Account}}<section>
+    <h2>Account</h2>
+    {{if .Error}}<p class="error">{{.Error}}</p>
+    {{else}}<p>Email: {{.Email}}</p>
+    <p>Created: {{.Created}}</p>{{end}}
+  </section>{{end}}
   <form method="post" action="/settings/tokens">
     <h2>Replace tokens</h2>
     <label for="account_token">New account token</label>

@@ -26,6 +26,7 @@ func fillEveryTable(t *testing.T, s *Store) {
 	stmts := []string{
 		`INSERT INTO agent VALUES (1, 'ZED', 'COSMIC', 'X1-A-1', '2026-12-01', CURRENT_TIMESTAMP)`,
 		`INSERT INTO events (at, kind, message) VALUES (CURRENT_TIMESTAMP, 'k', 'm')`,
+		`INSERT INTO agent_events (id) VALUES ('event-1')`,
 		`INSERT INTO credit_samples VALUES (CURRENT_TIMESTAMP, 100)`,
 		`INSERT INTO waypoints (symbol, system, type, x, y) VALUES ('X1-A-1', 'X1-A', 'PLANET', 0, 0)`,
 		`INSERT INTO system_fetches VALUES ('X1-A', CURRENT_TIMESTAMP)`,
@@ -151,7 +152,7 @@ func TestClearPerResetRollsBack(t *testing.T) {
 	})
 	require.ErrorIs(t, err, boom)
 
-	for _, n := range []string{"agent", "events", "credit_samples", "waypoints", "markets",
+	for _, n := range []string{"agent", "events", "agent_events", "credit_samples", "waypoints", "markets",
 		"transactions", "ship_control", "ship_runner", "tokens", "settings"} {
 		assert.NotZero(t, countRows(t, s, n), "table %s should be untouched", n)
 	}

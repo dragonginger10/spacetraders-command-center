@@ -41,6 +41,7 @@
 
 {{define "status-strip"}}<section class="panel strip" id="status-strip">
   <h2>The Void</h2>
+  <p><a href="/agents">All players</a></p>
   {{if .Loaded}}<p class="strip__line"><span class="strip__status">{{.Status}}</span> · {{.Version}}{{if .NextReset}} · next reset <span class="countdown" data-countdown="{{.NextReset}}"></span>{{end}}</p>
   <ol class="strip__leaders">
     {{range .Leaders}}<li{{if .You}} class="you"{{end}}>{{.Rank}}. {{.Symbol}} <span class="num">{{commas .Credits}}</span></li>

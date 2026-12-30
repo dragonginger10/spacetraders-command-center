@@ -18,6 +18,9 @@ import (
 // EventLog is the bus event type published for every recorded Chronicle entry.
 const EventLog = "log"
 
+// KindGame is the Chronicle kind for events reported by the game.
+const KindGame = "game"
+
 const (
 	resampleAfter = 5 * time.Minute
 	rateWindow    = time.Hour
@@ -126,6 +129,37 @@ func (h *History) Record(ctx context.Context, kind, ship, message string) (Entry
 }
 
 var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+// RecordGameEvent stores a game event in the Chronicle once, keyed by its API
+// id. It returns false when the id was already recorded.
+func (h *History) RecordGameEvent(ctx context.Context, id, message string) (bool, error) {
+	var entry Entry
+	recorded := false
+	err := h.s.Tx(ctx, func(q *db.Queries) error {
+		n, err := q.MarkAgentEventSeen(ctx, id)
+		if err != nil {
+			return fmt.Errorf("mark agent event seen: %w", err)
+		}
+		if n == 0 {
+			return nil
+		}
+		row, err := q.InsertEvent(ctx, db.InsertEventParams{
+			At: stamp(h.clk.Now()), Kind: KindGame, Message: message,
+		})
+		if err != nil {
+			return fmt.Errorf("insert game event: %w", err)
+		}
+		entry, recorded = toEntry(row), true
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+	if recorded && h.bus != nil {
+		h.bus.Publish(bus.Event{Type: EventLog, Payload: entry})
+	}
+	return recorded, nil
+}
 
 // Search returns entries newest first. Empty q, kind and ship match
 // everything; beforeID 0 starts at the newest entry, otherwise only entries

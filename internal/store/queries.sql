@@ -225,6 +225,13 @@ DELETE FROM tokens WHERE kind = ?;
 -- name: ClearEvents :exec
 DELETE FROM events;
 
+-- name: MarkAgentEventSeen :execrows
+INSERT INTO agent_events (id) VALUES (?)
+ON CONFLICT (id) DO NOTHING;
+
+-- name: ClearAgentEvents :exec
+DELETE FROM agent_events;
+
 -- name: ClearCreditSamples :exec
 DELETE FROM credit_samples;
 
